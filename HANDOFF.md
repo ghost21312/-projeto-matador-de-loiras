@@ -10,6 +10,13 @@ ou (b) em github.com/settings/billing, ajustar o pagamento ou o limite de gastos
 O run 44 (commit `0fa61c6`, versão 1.0.4) passou em testes e build, mas a etapa que gera a Release `ipa-latest`
 não chegou a rodar. Depois de liberar, rode de novo os jobs que falharam desse run (ou faça um commit novo) e publique a 1.0.4.
 
+## 🔒 Lembrete do dono
+O repositório `-projeto-matador-de-loiras` pode ficar **público só enquanto estiver em desenvolvimento** (para o
+GitHub Actions rodar de graça). **Ao terminar a rodada de trabalho, lembre o dono de voltar para privado**:
+github.com/ghost21312/-projeto-matador-de-loiras/settings → Danger Zone → Change visibility → Private.
+O `mdl-updates` continua público (o app precisa ler as atualizações por ele).
+Nunca coloque chaves, tokens ou dados pessoais em arquivos do repositório.
+
 ## Onde está o código
 - Repositório: `ghost21312/-projeto-matador-de-loiras`, branch de trabalho `claude/intelligent-brahmagupta-78gld5`
   (a `main` está mais antiga; só atualizar a `main` se o dono pedir).
