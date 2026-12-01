@@ -41,3 +41,15 @@ Fundo off-white e cards de raio contínuo com sombra aplicada apenas à superfí
 - **Notificações** (`App/NotificationPlanner.swift`): janela móvel das próximas ocorrências (limite de 64 do iOS), renovada ao abrir o app e a cada alteração; ações Feito/Adiar 10 min; aviso de limite; fotos pendentes; alarme de acordar recorrente (AlarmKit, iOS 26); notificação de teste; bloqueio do app por Face ID.
 - **Fotos obrigatórias** (`App/PhotoCheckIn.swift`, `App/PhotoKit.swift`): rosto e corpo no onboarding e a cada 15 dias (configurável), tela que só fecha após enviar, comparação com as anteriores, análise opcional pelo Gemini com aviso de privacidade.
 - Pendente de teste no aparelho: câmera, Face ID, AlarmKit, ações das notificações, chamadas reais ao Gemini (o CI não tem chave).
+
+## Versão 1.0.1 (build 36) — publicada no mdl-updates
+- Onboarding conversacional (uma pergunta por tela, seções, TMB/TDEE/macros com fontes, divisão de treino, IA para respostas abertas com campos editáveis como alternativa).
+- Treino: base free-exercise-db (876, domínio público, 134 nomes em PT), ABC/PPL/Upper-Lower, treino ao vivo, timer de descanso com notificação, kcal (Compendium 2024), mapa muscular frente/costas.
+- Pontuação diária 0–100 contra o próprio plano; horário rígido (acordar/dormir) com janela de 30/90 min e bloqueio; horário real do registro (`loggedAt`) contra edição.
+- Grupo (Supabase): ranking diário/semanal, vitórias, feed com fotos. Esquema em `Backend/supabase.sql`. Aguarda projeto Supabase (URL + chave pública em `config.json` do mdl-updates).
+- Notificações: aviso antes + "Agora:" no horário; alarme por atividade (AlarmKit); calendário MDL no app Calendário e compromissos do iPhone na Agenda.
+- Cinco fotos obrigatórias; reset único da configuração antiga com cópia `mdl-v1-antes-da-1.0.1.json`.
+- Atualizador: card na frente da tela com download e barra de progresso e entrega ao Scarlet (Compartilhar). O iOS não permite reinstalar e reabrir sozinho.
+- CI publica no mdl-updates por git quando houver o segredo UPDATES_TOKEN; a 1.0.1 foi publicada manualmente.
+- Bug corrigido: cards do Hoje invisíveis (opacidade 0, sem toque) após o onboarding.
+- Roteiro para o aparelho: `ROTEIRO-DE-TESTE.md`.
