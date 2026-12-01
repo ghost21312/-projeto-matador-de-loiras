@@ -25,6 +25,24 @@ final class DailyFlow: XCTestCase {
             XCTAssertTrue(app.navigationBars[label].waitForExistence(timeout: 6))
             capture(label)
         }
+        app.buttons["Iniciar foco"].tap()
+        XCTAssertTrue(app.buttons["Encerrar sessão"].waitForExistence(timeout:6))
+        app.terminate()
+        app.launch()
+        app.tabBars.buttons["Controle"].tap()
+        XCTAssertTrue(app.buttons["Encerrar sessão"].waitForExistence(timeout:6))
+        app.buttons["Encerrar sessão"].tap()
+        app.tabBars.buttons["Nutrição"].tap()
+        app.buttons["Plano"].tap()
+        let input=app.textFields["Energia em kcal"]
+        input.tap()
+        input.typeText("2400")
+        app.buttons["Salvar meta"].tap()
+        XCTAssertTrue(app.staticTexts["de 2400 kcal"].waitForExistence(timeout:6))
+        app.terminate()
+        app.launch()
+        app.tabBars.buttons["Nutrição"].tap()
+        XCTAssertTrue(app.staticTexts["de 2400 kcal"].waitForExistence(timeout:6))
     }
     private func capture(_ title: String) {
         let shot = XCTAttachment(screenshot:XCUIScreen.main.screenshot())

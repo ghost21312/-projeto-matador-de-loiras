@@ -11,7 +11,8 @@ struct TotalReport:DeviceActivityReportScene {
 }
 struct ReportView:View{
     var seconds:TimeInterval
-    var body:some View{LabeledContent("Tempo de tela"){Text("\(Int(seconds)/3600) h \((Int(seconds)/60)%60) min").font(.title3.bold())}.padding()}
+    @AppStorage("baselineMinutes",store:UserDefaults(suiteName:"group.br.personal.mdl")) var baseline=0
+    var body:some View{VStack(alignment:.leading){LabeledContent("Tempo de tela"){Text("\(Int(seconds)/3600) h \((Int(seconds)/60)%60) min").font(.title3.bold())};if baseline>0{Text("Diferença para a referência: \(baseline-Int(seconds/60)) min").font(.caption)}}.padding()}
 }
 @main struct ScreenReport:DeviceActivityReportExtension{
     var body:some DeviceActivityReportScene{TotalReport{ReportView(seconds:$0)}}

@@ -7,6 +7,7 @@ struct Habit: Codable, Identifiable, Equatable {
     var unit: String
     var goal: Int
     var area: Int
+    var secondaryAreas:[Int]?
     var weight = 1.0
     var weekdays = Array(1...7)
     var limit = false

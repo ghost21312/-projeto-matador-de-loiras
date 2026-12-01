@@ -1,19 +1,15 @@
-# Estado da primeira versão
-## Implementado em código
-- Onboarding editável de perfil, objetivo, avaliação inicial, hábitos e porções. Altura e peso começam vazios.
-- Hoje com calendário, próxima atividade, anel, metas, modo reduzido, histórico, edição de horário, exclusão por gesto e consumo de café acima do limite.
-- Agenda recorrente por dia da semana, modelos distintos para sábado e domingo, criação, edição, exclusão, ordenação por horário e verificação de conflito. Notificações semanais solicitadas ao ativar um lembrete.
-- Evolução com consistência de 7/30/60/90 dias, radar, metas, avaliação por semana, evidências e gráfico das respostas.
-- Diário alimentar manual offline por refeição e quantidade, totais derivados do rótulo, histórico e meta energética manual.
-- Autocuidado diário/semanal selecionável, ciclo de cabelo dias 1/15/30 recalculado pela realização, intervalos editáveis, agenda e lembrete opcional.
-- Configurações e exportação JSON. Projeto Xcode, pacote de testes e workflow macOS incluídos.
+# Estado do MDL
+## Funcionalidades no código
+- Cinco abas em SwiftUI, cartões de Hoje, conclusão animada, histórico por dia, volumes por evento e limite de café. Onboarding de perfil, objetivos, avaliação, rotina, seleção de hábitos/porções e acesso contextual às permissões.
+- Agenda diária, semanal e mensal, dias específicos, recorrência, conflitos, antecedência configurável, exportação individual ao Calendário e alarmes explícitos em iOS 26.
+- Consistência ponderada, evolução por área, radar, relatório por período, revisão semanal e progressão consentida condicionada a energia, disponibilidade, descanso, dificuldade e desempenho.
+- Nutrição com rótulos manuais, consulta de código Open Food Facts, scanner VisionKit, histórico, favoritos, repetição de refeição, macros, estimativa de manutenção e meta manual.
+- Registro financeiro com saldo inicial, receitas, despesas, reserva e meta; registros comerciais independentes do saldo. Treinamentos sociais com áudio local e avaliação pessoal.
+- Rotina de cabelo e cuidados, fotos locais, medidas, comparação e consulta opcional do peso via HealthKit. Backup com mídias e exportação local.
+- Foco com histórico, Live Activity, App Intent de consulta e cinco widgets. Controle digital com seleção de apps/categorias/domínios, monitor de horários, limites separados para jogos e redes, shield, filtro adulto e relatório DeviceActivity. Diário privado com autenticação biométrica.
+- Relatos locais e servidor opcional de IA com autorização pessoal, consentimento, cota e schema. O histórico de avaliações é independente do histórico de tarefas.
 
-## Verificação executada
-Linux x86_64, Swift 6.0.3. Sete testes XCTest aprovados: pontuação ponderada/parcial, limite e modo reduzido, descanso e serialização, suavização e validação, datas civis, conflitos do cronograma, ciclo de cabelo e janelas de consistência (alguns testes cobrem mais de um caso). A análise sintática do frontend Swift passou nos arquivos App e Core. Não foi executada compilação com o SDK iOS.
+## Verificação e condições externas
+O workflow Verificar iOS executa XCTest, UI test no iPhone 14 Pro simulado e gera capturas reais e xcresult. O teste de interface configura o app, registra café, relança o processo, verifica a quantidade e navega pelas cinco abas. Consulte a execução do commit em uso para verificar seu resultado. O workflow também gera um archive para dispositivo e empacota um IPA sem assinatura. A distribuição exige perfis reais compatíveis.
 
-## Problemas e próximos passos
-- Validar o primeiro build Xcode/Actions, navegação e relançamento, Dynamic Type, VoiceOver, mudanças de fuso, concorrência e reprogramação de lembretes no aparelho. Falhas parciais de agendamento e o limite de notificações pendentes ainda precisam de reconciliação. Rever o histórico de volumes após alterações de porção.
-- Concluir sugestões adaptativas, relatórios, edição avançada de recorrências, agenda semanal/mensal, alarmes, widgets e Live Activities.
-- Expandir nutrição com busca licenciada, favoritos e scanner; completar comunicação com gravação, financeiro/carreira, fotos e medidas, seção privada, HealthKit, Screen Time e IA com consentimento.
-- Restaurar backup, testar migrações futuras e validar instalação assinada. A versão inicial usa JSON local. Não há IPA gerado nem validação de desempenho em aparelho.
-- Projeto publicado no repositório privado indicado pelo titular, na branch main.
+Permanecem pendentes testes no aparelho para Face ID, microfone, scanner, widgets, Dynamic Island, limites do Tempo de Uso, alarmes com tela bloqueada e notificações. O servidor de IA precisa de hospedagem HTTPS e credenciais. Ainda faltam cobertura ampla de acessibilidade/performance, conferência visual em dispositivo, estimativa de tempo digital recuperado e ajustes completos de todas as metas do plano de 90 dias. Exportação ao Calendário é por atividade. As permissões de sistema são opcionais. O armazenamento principal é JSON versionado.

@@ -39,6 +39,7 @@ struct AppShield:View {
     @ObservedObject private var authorization=AuthorizationCenter.shared
     @State private var selection=FamilyActivitySelection()
     @State private var picker=false
+    @AppStorage("baselineMinutes",store:SharedState.suite) private var baseline=0
     @AppStorage("mdl.webFilter") private var adultFilter=false
     @State private var error=""
     private let shield=ManagedSettingsStore(named:.init("mdl.manual"))
@@ -47,6 +48,8 @@ struct AppShield:View {
             Label("Bloqueios",systemImage:"shield").font(.headline)
             if authorization.authorizationStatus == .approved,let interval=Calendar.current.dateInterval(of:.day,for:.now){DeviceActivityReport(.init("mdl.today"),filter:.init(segment:.daily(during:interval),users:.all,devices:.init([.iPhone]))).frame(minHeight:70)}
             if authorization.authorizationStatus == .approved {
+                Stepper("Referência diária: \(baseline) min",value:$baseline,in:0...1440,step:15)
+                Text("Informe seu uso diário típico para comparar com o tempo medido hoje. A diferença é parcial até o fim do dia.").font(.caption)
                 Button("Selecionar apps e sites"){picker=true}
                     .familyActivityPicker(isPresented:$picker,selection:$selection)
                 Text("\(selection.applicationTokens.count) apps · \(selection.webDomainTokens.count) sites · \(selection.categoryTokens.count) categorias")
@@ -59,7 +62,8 @@ struct AppShield:View {
                         shield.shield.webDomains=selection.webDomainTokens
                     }catch{self.error=error.localizedDescription}
                 }.buttonStyle(.borderedProminent)
-                Button("Remover bloqueio"){shield.clearAllSettings();adultFilter=false}
+                TemporaryRelease(selection:selection)
+                Button("Remover bloqueio"){DeviceActivityCenter().stopMonitoring([.init("mdl.pause")]);SharedState.suite?.removeObject(forKey:"mdl.manual");shield.clearAllSettings();adultFilter=false}
                 Toggle("Restringir sites adultos",isOn:Binding(get:{adultFilter},set:{active in adultFilter=active;shield.webContent.blockedByFilter=active ? .auto():nil}))
                 Divider();ScreenSchedules()
             }else{

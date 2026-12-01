@@ -10,6 +10,7 @@ final class Monitor:DeviceActivityMonitor {
     }
     override func intervalDidEnd(for activity:DeviceActivityName){
         super.intervalDidEnd(for:activity)
+        if activity.rawValue=="mdl.pause"{apply("mdl.manual");return}
         ManagedSettingsStore(named:.init(activity.rawValue)).clearAllSettings()
     }
     override func eventDidReachThreshold(_ event:DeviceActivityEvent.Name,activity:DeviceActivityName){

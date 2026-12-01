@@ -19,6 +19,7 @@ private struct HabitEditor:View{
             Toggle("Ativo",isOn:$habit.enabled)
             Picker("Área principal",selection:$habit.area){ForEach(Database.areas.indices,id:\.self){i in Text(Database.areas[i]).tag(i)}}
             Stepper("Meta: \(habit.goal)",value:$habit.goal,in:1...100)
+            DisclosureGroup("Áreas secundárias"){ForEach(Database.areas.indices.filter{$0 != habit.area},id:\.self){i in Toggle(Database.areas[i],isOn:Binding(get:{habit.secondaryAreas?.contains(i) ?? false},set:{on in var areas=habit.secondaryAreas ?? [];areas.removeAll{$0==i};if on{areas.append(i)};habit.secondaryAreas=areas}))}}
             Stepper("Peso: \(habit.weight,specifier:"%.1f")",value:$habit.weight,in:0.5...5,step:0.5)
             Section("Frequência"){ForEach(1...7,id:\.self){i in Toggle(["Domingo","Segunda","Terça","Quarta","Quinta","Sexta","Sábado"][i-1],isOn:Binding(get:{habit.weekdays.contains(i)},set:{on in if on{habit.weekdays.append(i)}else{habit.weekdays.removeAll{$0==i}}}))}}
             Button("Salvar a partir de hoje"){store.save{db in
