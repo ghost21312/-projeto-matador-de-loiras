@@ -17,11 +17,14 @@ let accent = Color(red:0.29,green:0.75,blue:0.42)
 /// Verde mais escuro, usado apenas em texto/ícone sobre fundo claro para manter contraste.
 let accentInk = Color(red:0.13,green:0.55,blue:0.27)
 
+// Apelidos usados dentro de `Tone`, onde os nomes dos casos escondem as constantes globais.
+private let pastelGreen = mint, pastelLilac = lilac, pastelBlue = sky, pastelRose = rose, pastelSand = sand
+
 /// Cor de ícone e de fundo pastel para cada tom.
 enum Tone: CaseIterable {
     case green, lilac, blue, rose, sand, gray
     var fill: Color {
-        switch self { case .green: mint; case .lilac: lilac; case .blue: sky; case .rose: rose; case .sand: sand; case .gray: Color(red:0.945,green:0.945,blue:0.957) }
+        switch self { case .green: pastelGreen; case .lilac: pastelLilac; case .blue: pastelBlue; case .rose: pastelRose; case .sand: pastelSand; case .gray: Color(red:0.945,green:0.945,blue:0.957) }
     }
     var ink: Color {
         switch self {

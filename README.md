@@ -2,6 +2,8 @@
 Aplicativo pessoal em português para iPhone, com SwiftUI, Swift Charts e notificações locais. A primeira versão requer iOS 17 ou superior. Consulte PROGRESS.md para cobertura e pendências.
 
 ## Abrir e instalar
+Guia rápido para instalar o IPA gerado pelo CI: [INSTALAR.md](INSTALAR.md).
+
 1. Em um Mac com Xcode 16 ou posterior, abra MDL.xcodeproj e escolha o esquema MDL. Para testar sem assinatura, selecione um simulador de iPhone 14 Pro.
 2. Para instalar no iPhone, conecte o aparelho, habilite Modo de Desenvolvedor e escolha o dispositivo no Xcode. Em Signing & Capabilities selecione sua equipe Apple e um bundle identifier exclusivo. Execute Product → Run.
 3. Para exportar IPA, selecione um destino físico genérico, use Product → Archive e Distribute App no Organizer. Escolha a distribuição de teste compatível com a equipe. A distribuição Ad Hoc exige adesão ao Apple Developer Program, certificado e perfil que inclua o UDID do aparelho. Uma equipe pessoal pode testar pelo Xcode sob as limitações de provisionamento da Apple.

@@ -16,3 +16,17 @@ Permanecem pendentes testes no aparelho para Face ID, microfone, scanner, widget
 
 ## Ajuste visual após revisão das capturas
 Fundo off-white e cards de raio contínuo com sombra aplicada apenas à superfície. Os tons pastel distinguem categorias e conclusão. O contorno acompanha a preferência de contraste aumentado. A referência da revisão foi a captura real do fluxo XCTest no simulador de iPhone 14 Pro.
+
+## Rodada Claude — 1 dez 2026
+### Feito
+- **Visual mais leve** (pedido do usuário): fundo `#F5F5F8` levemente acinzentado para os cards brancos se destacarem; sombra dupla difusa (sem contorno escuro, contorno só com "Aumentar contraste"); verde de destaque claro (`accent`) no lugar do verde-escuro; `IconBadge` (ícone SF Symbol em quadrado pastel) em Hoje, Evolução, Controle e onboarding; botões em cápsula leves (`SoftButtonStyle`) com microanimação; barras de abas/navegação translúcidas claras.
+- **Hoje**: cabeçalho com anel maior + "Progresso do dia" + porcentagem animada; cards com ícone pastel, horário · progresso, botão "+" em círculo pastel; card concluído fica verde-claro com check e desliza para "Concluídos" (`matchedGeometryEffect`), feedback tátil leve a cada registro.
+- **Evolução**: radar com meta tracejada e notas por área.
+- **Rotina de fim de semana** própria (sábado e domingo completos, sem sobreposição) + teste.
+- **Teste de interface corrigido**: falhava porque o app exibe `de 2.400 kcal` (pt-BR) e o teste procurava `2400`.
+- **CI**: capturas exportadas mesmo com falha; IPA sem assinatura publicado na Release `ipa-latest`. Guia em `INSTALAR.md`.
+
+### Próximas etapas
+- Revisar no aparelho (iPhone 14 Pro) a aparência e animações.
+- Aplicar o mesmo tratamento visual nas telas secundárias (Finanças, Comunicação, Autocuidado).
+- Prioridade 2/3 pendentes listadas acima.
