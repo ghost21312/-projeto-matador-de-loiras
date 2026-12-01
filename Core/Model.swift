@@ -14,6 +14,8 @@ struct Habit: Codable, Identifiable, Equatable {
     var weekdays = Array(1...7)
     var limit = false
     var enabled = true
+    /// Horário rígido: só pontua cheio se marcado perto do horário da agenda (ex.: acordar, dormir).
+    var strictTime: Bool?
 }
 struct Entry: Codable, Identifiable {
     var id = UUID()
@@ -22,6 +24,8 @@ struct Entry: Codable, Identifiable {
     var quantity = 1
     var volumeML:Int?
     var caffeineMG:Int?
+    /// Quando o registro foi feito de fato (não editável). Usado na pontuação.
+    var loggedAt: Date?
 }
 struct Day: Codable {
     var plan: [Habit]
@@ -82,6 +86,9 @@ struct Database: Codable {
     /// Respostas do onboarding personalizado (para reeditar o plano).
     var lifePlan: LifePlanAnswers?
     var notify: NotifyPrefs?
+    var training: TrainingData?
+    /// Metas de nutrição calculadas no onboarding (kcal e macros).
+    var nutritionPlan: NutritionPlanData?
     var focusSessions: [FocusSession]?
     var alarms:[AlarmRecord]?
     var ledger:Ledger?

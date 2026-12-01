@@ -174,8 +174,8 @@ enum PlanBuilder {
     /// Hábitos derivados das respostas + os escolhidos. Sem nomes repetidos.
     static func habits(_ a: LifePlanAnswers) -> [Habit] {
         var list: [Habit] = [
-            Habit(name: "Acordar", symbol: "sunrise.fill", unit: "registro", goal: 1, area: 3),
-            Habit(name: "Sono", symbol: "moon.stars.fill", unit: "registro", goal: 1, area: 1),
+            Habit(name: "Acordar", symbol: "sunrise.fill", unit: "registro", goal: 1, area: 3, strictTime: true),
+            Habit(name: "Sono", symbol: "moon.stars.fill", unit: "registro", goal: 1, area: 1, strictTime: true),
         ]
         if !a.meals.isEmpty {
             list.append(Habit(name: "Alimentação", symbol: "fork.knife", unit: "refeições planejadas", goal: a.meals.count, area: 1))
