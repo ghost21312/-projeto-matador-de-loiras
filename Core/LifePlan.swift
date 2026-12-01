@@ -97,7 +97,7 @@ struct LifePlanAnswers: Codable, Equatable {
 
 // MARK: - Gerador
 enum PlanBuilder {
-    struct Result: Equatable {
+    struct Result {
         var slots: [Slot]
         var habits: [Habit]
         /// Atividades que não couberam no dia (precisam de ajuste manual).
