@@ -26,7 +26,14 @@ final class DailyFlow: XCTestCase {
         let b = app.navigationBars.buttons.element(boundBy: 0)
         if b.waitForExistence(timeout: 2) { b.tap() }
     }
-    func dismiss(_ title: String) { let b = app.buttons[title]; if b.waitForExistence(timeout: 2) { b.tap() } }
+    /// Fecha a folha mais à frente (quando há duas, o último botão é o da folha de cima).
+    func dismiss(_ title: String) {
+        let all = app.buttons.matching(identifier: title)
+        guard all.firstMatch.waitForExistence(timeout: 2) else { return }
+        let hittable = all.allElementsBoundByIndex.filter(\.isHittable)
+        (hittable.last ?? all.firstMatch).tap()
+        Thread.sleep(forTimeInterval: 0.6)
+    }
 
     func testOnboardingTrainingPersistenceAndNavigation() {
         app = XCUIApplication()
