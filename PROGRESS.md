@@ -16,4 +16,4 @@ Linux x86_64, Swift 6.0.3. Sete testes XCTest aprovados: pontuação ponderada/p
 - Concluir sugestões adaptativas, relatórios, edição avançada de recorrências, agenda semanal/mensal, alarmes, widgets e Live Activities.
 - Expandir nutrição com busca licenciada, favoritos e scanner; completar comunicação com gravação, financeiro/carreira, fotos e medidas, seção privada, HealthKit, Screen Time e IA com consentimento.
 - Restaurar backup, testar migrações futuras e validar instalação assinada. A versão inicial usa JSON local. Não há IPA gerado nem validação de desempenho em aparelho.
-- GitHub recusou createRepository para a integração. Falta destino autorizado para push e execução do workflow.
+- Projeto publicado no repositório privado indicado pelo titular, na branch main.
