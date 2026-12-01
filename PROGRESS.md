@@ -30,3 +30,4 @@ Fundo off-white e cards de raio contínuo com sombra aplicada apenas à superfí
 - Revisar no aparelho (iPhone 14 Pro) a aparência e animações.
 - Aplicar o mesmo tratamento visual nas telas secundárias (Finanças, Comunicação, Autocuidado).
 - Prioridade 2/3 pendentes listadas acima.
+- **Scarlet**: o CI gera também `MDL-Scarlet.ipa`, sem a pasta PlugIns (extensões dependem de App Groups/Family Controls, que o certificado do Scarlet não fornece). Conferido que o app principal não força acesso a HealthKit, Family Controls ou ActivityKit (todos os erros são tratados), então roda sem esses entitlements.

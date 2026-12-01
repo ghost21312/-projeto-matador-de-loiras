@@ -2,7 +2,7 @@
 
 ## 1. Baixar o IPA
 A cada push, o workflow **Verificar iOS** compila o app num Mac do GitHub e publica o arquivo
-`MDL-sem-assinatura.ipa` na Release **ipa-latest**:
+`MDL-Scarlet.ipa` e `MDL-sem-assinatura.ipa` na Release **ipa-latest**:
 
 `https://github.com/ghost21312/-projeto-matador-de-loiras/releases/tag/ipa-latest`
 
@@ -11,7 +11,26 @@ A cada push, o workflow **Verificar iOS** compila o app num Mac do GitHub e publ
 O IPA sai **sem assinatura**. O iPhone só instala apps assinados, então é preciso assinar antes.
 Isso é uma regra da Apple, não do projeto.
 
-## 2. Assinar e instalar — escolha um caminho
+## 2. Scarlet (assinatura direto no iPhone) — recomendado para você
+1. No iPhone, abra o link da Release acima no Safari e baixe **`MDL-Scarlet.ipa`**.
+2. Compartilhe o arquivo com o Scarlet (ou importe pelo próprio Scarlet) e toque em instalar.
+3. Se o iOS pedir, confie no certificado em **Ajustes → Geral → VPN e Gerenciamento de Dispositivos**
+   e ative o **Modo de Desenvolvedor** em Ajustes → Privacidade e Segurança.
+
+Essa versão **não tem extensões** (widgets, Live Activity da sessão de foco, tela de bloqueio
+personalizada e monitor de Tempo de Uso). Elas dependem de App Groups e Family Controls, que o
+certificado do Scarlet não fornece, e costumam impedir a instalação. Todo o resto do app funciona.
+
+Cuidados com Scarlet:
+- O certificado é de terceiros e a Apple revoga esses certificados de tempos em tempos. Quando isso
+  acontece o app para de abrir até você reinstalar com um certificado novo.
+- **Faça backup antes de reinstalar** (Configurações → Backup e restauração → exportar) e guarde o
+  arquivo no app Arquivos. Dependendo de como o Scarlet reinstala (outro bundle ID, por exemplo), o
+  app pode começar sem dados.
+- Apple Saúde (peso) e o bloqueio de apps não funcionam com esse certificado. O app avisa em vez de
+  fingir que funcionam.
+
+## 3. Outras formas de assinar
 
 | Caminho | Precisa de | Validade | Bloqueio de apps (Tempo de Uso) |
 |---|---|---|---|
@@ -30,7 +49,7 @@ Se aparecer erro de *entitlement*, *App Group* ou limite de *App IDs*: nas opç�
 do Sideloadly ative a remoção das extensões do app (*app extensions*). O app principal funciona normalmente; você perde só
 widgets, Live Activity e as extensões de bloqueio (que de qualquer forma exigem conta paga).
 
-## 3. O que funciona com Apple ID gratuito
+## 4. O que funciona com Apple ID gratuito
 - Funciona: onboarding, Hoje, hábitos, contadores de água/café, agenda, notificações locais,
   evolução e avaliações, nutrição (incluindo código de barras), finanças, comunicação com gravação
   de áudio, autocuidado, fotos, backup, Face ID no diário privado, sessões de foco.
@@ -39,7 +58,7 @@ widgets, Live Activity e as extensões de bloqueio (que de qualquer forma exigem
 - HealthKit e widgets podem falhar dependendo da ferramenta de assinatura; o restante do app não
   depende deles.
 
-## 4. Seus dados
+## 5. Seus dados
 Ficam só no iPhone, em um arquivo JSON local protegido. Ao reinstalar pelo Sideloadly/AltStore
 mantendo o mesmo Apple ID e bundle ID, os dados são preservados. Antes de trocar de método, use
 **Configurações → Backup e restauração**.

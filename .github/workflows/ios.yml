@@ -48,10 +48,17 @@ jobs:
           ditto "$RUNNER_TEMP/MDL.xcarchive/Products/Applications/MDL.app" "$RUNNER_TEMP/mdl-export/Payload/MDL.app"
           cd "$RUNNER_TEMP/mdl-export"
           ditto -c -k --keepParent Payload "$GITHUB_WORKSPACE/MDL-sem-assinatura.ipa"
+          # Variante para assinadores no aparelho (Scarlet, ESign, Feather): sem extensões,
+          # que exigem App Groups/Family Controls e costumam impedir a instalação.
+          rm -rf Payload/MDL.app/PlugIns Payload/MDL.app/Extensions
+          ditto -c -k --keepParent Payload "$GITHUB_WORKSPACE/MDL-Scarlet.ipa"
+          unzip -l "$GITHUB_WORKSPACE/MDL-Scarlet.ipa" | grep -c "Payload/MDL.app/MDL$"
       - uses: actions/upload-artifact@v4
         with:
           name: MDL-iPhone-sem-assinatura
-          path: MDL-sem-assinatura.ipa
+          path: |
+            MDL-sem-assinatura.ipa
+            MDL-Scarlet.ipa
   release:
     # Publica o IPA sem assinatura numa Release "ipa-latest" para baixar direto pelo navegador.
     needs: [build, device]
@@ -68,6 +75,6 @@ jobs:
         run: |
           set -eu
           gh release delete ipa-latest --cleanup-tag --yes || true
-          gh release create ipa-latest MDL-sem-assinatura.ipa --target "$GITHUB_SHA" --prerelease \
+          gh release create ipa-latest MDL-Scarlet.ipa MDL-sem-assinatura.ipa --target "$GITHUB_SHA" --prerelease \
             --title "MDL – IPA sem assinatura (${GITHUB_REF_NAME} @ ${GITHUB_SHA::7})" \
-            --notes "IPA gerado pelo CI a partir de ${GITHUB_SHA}. Precisa ser assinado (Sideloadly, AltStore, Xcode ou similar) antes de instalar. Veja INSTALAR.md."
+            --notes "IPA gerado pelo CI a partir de ${GITHUB_SHA}. Scarlet/ESign/Feather: use MDL-Scarlet.ipa (sem extensões). Sideloadly/AltStore/Xcode: MDL-sem-assinatura.ipa. Veja INSTALAR.md."
