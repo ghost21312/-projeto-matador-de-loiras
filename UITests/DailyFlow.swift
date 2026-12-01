@@ -57,7 +57,11 @@ final class DailyFlow: XCTestCase {
         XCTAssertTrue(coffee.waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 1.5) // transição do onboarding para as abas
         coffee.tap()
-        XCTAssertTrue(app.staticTexts["1/4 porções"].waitForExistence(timeout: 6), "registro do café")
+        capture("09b Depois do café")
+        if !app.staticTexts["1/4 porções"].waitForExistence(timeout: 6) {
+            print("MDL_TREE_BEGIN\n" + app.debugDescription + "\nMDL_TREE_END")
+            XCTFail("registro do café")
+        }
         app.terminate()
         app.launch()
         XCTAssertTrue(app.staticTexts["1/4 porções"].waitForExistence(timeout: 10))
