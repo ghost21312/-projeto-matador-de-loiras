@@ -1,102 +1,121 @@
-# Modo Competição — proposta
+# Modo Competição (Liga) — desenho
 
-Objetivo: duas pessoas (você e um amigo) competem por consistência em hábitos combinados. O placar
-precisa ser **justo, determinístico e difícil de burlar**. Isto é desenho, ainda não implementado.
+Grupo de até ~6 pessoas (pensado para 4). **Cada pessoa monta o próprio plano** com as tarefas e
+metas da sua vida; o sistema converte tudo numa escala comum para o ranking ser justo.
 
-## 1. O que entra e o que não entra
-- **Entra**: só hábitos combinados entre os dois para a competição (ex.: Academia, Leitura, Sono no
-  horário, Trabalho focado, Comunicação, Água, limite de café).
-- **Nunca entra**: diário privado, autocontrole/NoFap, finanças, fotos, notas das áreas da vida.
-  As notas de 0 a 10 são autoavaliação e não podem virar pontos — seria incentivo para mentir.
-- Cada um continua usando o app normalmente; a competição é uma camada por cima.
+Estado: o **motor de pontuação** está implementado e testado (`Core/League.swift`,
+`Tests/LeagueTests.swift`). Telas, servidor e convites ainda não.
 
-## 2. Pontuação (proposta "1.000 por semana")
-Inspirada nas competições do Apple Watch (7 dias, teto diário, pontos proporcionais à meta), mas com
-**cotas semanais** em vez de metas diárias, para dias de descanso não distorcerem nada.
+## 1. A ideia central: pontos = quanto do seu próprio plano você cumpriu, com piso e equilíbrio
+Comparar "academia" de um com "estudo" de outro direto é impossível. Então cada tarefa vira **carga**
+(esforço), e o placar mede **quanto da sua carga planejada você entregou** — com duas travas:
 
-- Rodada = 1 semana (segunda 00:00 → domingo 23:59, fuso fixo America/Sao_Paulo para os dois).
-- Cada hábito competitivo tem **cota semanal** e **peso**. Pesos somam 1.000.
-  Ex.: Academia 4 sessões (250) · Leitura 70 páginas (200) · Sono no horário 7 noites (150) ·
-  Trabalho focado 15 h (200) · Comunicação 5 sessões (100) · Café ≤ limite 7 dias (100).
-- Pontos do hábito = `peso × min(1, feito / cota)`, arredondado só no total final.
-- **Sem bônus por passar da cota**: exagerar num hábito fácil não compensa outro abandonado.
-- Hábitos de limite (café, tempo de tela): cada dia dentro do limite conta 1/7 da cota. Passar do
-  limite zera aquele dia, sem pontos negativos.
-- Máximo semanal: 1.000 para os dois, sempre. Quem fizer mais pontos vence a rodada.
-- Temporada de 90 dias: soma das rodadas + número de rodadas vencidas. Desempate: maior número de
-  dias com todos os hábitos do dia concluídos.
+1. **Piso de carga (referência = 1000 por semana).** Quem planeja pouco não consegue 1000.
+   Plano com metade da referência tem teto de 500 pontos, mesmo cumprindo tudo.
+2. **Equilíbrio entre áreas.** Uma área conta no máximo 40% da referência. Para chegar a 1000 é
+   preciso ter carga em pelo menos 3 áreas (corpo, mente, trabalho, social, cuidado).
 
-### Por que cota semanal
-Com meta diária, quem "planeja" menos dias ganha os mesmos 100%. Com cota semanal o total exigido é
-fixo; você só escolhe *quando* faz.
+Fórmula semanal (máximo 1000):
 
-## 3. Regras contra trapaça
-1. **Cotas iguais ou aprovadas pelo outro.** Podem ser diferentes entre vocês (ex.: níveis de
-   leitura), mas toda mudança precisa de aprovação do adversário e só vale **na semana seguinte**.
-   Durante a rodada, as regras ficam travadas.
-2. **Prazo de registro.** Registros do dia fecham às 12:00 do dia seguinte. Depois disso o dia fica
-   bloqueado. O horário que vale é o do servidor, não o do celular (mudar o relógio não adianta).
-3. **Tudo é visível.** Feed com cada registro, edição e exclusão ("Fulano desfez Academia às 23:58").
-   Nada é apagado de verdade; desfazer cria um evento novo.
-4. **Prova opcional e contestação.** Foto no registro (página do livro, academia). O adversário pode
-   contestar um registro em até 24 h; contestado e sem prova = não conta. Fotos ficam só na
-   competição e somem ao fim da temporada.
-5. **Coringa.** 1 por rodada para dia doente/imprevisto: o dia conta como cota proporcional cumprida,
-   limitado a 1/7. Substitui o "modo reduzido", que na competição não muda pontos.
-6. **Versão das regras.** Cada rodada grava a versão do motor de pontuação. Correção de bug nunca
-   recalcula rodadas fechadas; vale a partir da próxima.
+```
+carga da tarefa   = minutos por unidade × intensidade da área × meta semanal
+planejado_área    = min(soma das cargas da área, 400)
+feito_área        = carga cumprida da área × (planejado_área / carga total da área)
+pontos            = 1000 × Σ feito_área / max(Σ planejado_área, 1000)
+```
 
-Limite honesto: entre amigos, a base é a confiança + transparência. Verificação automática (treino
-pelo Apple Saúde, tempo de tela) não está disponível com o certificado do Scarlet.
+Intensidade: corpo 1,5 · social 1,25 · mente 1,0 · trabalho 1,0 · cuidado 0,5.
+Exemplos de unidade: 1 treino = 90 min; 1 página = 2 min; 1 hora de trabalho = 60 min.
 
-## 4. Placar "perfeito": como garantir
-- Os pontos não são guardados como número; o servidor guarda **eventos** (registrei, desfiz,
-  contestei, aprovei regra). O placar é sempre **recalculado** a partir deles.
-- Motor de pontuação = função pura em `Core` (Swift), sem relógio nem rede dentro dela:
-  `placar = f(regras da rodada, eventos, fuso)`. Os dois celulares calculam a mesma coisa a partir
-  dos mesmos eventos; o servidor confere com a mesma fórmula.
-- Testes: casos-ouro (semanas reais anotadas com o resultado esperado), testes de propriedade
-  (nunca passa de 1.000; adicionar registro nunca diminui pontos; ordem dos eventos não muda o
-  resultado; virada de dia e horário de verão), e testes de prazo/contestação/coringa.
-- Arredondamento só no total, com valores inteiros (pontos × 1.000) internamente, para não haver
-  diferença de 1 ponto entre aparelhos.
+### Simulação com perfis bem diferentes
+| Perfil | Teto | Cumpriu 100% | 80% | 50% |
+|---|---|---|---|---|
+| Você (empresa, academia, comunicação) | 1000 | 1000 | 784 | 494 |
+| CLT 8h (corrida, leitura, inglês) | 1000 | 1000 | 765 | 529 |
+| Universitário (estudo, academia, água) | 896 | 896 | 707 | 434 |
+| "Esperto" (água, cama, 1 página) | 46 | 46 | 38 | 24 |
+| Exagerado (planeja o dobro de tudo) | 1000 | 1000 | 829 | 536 |
 
-## 5. Infraestrutura
-- O certificado do Scarlet não traz iCloud, então CloudKit e "Entrar com Apple" ficam de fora.
-- Recomendado: **Supabase** (Postgres + login por código no e-mail + tempo real + regras de acesso
-  por linha). Plano grátis basta para 2 pessoas. Projeto grátis pausa após uma semana sem uso, o que
-  não acontece com uso diário; dá para reativar.
-- Regras de acesso: cada um só escreve os próprios eventos e só lê os eventos da competição de que
-  participa. A chave embutida no app é a pública (anon); nada privado vai no IPA.
-- Funciona offline: registros ficam na fila e sobem quando houver internet; o prazo é julgado pelo
-  horário em que o registro foi feito, até o limite das 12:00 do dia seguinte.
+Leitura: vidas diferentes, mesmo teto, desde que o plano seja sério e equilibrado. Metas fáceis não
+competem. Planejar demais não ajuda: você só recebe pelo que entrega em relação ao que prometeu.
+O universitário vê no app "seu teto é 896 — falta carga em social/cuidado".
 
-## 6. Telas
-- Card de placar no topo de Hoje: "Você 640 × 590 Amigo · faltam 2 dias".
-- Aba **Placar**: rodada atual por hábito (barras lado a lado), feed, contestação, histórico de
-  rodadas e temporada. Para caber nas 5 abas, Controle iria para dentro de Configurações.
-- Convite por código de 6 dígitos; regras propostas por um e aceitas pelo outro.
-- Notificações: "Rodada fecha em 3 h", resultado da semana, contestação recebida.
+### Regras do placar
+- Rodada semanal: segunda 00:00 → domingo 23:59, fuso de Brasília para todos.
+- Só conta tarefa planejada; o que passar da meta não soma.
+- Cada registro mostra quanto valeu na hora ("Academia +77").
+- O plano trava na segunda. Mudanças valem na semana seguinte.
 
-## 7. Etapas
-1. Motor de pontuação + testes em `Core` (dá para validar sem servidor).
-2. Supabase: tabelas, regras de acesso, convite, sincronização de eventos.
-3. Telas de placar, feed e regras.
-4. Prova por foto, contestação e temporada de 90 dias.
+## 2. Contra trapaça
+1. **Aprovação do plano.** Plano novo ou alterado precisa do OK de pelo menos 1 pessoa do grupo.
+   Ajuda a pegar "1 página = 120 minutos". O motor também limita: no máximo 180 min por unidade e
+   500 unidades por semana.
+2. **Prazo.** O registro de um dia vale até 12:00 do dia seguinte, pelo horário do servidor.
+3. **Feed do grupo.** Todo registro, desfazer e mudança aparece para todos. Desfazer é um evento
+   novo; nada some.
+4. **Contestação.** Qualquer um contesta em até 24 h. Quem foi contestado pode mandar foto. Os outros
+   membros votam e, com maioria, o registro é anulado.
+5. **Coringa.** 1 por semana para doença ou imprevisto (a implementar).
 
-## 8. Decisões pendentes
-- Quais hábitos entram e com quais cotas/pesos.
-- Cotas iguais para os dois ou individuais aprovadas.
-- Haverá aposta/prêmio combinado fora do app (o app só mostra o placar).
-- Aba Placar no lugar de Controle (Controle vai para Configurações)?
-- O amigo também usa iPhone com Scarlet?
+Limite honesto: com o certificado do Scarlet não dá para verificar treino ou tempo de tela
+automaticamente. A base é transparência + aprovação + contestação.
+
+## 3. Camada de jogo
+- **Ranking da semana** com pódio (ouro/prata/bronze). Empate divide a posição (1, 1, 3).
+- **XP e nível:** XP = soma dos pontos semanais; nível n começa em 250·(n−1)² XP (cresce cada vez
+  mais devagar). Nível nunca cai.
+- **Temporada de 90 dias:** soma das rodadas, vitórias semanais e campeão da temporada.
+- **Sequência:** dias seguidos cumprindo ≥ 80% do que estava planejado para o dia.
+- **Medalhas:** semana perfeita (1000), maior evolução em relação à semana anterior, 4 semanas
+  sem usar coringa.
+- Sem humilhação: o último lugar vê só a própria evolução em destaque.
+
+## 4. Privacidade
+Entra só o plano da Liga. Nunca vão para o grupo: diário privado, autocontrole, finanças, fotos de
+corpo, notas de 0 a 10 das áreas da vida (são autoavaliação e virariam incentivo para mentir).
+
+## 5. Placar sempre igual para todos
+- O servidor guarda **eventos** (registrou, desfez, contestação aceita, plano aprovado), nunca o
+  número final. O placar é recalculado pelo mesmo motor em todos os aparelhos.
+- Motor sem relógio e sem rede: `pontos = f(regras, plano, eventos)`.
+- Testes já escritos: plano equilibrado = 1000; metas fáceis < 60; uma área só = 400; planejar o
+  dobro não ajuda; excesso não conta; prazo exato (12:00 de Brasília = 15:00 UTC); fora da semana,
+  anulados e de outra pessoa não contam; desfazer; limites de estimativa; 300 semanas aleatórias
+  verificando 0–1000, que registrar nunca reduz pontos e que a ordem dos eventos não muda nada;
+  ranking com empate; níveis.
+- Cada rodada grava `rules.version`. Correção no motor vale a partir da próxima rodada.
+
+## 6. Infraestrutura
+- O certificado do Scarlet não inclui iCloud, então nada de CloudKit nem "Entrar com Apple".
+- **Supabase** (Postgres + login por código no e-mail + tempo real + regras por linha). O plano grátis
+  serve para um grupo pequeno. Ele pausa com uma semana sem uso, e o uso diário evita isso.
+- Tabelas: `groups`, `members`, `plans` (por semana, com aprovação), `events`, `disputes`, `votes`.
+  Regra de acesso: cada um só escreve os próprios eventos e lê os do seu grupo.
+- Offline: registros entram numa fila e sobem depois; o servidor carimba o horário de chegada.
+  Registro feito offline e enviado depois do prazo não conta (o aviso aparece no app).
+- No IPA vai só a chave pública (anon) do Supabase.
+
+## 7. Telas
+- Card no topo de Hoje: posição, pontos e "faltam 2 dias".
+- Aba **Liga**: ranking, pontos por pessoa, feed, contestação, seu plano com o teto, nível e XP.
+- Editor de plano: escolher tarefa do catálogo ou criar; o app mostra a carga e o teto ao vivo.
+- Convite por código; entra quem tiver o código, com aprovação do criador.
+
+## 8. Etapas
+1. ✅ Motor de pontuação e testes.
+2. Supabase: tabelas, regras de acesso, convites, sincronização.
+3. Editor de plano, aba Liga e card em Hoje.
+4. Contestação com votação, coringa, medalhas e temporada.
+
+## 9. Decisões pendentes
+- Valores finais: referência 1000, teto de 40% por área, intensidades. Dá para mudar só nas regras.
+- Prêmio ou aposta combinada fora do app (o app só mostra o placar).
+- Aba Liga no lugar de Controle (Controle iria para Configurações).
+- Todos usam iPhone com Scarlet? (Para Android seria outro app.)
 
 ## Referências
-- Competições do Apple Watch: 7 dias, até 600 pontos por dia, 1 ponto por % dos anéis
-  ([MacRumors](https://www.macrumors.com/how-to/start-an-activity-competition-in-watchos-5/),
-  [Tom's Guide sobre a falha de metas pessoais](https://www.tomsguide.com/news/apple-watch-activity-challenge-flaw)).
-  A falha conhecida: quem baixa a própria meta ganha pontos mais fácil — por isso aqui as cotas
-  travam e mudanças precisam de aprovação.
-- Desafios do Habitify (eliminação por faltas seguidas):
-  [blog](https://habitify.me/blog/join-a-habitify-challenge).
+- Competição do Apple Watch: 7 dias, até 600 pontos por dia, pontos por % dos anéis — e a falha de
+  quem baixa a própria meta ([MacRumors](https://www.macrumors.com/how-to/start-an-activity-competition-in-watchos-5/),
+  [Tom's Guide](https://www.tomsguide.com/news/apple-watch-activity-challenge-flaw)).
+- Desafios do Habitify: [blog](https://habitify.me/blog/join-a-habitify-challenge).
 - Supabase, pausa do plano grátis: [docs](https://supabase.com/docs/guides/platform/free-project-pausing).
