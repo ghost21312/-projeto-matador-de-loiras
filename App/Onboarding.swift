@@ -34,7 +34,7 @@ struct Onboarding: View {
     @State private var prefs = NotifyPrefs()
     @State private var photos: [String: String] = [:]
     @State private var aiKey = ""
-    @State private var aiEnabled = Gemini.hasKey && Gemini.consent
+    @State private var aiEnabled = Gemini.available && Gemini.consent
     @State private var finishing = false
 
     static var starter: LifePlanAnswers {
@@ -200,6 +200,12 @@ struct Onboarding: View {
             QuestionHeader(title: "Prazer, \(firstName)! Quer ajuda da IA?", subtitle: "Em algumas perguntas você escreve do seu jeito e a IA (Gemini, do Google) organiza na sua ficha. Sem IA, você preenche os campos na mão.")
             if aiEnabled {
                 Label("IA ativada neste iPhone.", systemImage: "checkmark.seal.fill").foregroundStyle(accentInk).panel(mint)
+            } else if Gemini.proxyEnabled || updates.config.aiProxy == true {
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("A IA do grupo já está pronta. Não precisa de chave.", systemImage: "sparkles").font(.subheadline.weight(.semibold)).foregroundStyle(accentInk)
+                    Text(AIConsentText.body).font(.caption).foregroundStyle(muted)
+                    Button("Ativar IA") { Gemini.consent = true; withAnimation(.spring(duration: 0.4)) { aiEnabled = true } }.buttonStyle(SoftButtonStyle())
+                }.panel()
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("1. Abra o Google AI Studio e toque em Get API key (é grátis).").font(.subheadline).foregroundStyle(ink)

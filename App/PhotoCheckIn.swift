@@ -92,7 +92,7 @@ struct PhotoCheckIn: View {
             else if analyzing { HStack { ProgressView(); Text("Analisando…").foregroundStyle(muted) } }
             else {
                 Text("O Gemini comenta postura, cuidados visíveis e mudanças em relação às fotos anteriores. Sem diagnóstico e sem julgamento de aparência.").font(.caption).foregroundStyle(muted)
-                Button("Analisar fotos") { if !Gemini.hasKey { issue = Gemini.Failure.noKey.localizedDescription } else { askConsent = true } }.buttonStyle(SoftButtonStyle(prominent: false))
+                Button("Analisar fotos") { if !Gemini.available { issue = Gemini.Failure.noKey.localizedDescription } else { askConsent = true } }.buttonStyle(SoftButtonStyle(prominent: false))
             }
             if !issue.isEmpty { Text(issue).font(.caption).foregroundStyle(Tone.rose.ink) }
         }.panel()

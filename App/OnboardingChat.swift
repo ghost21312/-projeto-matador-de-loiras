@@ -31,7 +31,7 @@ struct OnboardingChat: View {
     @State private var issue = ""
     @State private var result: OnboardingChatResult?
     @State private var key = ""
-    @State private var hasKey = Gemini.hasKey
+    @State private var hasKey = Gemini.available
     @State private var consent = Gemini.consent
 
     static let system = """

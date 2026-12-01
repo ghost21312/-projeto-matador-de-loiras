@@ -20,6 +20,8 @@ struct RemoteConfig: Codable, Equatable {
     /// Servidor do grupo (Supabase). A chave é a pública ("anon"/"publishable"), feita para ficar no app.
     var supabaseURL: String?
     var supabaseKey: String?
+    /// IA pelo servidor do grupo (a chave do Gemini fica no Supabase).
+    var aiProxy: Bool?
 }
 
 @MainActor final class UpdateCenter: ObservableObject {

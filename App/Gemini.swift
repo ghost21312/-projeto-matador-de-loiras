@@ -8,6 +8,9 @@ enum Gemini {
     static let defaultModel = "gemini-flash-lite-latest"
     static var key: String { Credential.get(keyAccount) }
     static var hasKey: Bool { !key.isEmpty }
+    /// IA pelo servidor do grupo (sem chave no aparelho).
+    static var proxyEnabled: Bool { UserDefaults.standard.bool(forKey: "mdl.ai.proxy") }
+    static var available: Bool { hasKey || proxyEnabled }
     @MainActor static var consent: Bool {
         get { UserDefaults.standard.bool(forKey:"mdl.ai.consent") }
         set { UserDefaults.standard.set(newValue,forKey:"mdl.ai.consent") }
@@ -20,8 +23,8 @@ enum Gemini {
         var errorDescription: String? {
             switch self {
             case .noKey: "Informe sua chave do Gemini em Configurações → Inteligência artificial."
-            case .quota: "Limite gratuito do Gemini atingido por agora. Tente mais tarde ou continue pelas perguntas."
-            case .rejected(let code): code == 400 || code == 403 ? "A chave do Gemini foi recusada. Confira a chave em Configurações." : "O Gemini respondeu com erro \(code)."
+            case .quota: "Limite da IA atingido por agora. Tente mais tarde ou preencha os campos."
+            case .rejected(let code): code == 401 ? "Sessão do servidor expirou. Feche e abra o app." : (code == 400 || code == 403 ? "A IA recusou o pedido (chave ou modelo). Avise no grupo." : "A IA respondeu com erro \(code).")
             case .invalid: "A IA respondeu num formato inesperado. Tente de novo."
             }
         }
@@ -30,12 +33,18 @@ enum Gemini {
     /// Envia a conversa e devolve o texto da resposta (pedido em JSON).
     static func generate(model: String?, system: String, turns: [Turn], images: [UIImage] = [], json: Bool = true) async throws -> String {
         let key = key
-        guard !key.isEmpty else { throw Failure.noKey }
         let name = (model?.isEmpty == false ? model! : defaultModel).addingPercentEncoding(withAllowedCharacters:.urlPathAllowed) ?? defaultModel
-        var request = URLRequest(url: URL(string:"https://generativelanguage.googleapis.com/v1beta/models/\(name):generateContent")!, timeoutInterval: 60)
+        var request: URLRequest
+        if !key.isEmpty {
+            request = URLRequest(url: URL(string:"https://generativelanguage.googleapis.com/v1beta/models/\(name):generateContent")!, timeoutInterval: 60)
+            request.setValue(key, forHTTPHeaderField:"x-goog-api-key")
+        } else if proxyEnabled {
+            let (url, headers) = try await GroupService.shared.functionRequest("gemini")
+            request = URLRequest(url: url, timeoutInterval: 60)
+            for (k, v) in headers { request.setValue(v, forHTTPHeaderField: k) }
+        } else { throw Failure.noKey }
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField:"Content-Type")
-        request.setValue(key, forHTTPHeaderField:"x-goog-api-key")
         var contents: [[String:Any]] = turns.map { ["role": $0.role == "model" ? "model" : "user", "parts": [["text": $0.text]]] }
         if !images.isEmpty, var last = contents.popLast(), var parts = last["parts"] as? [[String:Any]] {
             for image in images {
@@ -48,6 +57,7 @@ enum Gemini {
         var body: [String:Any] = ["systemInstruction": ["parts": [["text": system]]], "contents": contents,
                                   "generationConfig": ["temperature": 0.6]]
         if json { body["generationConfig"] = ["temperature": 0.4, "responseMimeType": "application/json"] }
+        body["model"] = name
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -98,7 +108,10 @@ struct AISettings: View {
                 Toggle("Permitir envio para o Gemini", isOn: $consent).onChange(of: consent) { _, v in Gemini.consent = v }
                 Text(AIConsentText.body).font(.footnote).foregroundStyle(muted)
             }
-            Section("Modelo") { LabeledContent("Em uso", value: updates.config.aiModel ?? Gemini.defaultModel) }
+            Section("Modelo") {
+                LabeledContent("Em uso", value: updates.config.aiModel ?? Gemini.defaultModel)
+                if Gemini.proxyEnabled { Label("IA do grupo ativa: não precisa de chave própria.", systemImage: "checkmark.seal.fill").foregroundStyle(accentInk) }
+            }
         }.softBackground().navigationTitle("Inteligência artificial")
     }
     @MainActor func test() async {

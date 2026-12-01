@@ -118,3 +118,21 @@ create policy "enviar fotos ao grupo" on storage.objects for insert with check (
   bucket_id = 'feed' and public.is_member(((storage.foldername(name))[1])::uuid));
 drop policy if exists "apagar minhas fotos" on storage.objects;
 create policy "apagar minhas fotos" on storage.objects for delete using (bucket_id = 'feed' and owner = auth.uid());
+
+-- Uso da IA (ponte para o Gemini): limite por pessoa por dia.
+create table if not exists public.ai_usage (
+  user_id uuid references auth.users on delete cascade,
+  day date not null default current_date,
+  count int not null default 0,
+  primary key (user_id, day)
+);
+alter table public.ai_usage enable row level security;
+create or replace function public.ai_take_quota(max_per_day int) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare c int;
+begin
+  if auth.uid() is null then return false; end if;
+  insert into ai_usage (user_id, day, count) values (auth.uid(), current_date, 1)
+  on conflict (user_id, day) do update set count = ai_usage.count + 1 returning count into c;
+  return c <= least(max_per_day, 80);
+end $$;

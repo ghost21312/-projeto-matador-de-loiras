@@ -36,6 +36,7 @@ struct FeedPost: Codable, Equatable, Identifiable { var id: String; var user_id:
         guard let url, let k, let parsed = URL(string: url), parsed.scheme == "https" else { configured = false; return }
         if base != parsed || key != k { access = nil }
         base = parsed; key = k; configured = true
+        UserDefaults.standard.set(config.aiProxy == true, forKey: "mdl.ai.proxy")
         if group == nil, let data = UserDefaults.standard.data(forKey: "mdl.group.info") { group = try? JSONDecoder().decode(GroupInfo.self, from: data) }
     }
 
@@ -99,6 +100,12 @@ struct FeedPost: Codable, Equatable, Identifiable { var id: String; var user_id:
     }
     private func rest<T: Decodable>(_ path: String, _ type: T.Type) async throws -> T {
         try JSONDecoder().decode(T.self, from: try await raw("rest/v1/" + path))
+    }
+
+    /// Endereço e cabeçalhos para chamar uma função do servidor como o usuário logado.
+    func functionRequest(_ name: String) async throws -> (URL, [String: String]) {
+        guard let base, let url = URL(string: "functions/v1/" + name, relativeTo: base)?.absoluteURL else { throw Failure.notConfigured }
+        return (url, ["apikey": key, "Authorization": "Bearer " + (try await token())])
     }
 
     // MARK: Ações
