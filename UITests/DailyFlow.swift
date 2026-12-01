@@ -2,6 +2,7 @@ import XCTest
 
 final class DailyFlow: XCTestCase {
     var app: XCUIApplication!
+    var shot = 0
 
     func tap(_ query: XCUIElement, _ name: String = "", timeout: TimeInterval = 8) {
         XCTAssertTrue(query.waitForExistence(timeout: timeout), name)
@@ -13,51 +14,70 @@ final class DailyFlow: XCTestCase {
         tap(f, field)
         f.typeText(text)
     }
+    /// Toque tolerante para o passeio de capturas: rola se precisar e segue se não achar.
+    @discardableResult func visit(_ query: XCUIElement) -> Bool {
+        for _ in 0..<3 {
+            if query.waitForExistence(timeout: 2), query.isHittable { query.tap(); return true }
+            app.swipeUp()
+        }
+        return false
+    }
+    func back() {
+        let b = app.navigationBars.buttons.element(boundBy: 0)
+        if b.waitForExistence(timeout: 2) { b.tap() }
+    }
+    func dismiss(_ title: String) { let b = app.buttons[title]; if b.waitForExistence(timeout: 2) { b.tap() } }
 
     func testOnboardingTrainingPersistenceAndNavigation() {
         app = XCUIApplication()
         app.launchArguments = ["-mdl-ui-testing"]
         app.launch()
-        // Nome
-        type("nome", "Teste")
-        capture("01 Nome")
+        // Onboarding: uma captura por etapa.
+        XCTAssertTrue(app.textFields["nome"].waitForExistence(timeout: 10))
+        capture("Onboarding · Nome")
+        type("nome", "Arthur")
         next("Confirmar")
-        // IA (pula), corpo, atividade, objetivo
+        capture("Onboarding · IA")
         tap(app.buttons["later"], "IA depois")
         type("Idade", "19"); type("Altura", "178"); type("Peso", "72")
         tap(app.buttons["chip.Masculino"])
-        capture("02 Corpo")
+        app.swipeDown()
+        capture("Onboarding · Corpo")
         next()
-        tap(app.buttons["option.Moderado (3–5 treinos/sem)"]); next()
-        tap(app.buttons["option.Ganhar massa muscular"]); next()
+        tap(app.buttons["option.Moderado (3–5 treinos/sem)"]); capture("Onboarding · Atividade"); next()
+        tap(app.buttons["option.Ganhar massa muscular"]); capture("Onboarding · Objetivo"); next()
         XCTAssertTrue(app.staticTexts["1.743"].waitForExistence(timeout: 6), "TMB Mifflin–St Jeor")
-        capture("03 Gasto calórico")
+        Thread.sleep(forTimeInterval: 1.5)
+        capture("Onboarding · Gasto calórico")
         next("Usar essa meta")
-        capture("04 Seção concluída")
+        capture("Onboarding · Seção concluída")
         next("Vamos lá")
-        tap(app.buttons["split.ppl"]); capture("05 Divisão de treino"); next()
-        next()                    // dias de treino
+        tap(app.buttons["split.ppl"]); capture("Onboarding · Divisão de treino"); next()
+        capture("Onboarding · Dias de treino"); next()
         next("Vamos lá")
-        next(); next()            // sono, refeições
+        capture("Onboarding · Sono"); next()
+        capture("Onboarding · Refeições"); next()
         next("Vamos lá")
-        tap(app.buttons["chip.Sim"]); capture("06 Trabalho"); next()
-        tap(app.buttons["later"], "estudo depois")
+        tap(app.buttons["chip.Sim"]); capture("Onboarding · Trabalho"); next()
+        tap(app.buttons["chip.Sim"]); capture("Onboarding · Estudo"); next()
         next("Vamos lá")
-        tap(app.buttons["chip.Praia"]); next()
-        next(); next()            // relações, finanças
+        tap(app.buttons["chip.Praia"]); tap(app.buttons["chip.Sair com amigos"]); capture("Onboarding · Fim de semana"); next()
+        tap(app.buttons["chip.Conversar melhor"]); capture("Onboarding · Relacionamentos"); next()
+        tap(app.buttons["chip.Juntar reserva"]); capture("Onboarding · Finanças"); next()
         next("Vamos lá")
-        next()                    // notas
-        tap(app.buttons["chip.Café"]); next()
-        capture("07 Fotos"); next()
-        capture("08 Permissões"); next()
-        capture("09 Plano")
+        capture("Onboarding · Notas das áreas"); next()
+        tap(app.buttons["chip.Café"]); tap(app.buttons["chip.Água"]); tap(app.buttons["chip.Leitura"])
+        capture("Onboarding · Hábitos"); next()
+        capture("Onboarding · Fotos"); next()
+        capture("Onboarding · Permissões"); next()
+        capture("Onboarding · Plano")
+        app.swipeUp(); capture("Onboarding · Plano (fim)")
         next("Começar a usar")
 
         let coffee = app.buttons["Adicionar Café"]
         XCTAssertTrue(coffee.waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 1.5) // transição do onboarding para as abas
         coffee.tap()
-        capture("09b Depois do café")
         if !app.staticTexts["1/4 porções"].waitForExistence(timeout: 6) {
             print("MDL_TREE_BEGIN\n" + app.debugDescription + "\nMDL_TREE_END")
             XCTFail("registro do café")
@@ -65,33 +85,71 @@ final class DailyFlow: XCTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(app.staticTexts["1/4 porções"].waitForExistence(timeout: 10))
-        capture("10 Hoje")
+        capture("Hoje")
+        app.swipeUp(); capture("Hoje (rolado)"); app.swipeDown()
 
         app.tabBars.buttons["Treino"].tap()
         XCTAssertTrue(app.navigationBars["Treino"].waitForExistence(timeout: 6))
-        capture("11 Treino")
+        capture("Treino · Rotinas")
+        app.swipeUp(); capture("Treino · Mapa muscular"); app.swipeDown()
         tap(app.buttons["Iniciar treino"].firstMatch, "Iniciar treino")
         tap(app.buttons["Marcar série 1"].firstMatch, "Marcar série")
-        capture("12 Treino em andamento")
+        capture("Treino · Em andamento")
         tap(app.buttons["Finalizar"])
         XCTAssertTrue(app.staticTexts["Treino concluído"].waitForExistence(timeout: 6))
-        capture("13 Resumo do treino")
+        capture("Treino · Resumo")
         tap(app.buttons["Fechar"])
 
         app.tabBars.buttons["Nutrição"].tap()
         XCTAssertTrue(app.staticTexts["de 2.970 kcal"].waitForExistence(timeout: 6), "meta calórica do onboarding")
-        capture("14 Nutrição")
+        capture("Nutrição · Hoje")
         for label in ["Agenda", "Grupo"] {
             app.tabBars.buttons[label].tap()
             XCTAssertTrue(app.navigationBars[label].waitForExistence(timeout: 6))
-            capture("15 " + label)
+            capture(label)
+        }
+        tour()
+    }
+
+    /// Passeio pelas telas internas só para capturas (não falha se algo não abrir).
+    func tour() {
+        app.tabBars.buttons["Agenda"].tap()
+        if visit(app.buttons["Semana"]) { capture("Agenda · Semana") }
+        if visit(app.buttons["Mês"]) { capture("Agenda · Mês") }
+        app.tabBars.buttons["Nutrição"].tap()
+        if visit(app.buttons["Plano"]) { capture("Nutrição · Plano") }
+        if visit(app.buttons["Histórico"]) { capture("Nutrição · Histórico") }
+        if visit(app.buttons["Adicionar refeição"]) { capture("Nutrição · Adicionar refeição"); dismiss("Cancelar"); app.swipeDown(velocity: .fast) }
+        app.tabBars.buttons["Treino"].tap()
+        if visit(app.buttons["Trocar divisão"]) { capture("Treino · Escolher divisão"); dismiss("Cancelar") }
+        if visit(app.buttons["Nova rotina"]) {
+            capture("Treino · Nova rotina")
+            if visit(app.buttons["Adicionar exercícios"]) { Thread.sleep(forTimeInterval: 2); capture("Treino · Buscar exercícios"); dismiss("Cancelar") }
+            dismiss("Cancelar")
+        }
+        app.tabBars.buttons["Hoje"].tap()
+        if visit(app.buttons["Evolução"]) { capture("Evolução"); app.swipeUp(); capture("Evolução (rolado)"); back() }
+        if visit(app.buttons["Escolher dia"]) { capture("Hoje · Escolher dia"); app.swipeDown(velocity: .fast) }
+        let settings: [(String, String)] = [("Notificações e alarmes", "Configurações · Notificações e alarmes"), ("Inteligência artificial", "Configurações · IA"),
+                                             ("Controle digital e foco", "Controle digital"), ("Atualizações", "Configurações · Atualizações"),
+                                             ("Meus hábitos", "Configurações · Meus hábitos"), ("Aparência e autocuidado", "Aparência e autocuidado"),
+                                             ("Financeiro e carreira", "Financeiro e carreira"), ("Comunicação", "Comunicação"),
+                                             ("Progressão de 90 dias", "Progressão de 90 dias"), ("Registrar experiência", "Registrar experiência")]
+        for (row, title) in settings {
+            app.tabBars.buttons["Hoje"].tap()
+            guard visit(app.buttons["Configurações"]) else { continue }
+            if shot < 999, title == settings.first?.1 { capture("Configurações") }
+            if visit(app.buttons[row]) { capture(title); back() }
+            back()
         }
     }
+
     private func capture(_ title: String) {
         Thread.sleep(forTimeInterval: 0.9) // espera a animação terminar
-        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = title
-        shot.lifetime = .keepAlways
-        add(shot)
+        shot += 1
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = String(format: "%03d ", shot) + title
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 }

@@ -24,6 +24,15 @@ jobs:
         run: swift Scripts/contact.swift
         env:
           MDL_REVIEW_SCREENSHOTS: "1"
+      - name: Folhas de telas (6 por PNG) na Release "telas"
+        if: always() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          swift Scripts/sheets.swift
+          gh release delete telas --cleanup-tag --yes || true
+          gh release create telas Telas/*.png --target "$GITHUB_SHA" --prerelease --title "Telas do app (${GITHUB_SHA::7})" --notes "Capturas reais do simulador iPhone 14 Pro, 6 por folha."
       - uses: actions/upload-artifact@v4
         if: always()
         with:
