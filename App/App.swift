@@ -29,6 +29,8 @@ import UserNotifications
 }
 @main struct MDLApp: App {
     @StateObject var store = Store()
+    @StateObject var updates = UpdateCenter()
+    @Environment(\.scenePhase) private var phase
     init() { Appearance.apply() }
     var body: some Scene {
         WindowGroup {
@@ -44,7 +46,8 @@ import UserNotifications
                         NavigationStack { Control() }.tabItem { Label("Controle",systemImage:"checkmark.shield") }
                     }
                 }
-            }.environmentObject(store).environment(\.locale,Locale(identifier:"pt_BR")).preferredColorScheme(.light)
+            }.environmentObject(store).environmentObject(updates)
+            .task(id:phase){ if phase == .active { await updates.check() } }.environment(\.locale,Locale(identifier:"pt_BR")).preferredColorScheme(.light)
             .tint(accentInk)
             .alert("Atenção",isPresented:Binding(get:{store.issue != nil},set:{if !$0 {store.issue=nil}})) { Button("Fechar") {} } message:{Text(store.issue ?? "")}
         }

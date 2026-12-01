@@ -1,6 +1,7 @@
 import SwiftUI
 struct Today: View {
     @EnvironmentObject var store: Store
+    @EnvironmentObject var updates: UpdateCenter
     @Environment(\.accessibilityReduceMotion) var reduce
     @State var date = Date()
     @State var history: Habit?
@@ -75,6 +76,10 @@ struct Today: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment:.leading,spacing:12) {
+                if Calendar.current.isDateInToday(date) {
+                    if let update=updates.pending { UpdateCard(update:update) }
+                    if let notice=updates.config.notice, !notice.isEmpty { NoticeCard(text:notice) }
+                }
                 header.padding(.bottom,6)
                 ForEach([false,true],id:\.self) { done in
                     let items=d.plan.filter { (!$0.limit && d.count($0)>=d.target($0)) == done }
@@ -87,7 +92,7 @@ struct Today: View {
                 }
                 Toggle(isOn:Binding(get:{d.reduced},set:{value in edit{$0.reduced=value}})){Label{Text("Modo reduzido")}icon:{IconBadge(symbol:"leaf.fill",tone:.green,size:32)}}.tint(accent).panel().padding(.top,8)
                 if Calendar.current.isDateInToday(date),let next=store.db.slots.filter({$0.applies(date) && $0.start > Calendar.current.component(.hour,from:.now)*60+Calendar.current.component(.minute,from:.now)}).min(by:{$0.start<$1.start}){NavigationLink(destination:Agenda()){HStack(spacing:14){IconBadge(symbol:"clock.fill",tone:.lilac);VStack(alignment:.leading,spacing:2){Text("A seguir").font(.caption).foregroundStyle(muted);Text(next.title).font(.headline).foregroundStyle(ink)};Spacer();Text(next.clock).font(.subheadline.monospacedDigit()).foregroundStyle(muted)}}.panel()}
-            }.padding()
+            }.padding().animation(reduce ? nil : .spring(duration:0.35),value:updates.pending)
         }.background(paper).navigationTitle("Hoje")
         .toolbar { Button{calendarOpen=true}label:{Image(systemName:"calendar").accessibilityLabel("Escolher dia")};NavigationLink(destination:Settings()){Image(systemName:"gearshape").accessibilityLabel("Configurações")} }
         .onChange(of:date){_,v in following=Calendar.current.isDateInToday(v)}

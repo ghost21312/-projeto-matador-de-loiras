@@ -62,3 +62,21 @@ widgets, Live Activity e as extensões de bloqueio (que de qualquer forma exigem
 Ficam só no iPhone, em um arquivo JSON local protegido. Ao reinstalar pelo Sideloadly/AltStore
 mantendo o mesmo Apple ID e bundle ID, os dados são preservados. Antes de trocar de método, use
 **Configurações → Backup e restauração**.
+
+## 6. Atualizações pelo próprio app
+A partir do build que inclui o card de atualização, você não precisa mais procurar IPA na mão:
+1. Ao abrir o app, ele consulta `ghost21312/mdl-updates/version.json`.
+2. Se houver build novo, aparece o card **Atualização disponível** no topo de Hoje, com o que mudou.
+3. **Atualizar** tenta abrir o Scarlet com o IPA novo; se o Scarlet não abrir pelo link, o Safari
+   baixa o `MDL-Scarlet.ipa` e você toca em Compartilhar → Scarlet. Instale por cima do app atual.
+4. Em **Configurações → Atualizações** dá para ver a versão instalada e procurar manualmente.
+
+O iOS não deixa um app trocar o próprio código sozinho, então a instalação sempre passa pelo Scarlet.
+Ajustes simples (aviso na tela, desligar uma função com problema) vêm de `config.json` e valem sem
+reinstalar.
+
+Requisitos (configuração única feita pelo dono do repositório):
+- `ghost21312/mdl-updates` precisa ser **público**, para o app ler sem senha. Ele não contém código
+  nem dados pessoais, só os IPAs e os manifestos.
+- Segredo `UPDATES_TOKEN` neste repositório: token do GitHub com permissão *Contents: read and
+  write* apenas em `mdl-updates`. Sem ele, o CI continua funcionando, mas não publica a atualização.

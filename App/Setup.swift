@@ -87,16 +87,18 @@ struct Setup: View {
 }
 struct Settings: View {
     @EnvironmentObject var store: Store
+    @EnvironmentObject var updates: UpdateCenter
     @State var show=false
     var body: some View {
         List {
             #if canImport(AlarmKit)
             if #available(iOS 26.0,*){NavigationLink("Alarmes"){Alarms()}}
             #endif
+            NavigationLink{UpdatesView()}label:{LabeledContent("Atualizações"){if updates.available{Text("Nova versão").foregroundStyle(accentInk)}}}
             NavigationLink("Backup e restauração"){BackupView()}
             NavigationLink("Meus hábitos"){HabitManager()}
             NavigationLink("Lembretes"){HabitReminders()}
-            NavigationLink("Registrar experiência"){ExperienceView()}
+            if !updates.isDisabled("experiencia") {NavigationLink("Registrar experiência"){ExperienceView()}}
             NavigationLink("Financeiro e carreira"){Finance()}
             NavigationLink("Comunicação"){Communication()}
             NavigationLink("Progressão de 90 dias"){ProgressionView()}
