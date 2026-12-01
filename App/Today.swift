@@ -33,7 +33,7 @@ struct Today: View {
     private var fraction:Double {d.possible>0 ? d.earned/d.possible : 0}
     private var header: some View {
         HStack(spacing:18){
-            ProgressRing(fraction:fraction,done:d.scored.filter{d.count($0)>=d.target($0)}.count,total:d.scored.count)
+            ProgressRing(fraction:Double(score.points)/100,done:score.points,total:100)
             VStack(alignment:.leading,spacing:4){
                 Text(date,format:.dateTime.weekday(.wide).day().month(.wide)).font(.subheadline).foregroundStyle(muted)
                 HStack(spacing:6){

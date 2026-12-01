@@ -83,43 +83,23 @@ jobs:
             --title "MDL – IPA sem assinatura (${GITHUB_REF_NAME} @ ${GITHUB_SHA::7})" \
             --notes "IPA gerado pelo CI a partir de ${GITHUB_SHA}. Scarlet/ESign/Feather: use MDL-Scarlet.ipa (sem extensões). Sideloadly/AltStore/Xcode: MDL-sem-assinatura.ipa. Veja INSTALAR.md."
       - name: Publicar atualização no app (mdl-updates)
-        # Requer o segredo UPDATES_TOKEN (token com permissão de escrita em ghost21312/mdl-updates).
+        # Requer o segredo UPDATES_TOKEN (token com Contents: read and write em ghost21312/mdl-updates).
         # Sem o segredo, o passo é ignorado e o resto do CI segue normal.
         if: github.ref_name == 'main' || startsWith(github.ref_name, 'claude/')
         env:
-          GH_TOKEN: ${{ secrets.UPDATES_TOKEN }}
+          TOKEN: ${{ secrets.UPDATES_TOKEN }}
           BUILD: ${{ github.run_number }}
-          UPDATES: ghost21312/mdl-updates
         run: |
           set -eu
-          if [ -z "$GH_TOKEN" ]; then echo "UPDATES_TOKEN não configurado; atualização no app não publicada."; exit 0; fi
+          if [ -z "$TOKEN" ]; then echo "UPDATES_TOKEN não configurado; atualização no app não publicada."; exit 0; fi
           version=$(grep -o 'MARKETING_VERSION = [^;]*' src/MDL.xcodeproj/project.pbxproj | head -1 | cut -d' ' -f3)
-          message=$(git -C src log -1 --pretty=%B)
-          mandatory=false; case "$message" in *"[obrigatória]"*|*"[obrigatoria]"*) mandatory=true;; esac
-          tag="b$BUILD"
-          gh release create "$tag" MDL-Scarlet.ipa MDL-sem-assinatura.ipa --repo "$UPDATES" \
-            --title "MDL $version (build $BUILD)" --notes "$message"
-          MESSAGE="$message" VERSION="$version" MANDATORY="$mandatory" TAG="$tag" python3 - <<'PY' > version.json
-          import json, os, datetime
-          msg = os.environ["MESSAGE"].replace("[obrigatória]", "").replace("[obrigatoria]", "")
-          lines = [l.strip() for l in msg.splitlines()]
-          notes = [l[2:].strip() for l in lines if l.startswith("- ")][:6] or [lines[0]]
-          repo, tag = os.environ["UPDATES"], os.environ["TAG"]
-          print(json.dumps({
-              "build": int(os.environ["BUILD"]),
-              "version": os.environ["VERSION"],
-              "ipa": f"https://github.com/{repo}/releases/download/{tag}/MDL-Scarlet.ipa",
-              "page": f"https://github.com/{repo}/releases/tag/{tag}",
-              "notes": notes,
-              "mandatory": os.environ["MANDATORY"] == "true",
-              "published": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-          }, ensure_ascii=False, indent=2))
-          PY
-          cat version.json
-          sha=$(gh api "repos/$UPDATES/contents/version.json" --jq .sha 2>/dev/null || true)
-          gh api -X PUT "repos/$UPDATES/contents/version.json" -f message="Build $BUILD" \
-            -f content="$(base64 -w0 version.json)" ${sha:+-f sha="$sha"} >/dev/null
-          # Mantém só as 5 releases mais recentes.
-          gh api "repos/$UPDATES/releases?per_page=100" --jq '.[5:][].tag_name' | while read -r old; do
-            gh release delete "$old" --repo "$UPDATES" --cleanup-tag --yes || true
-          done
+          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/ghost21312/mdl-updates.git" updates
+          mkdir -p updates/ipa
+          cp MDL-Scarlet.ipa "updates/ipa/MDL-$version-$BUILD.ipa"
+          MESSAGE="$(git -C src log -1 --pretty=%B)" VERSION="$version" python3 src/Scripts/manifest.py "updates/ipa/MDL-$version-$BUILD.ipa" > updates/version.json
+          cat updates/version.json
+          # Mantém só os 3 IPAs mais recentes.
+          ls -t updates/ipa/*.ipa | tail -n +4 | xargs -r rm -f
+          cd updates
+          git config user.name "MDL CI"; git config user.email "ci@users.noreply.github.com"
+          git add -A && git commit -m "Versão $version (build $BUILD)" && git push

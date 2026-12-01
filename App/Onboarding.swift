@@ -512,7 +512,7 @@ struct OptionCard: View {
 struct CountingText: View, Animatable {
     var value: Double
     var animatableData: Double { get { value } set { value = newValue } }
-    var body: some View { Text(Int(value).formatted(.number.locale(Locale(identifier: "pt_BR")))) }
+    var body: some View { Text(Int(value.rounded()).formatted(.number.locale(Locale(identifier: "pt_BR")))) }
 }
 
 struct RevealCard: View {

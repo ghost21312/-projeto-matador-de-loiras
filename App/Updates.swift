@@ -70,15 +70,113 @@ struct RemoteConfig: Codable, Equatable {
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
         return data
     }
-    /// Tenta entregar o IPA ao Scarlet; se o esquema não existir, abre o download no Safari.
+    // MARK: Instalação
+    enum Phase: Equatable { case idle, downloading, ready(URL), failed(String) }
+    @Published var phase: Phase = .idle
+    @Published var progress: Double = 0
+    @Published var presented = false
+    private var observation: NSKeyValueObservation?
+
+    /// Baixa o IPA dentro do app (com progresso) e depois entrega ao Scarlet.
     func install(_ update:UpdateManifest) {
-        let scarlet = URL(string:"scarlet://install=" + update.ipa.absoluteString)
-        let fallback = update.ipa
-        guard let scarlet else { UIApplication.shared.open(fallback); return }
-        UIApplication.shared.open(scarlet) { opened in
-            if !opened { UIApplication.shared.open(fallback) }
+        guard phase != .downloading else { return }
+        phase = .downloading; progress = 0
+        let task = URLSession.shared.downloadTask(with: update.ipa) { [weak self] temp, response, error in
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            var result: Phase
+            if let temp, status == 200 {
+                let dest = FileManager.default.temporaryDirectory.appending(path: "MDL-\(update.version)-\(update.build).ipa")
+                try? FileManager.default.removeItem(at: dest)
+                do { try FileManager.default.moveItem(at: temp, to: dest); result = .ready(dest) }
+                catch { result = .failed(error.localizedDescription) }
+            } else {
+                result = .failed(error?.localizedDescription ?? "Não foi possível baixar a atualização (\(status)).")
+            }
+            Task { @MainActor in
+                self?.observation = nil
+                withAnimation(.spring(duration: 0.4)) { self?.progress = 1; self?.phase = result }
+            }
         }
+        observation = task.progress.observe(\.fractionCompleted) { [weak self] p, _ in
+            let value = p.fractionCompleted
+            Task { @MainActor in withAnimation(.linear(duration: 0.2)) { self?.progress = value } }
+        }
+        task.resume()
     }
+    /// Tenta o atalho do Scarlet; o caminho garantido é o menu Compartilhar com o arquivo baixado.
+    func openInScarlet(_ update: UpdateManifest) {
+        guard let scarlet = URL(string: "scarlet://install=" + update.ipa.absoluteString) else { return }
+        UIApplication.shared.open(scarlet)
+    }
+    func reset() { phase = .idle; progress = 0 }
+}
+
+/// Folha de compartilhamento nativa para enviar o IPA ao Scarlet.
+struct ShareSheet: UIViewControllerRepresentable {
+    var items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+/// Card de atualização na frente da tela, com barra de progresso.
+struct UpdateOverlay: View {
+    @EnvironmentObject var updates: UpdateCenter
+    var update: UpdateManifest
+    @State private var sharing = false
+    @State private var appeared = false
+    var body: some View {
+        ZStack {
+            Color.black.opacity(appeared ? 0.28 : 0).ignoresSafeArea()
+                .onTapGesture { if !update.mandatory && updates.phase != .downloading { close() } }
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    IconBadge(symbol: "arrow.down.circle.fill", tone: update.mandatory ? .rose : .green, size: 46)
+                        .symbolEffect(.bounce, value: appeared)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(update.mandatory ? "Atualização necessária" : "Atualização disponível").font(.title3.bold()).foregroundStyle(ink)
+                        Text("Versão \(update.version) · build \(update.build)").font(.subheadline).foregroundStyle(muted)
+                    }
+                }
+                if !update.notes.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("O que mudou").font(.caption.weight(.semibold)).foregroundStyle(muted)
+                        ForEach(update.notes.prefix(6), id: \.self) { note in
+                            HStack(alignment: .top, spacing: 8) { Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(accent).padding(.top, 3); Text(note).font(.subheadline).foregroundStyle(ink) }
+                        }
+                    }
+                }
+                switch updates.phase {
+                case .idle:
+                    Button("Instalar atualização") { updates.install(update) }.buttonStyle(SoftButtonStyle())
+                    if !update.mandatory { Button("Agora não") { updates.skip(); close() }.font(.subheadline).foregroundStyle(muted).frame(maxWidth: .infinity) }
+                case .downloading:
+                    VStack(alignment: .leading, spacing: 8) {
+                        ProgressView(value: updates.progress).tint(accent).scaleEffect(x: 1, y: 2.2, anchor: .center).padding(.vertical, 4)
+                        Text("Baixando… \(Int(updates.progress * 100))%").font(.subheadline.monospacedDigit()).foregroundStyle(muted).contentTransition(.numericText())
+                    }
+                case .ready(let file):
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("Download concluído", systemImage: "checkmark.circle.fill").font(.subheadline.weight(.semibold)).foregroundStyle(accentInk)
+                        Text("Toque em Instalar e escolha o Scarlet. Ele instala por cima e seus dados continuam. Depois é só abrir o app de novo.").font(.caption).foregroundStyle(muted)
+                        Button("Instalar no Scarlet") { sharing = true }.buttonStyle(SoftButtonStyle())
+                            .sheet(isPresented: $sharing) { ShareSheet(items: [file]).presentationDetents([.medium, .large]) }
+                        Button("Tentar abrir o Scarlet direto") { updates.openInScarlet(update) }.font(.caption).frame(maxWidth: .infinity)
+                    }
+                case .failed(let message):
+                    Text(message).font(.caption).foregroundStyle(Tone.rose.ink)
+                    Button("Tentar de novo") { updates.reset(); updates.install(update) }.buttonStyle(SoftButtonStyle())
+                }
+            }
+            .padding(22)
+            .background(.white, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+            .shadow(color: .black.opacity(0.15), radius: 30, y: 12)
+            .padding(20)
+            .scaleEffect(appeared ? 1 : 0.9).opacity(appeared ? 1 : 0)
+            .animation(.spring(duration: 0.4), value: updates.phase)
+        }
+        .onAppear { withAnimation(.spring(duration: 0.5, bounce: 0.25)) { appeared = true } }
+    }
+    private func close() { withAnimation(.easeOut(duration: 0.25)) { appeared = false }; DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { updates.presented = false } }
 }
 
 /// Card exibido no topo de Hoje quando existe versão nova.
@@ -99,7 +197,7 @@ struct UpdateCard: View {
                     ForEach(update.notes.prefix(5),id:\.self){Text("• "+$0).font(.subheadline).foregroundStyle(ink)}
                 }
             }
-            Button("Atualizar"){updates.install(update)}.buttonStyle(SoftButtonStyle())
+            Button("Atualizar"){updates.presented=true}.buttonStyle(SoftButtonStyle())
             if !update.mandatory {
                 Button("Agora não"){withAnimation(.spring(duration:0.3)){updates.skip()}}.font(.subheadline).frame(maxWidth:.infinity).foregroundStyle(muted)
             }
@@ -134,7 +232,7 @@ struct UpdatesView: View {
                     LabeledContent("Versão",value:"\(latest.version) · build \(latest.build)")
                     if let date = latest.published { LabeledContent("Publicada",value:date.formatted(date:.abbreviated,time:.shortened)) }
                     ForEach(latest.notes,id:\.self){Text($0).font(.subheadline)}
-                    if updates.available { Button("Instalar atualização"){updates.install(latest)} }
+                    if updates.available { Button("Instalar atualização"){updates.presented=true} }
                     else { Label("Você está na versão mais recente",systemImage:"checkmark.circle").foregroundStyle(accentInk) }
                 } else {
                     Text(updates.checking ? "Verificando…" : "Ainda não verificado.")

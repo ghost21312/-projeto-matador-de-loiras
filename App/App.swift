@@ -86,6 +86,7 @@ import LocalAuthentication
                     store.replan(immediately:true)
                     photoCheckIn = store.db.first != nil && !Store.uiTesting && store.db.care.photosPending(at:.now)
                     await updates.check()
+                    if updates.pending != nil { updates.presented = true }
                     GroupService.shared.configure(updates.config)
                     GroupService.shared.scheduleSync(store.db)
                 case .background:
@@ -93,6 +94,7 @@ import LocalAuthentication
                 default: break
                 }
             }
+            .overlay { if let update = updates.pending, updates.presented || update.mandatory, store.db.first != nil { UpdateOverlay(update:update).transition(.opacity) } }
             .overlay { if appLocked { AppLockView(locked:$appLocked) } }
             .fullScreenCover(isPresented:$photoCheckIn){ PhotoCheckIn().environmentObject(store).environmentObject(updates) }.environment(\.locale,Locale(identifier:"pt_BR")).preferredColorScheme(.light)
             .tint(accentInk)

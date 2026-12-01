@@ -1,0 +1,15 @@
+"""Gera o version.json lido pelo app. Uso: MESSAGE=... VERSION=... BUILD=... python3 Scripts/manifest.py ipa/arquivo.ipa
+Notas: linhas da mensagem do commit que começam com "- ". "[obrigatória]" marca a atualização como obrigatória."""
+import json, os, sys, datetime
+path = sys.argv[1].split("/", 1)[1] if sys.argv[1].startswith("updates/") else sys.argv[1]
+msg = os.environ.get("MESSAGE", "")
+mandatory = "[obrigatória]" in msg or "[obrigatoria]" in msg
+msg = msg.replace("[obrigatória]", "").replace("[obrigatoria]", "")
+lines = [l.strip() for l in msg.splitlines() if l.strip() and not l.startswith(("Co-Authored-By", "Claude-Session"))]
+notes = [l[2:].strip() for l in lines if l.startswith("- ")][:6] or lines[:1]
+base = "https://raw.githubusercontent.com/ghost21312/mdl-updates/main/"
+print(json.dumps({
+    "build": int(os.environ["BUILD"]), "version": os.environ["VERSION"], "ipa": base + path,
+    "page": "https://github.com/ghost21312/mdl-updates", "notes": notes, "mandatory": mandatory,
+    "published": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+}, ensure_ascii=False, indent=2))

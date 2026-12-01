@@ -55,7 +55,9 @@ final class DailyFlow: XCTestCase {
 
         let coffee = app.buttons["Adicionar Café"]
         XCTAssertTrue(coffee.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1.5) // transição do onboarding para as abas
         coffee.tap()
+        XCTAssertTrue(app.staticTexts["1/4 porções"].waitForExistence(timeout: 6), "registro do café")
         app.terminate()
         app.launch()
         XCTAssertTrue(app.staticTexts["1/4 porções"].waitForExistence(timeout: 10))
