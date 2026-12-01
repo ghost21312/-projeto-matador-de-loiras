@@ -4,7 +4,8 @@ final class DailyFlow: XCTestCase {
     func testOnboardingCoffeePersistenceAndNavigation() {
         let app = XCUIApplication()
         app.launch()
-        for index in 0..<4 {
+        app.buttons["Começar"].tap()
+        for index in 0..<6 {
             let button = app.buttons["Continuar"]
             XCTAssertTrue(button.waitForExistence(timeout: 10))
             if index == 0 { capture("Dados pessoais") }

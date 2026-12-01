@@ -61,6 +61,7 @@ struct Database: Codable {
     var version = 1
     var focusSessions: [FocusSession]?
     var ledger:Ledger?
+    var experiences:[Experience]?
     var practices:[Practice]?
     var progression:Progression?
     var care = Care()

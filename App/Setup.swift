@@ -4,10 +4,21 @@ struct Setup: View {
     @Environment(\.dismiss) var dismiss
     @State var draft = Database()
     @State var step = 0
-    let titles = ["Dados pessoais","Objetivo físico","Áreas da vida","Hábitos","Porções"]
+    @State private var welcome=true
+    @State private var conflict=""
+    let titles = ["Dados pessoais","Objetivo físico","Áreas da vida","Rotina inicial","Hábitos","Porções","Permissões"]
     var body: some View {
         NavigationStack {
-            Form {
+            if welcome && store.db.first==nil {
+                VStack(spacing:24){
+                    Spacer()
+                    Image(systemName:"checkmark").font(.system(size:46,weight:.bold)).foregroundStyle(.white).frame(width:90,height:90).background(LinearGradient(colors:[.mint,Color(red:0.18,green:0.55,blue:0.43)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:24))
+                    Text("Configurar o app").font(.largeTitle.bold())
+                    VStack(alignment:.leading,spacing:15){ForEach(Array(zip(["Seus dados","Objetivo físico","Áreas da vida","Rotina","Hábitos"],["person","scope","chart.bar","calendar","checkmark.circle"])),id:\.0){item in Label(item.0,systemImage:item.1);Divider()}}.panel()
+                    Spacer()
+                    Button("Começar"){welcome=false}.buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule)
+                }.padding().frame(maxWidth:.infinity).background(paper)
+            }else{Form {
                 Section { ProgressView(value:Double(step+1),total:Double(titles.count)) }
                 switch step {
                 case 0:
@@ -26,22 +37,33 @@ struct Setup: View {
                         }
                     }
                 case 3:
+                    if store.db.first != nil {Text("Edite os horários e lembretes diretamente na Agenda.")} else {ForEach($draft.slots){$slot in
+                        DatePicker(slot.title,selection:Binding(get:{Calendar.current.date(bySettingHour:slot.start/60,minute:slot.start%60,second:0,of:.now) ?? .now},set:{slot.start=Calendar.current.component(.hour,from:$0)*60+Calendar.current.component(.minute,from:$0)}),displayedComponents:.hourAndMinute)
+                    }
+                    if !conflict.isEmpty{Text(conflict)}}
+                case 4:
                     ForEach($draft.habits) { $h in
                         VStack { Toggle(h.name,isOn:$h.enabled)
                             if h.enabled { Stepper("\(h.goal) \(h.unit)",value:$h.goal,in:1...100) }
                         }
                     }
-                default:
+                case 5:
                     Stepper("Copo: \(draft.profile.glass) ml",value:$draft.profile.glass,in:25...2000,step:25)
                     Stepper("Café: \(draft.profile.coffee) ml",value:$draft.profile.coffee,in:10...1000,step:10)
                     Stepper("Cafeína estimada: \(draft.profile.caffeine) mg/porção",value:$draft.profile.caffeine,in:0...500,step:5)
+                default:
+                    Label("Notificações",systemImage:"bell")
+                    Text("Escolha os lembretes ao editar uma atividade na Agenda.")
+                    Label("Saúde, Face ID e Tempo de Uso",systemImage:"hand.raised")
+                    Text("O iPhone solicitará acesso quando você usar cada recurso.")
                 }
             }.scrollContentBackground(.hidden).background(paper)
             .safeAreaInset(edge:.bottom) {
-                Button(step == 4 ? "Salvar" : "Continuar") {
-                    if step < 4 {step += 1} else {
+                Button(step == 6 ? "Salvar" : "Continuar") {
+                    if step==3 && draft.slots.contains(where:{s in s.start+s.duration>1440 || draft.slots.contains(where:s.overlaps)}){conflict="Há horários sobrepostos. Ajuste a rotina antes de continuar."}
+                    else if step < 6 {step += 1} else {
                         store.save { db in
-                            db.profile=draft.profile; db.habits=draft.habits; db.goals=draft.goals
+                            if db.first == nil {db.slots=draft.slots};db.profile=draft.profile; db.habits=draft.habits; db.goals=draft.goals
                             if db.first == nil {db.first = .now; db.baseline=draft.baseline}
                             let key=Database.key(.now,.current)
                             let revised=db.habits.filter { $0.enabled && $0.weekdays.contains(Calendar.current.component(.weekday,from:.now)) }
@@ -58,6 +80,7 @@ struct Setup: View {
                 .frame(maxWidth:.infinity).padding(.vertical,8).background(.regularMaterial)
 
             }.navigationTitle(titles[step]).toolbar { if step>0 {ToolbarItem(placement:.topBarLeading){Button("Voltar"){step -= 1}}} }
+            }
         }.onAppear {draft=store.db}
     }
 }
@@ -66,6 +89,7 @@ struct Settings: View {
     @State var show=false
     var body: some View {
         List {
+            NavigationLink("Registrar experiência"){ExperienceView()}
             NavigationLink("Financeiro e carreira"){Finance()}
             NavigationLink("Comunicação"){Communication()}
             NavigationLink("Progressão de 90 dias"){ProgressionView()}

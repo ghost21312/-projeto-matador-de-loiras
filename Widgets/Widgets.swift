@@ -15,6 +15,8 @@ struct Provider:TimelineProvider{
     }
 }
 struct SummaryWidget:Widget{
+    init(){name="Progresso diário";symbol="checkmark.circle"}
+    init(name:String,symbol:String){self.name=name;self.symbol=symbol}
     var name:String
     var symbol:String
     var body:some WidgetConfiguration{
