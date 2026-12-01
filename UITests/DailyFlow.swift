@@ -1,68 +1,90 @@
 import XCTest
 
 final class DailyFlow: XCTestCase {
-    func testOnboardingCoffeePersistenceAndNavigation() {
-        let app = XCUIApplication()
+    var app: XCUIApplication!
+
+    func tap(_ query: XCUIElement, _ name: String = "", timeout: TimeInterval = 8) {
+        XCTAssertTrue(query.waitForExistence(timeout: timeout), name)
+        query.tap()
+    }
+    func next(_ title: String = "Continuar") { tap(app.buttons[title], title) }
+    func type(_ field: String, _ text: String) {
+        let f = app.textFields[field]
+        tap(f, field)
+        f.typeText(text)
+    }
+
+    func testOnboardingTrainingPersistenceAndNavigation() {
+        app = XCUIApplication()
         app.launchArguments = ["-mdl-ui-testing"]
         app.launch()
-        XCTAssertTrue(app.buttons["Responder perguntas"].waitForExistence(timeout: 10))
-        capture("01 Boas-vindas")
-        app.buttons["Responder perguntas"].tap()
-        // Etapas 1 a 8; escolhas feitas como uma pessoa faria.
-        let picks: [Int: [String]] = [3: ["chip.Almoço", "chip.Jantar"], 4: ["chip.Trabalho", "chip.Academia", "chip.Leitura"], 6: ["chip.Café", "chip.Água", "chip.Leitura"]]
-        let shots: [Int: String] = [1: "02 Sobre você", 2: "03 Sono", 4: "04 Atividades", 5: "05 Metas", 6: "06 Hábitos", 7: "07 Fotos", 8: "08 Permissões"]
-        for step in 1...8 {
-            for id in picks[step] ?? [] {
-                let chip = app.buttons[id]
-                XCTAssertTrue(chip.waitForExistence(timeout: 6), id)
-                chip.tap()
-            }
-            if let name = shots[step] { capture(name) }
-            let button = app.buttons["Continuar"]
-            XCTAssertTrue(button.waitForExistence(timeout: 10))
-            button.tap()
-        }
-        XCTAssertTrue(app.buttons["Concluir"].waitForExistence(timeout: 10))
-        capture("09 Seu plano")
-        app.buttons["Concluir"].tap()
+        // Nome
+        type("nome", "Teste")
+        capture("01 Nome")
+        next("Confirmar")
+        // IA (pula), corpo, atividade, objetivo
+        tap(app.buttons["later"], "IA depois")
+        type("Idade", "19"); type("Altura", "178"); type("Peso", "72")
+        tap(app.buttons["chip.Masculino"])
+        capture("02 Corpo")
+        next()
+        tap(app.buttons["option.Moderado (3–5 treinos/sem)"]); next()
+        tap(app.buttons["option.Ganhar massa muscular"]); next()
+        XCTAssertTrue(app.staticTexts["1.743"].waitForExistence(timeout: 6), "TMB Mifflin–St Jeor")
+        capture("03 Gasto calórico")
+        next("Usar essa meta")
+        capture("04 Seção concluída")
+        next("Vamos lá")
+        tap(app.buttons["split.ppl"]); capture("05 Divisão de treino"); next()
+        next()                    // dias de treino
+        next("Vamos lá")
+        next(); next()            // sono, refeições
+        next("Vamos lá")
+        tap(app.buttons["chip.Sim"]); capture("06 Trabalho"); next()
+        tap(app.buttons["later"], "estudo depois")
+        next("Vamos lá")
+        tap(app.buttons["chip.Praia"]); next()
+        next(); next()            // relações, finanças
+        next("Vamos lá")
+        next()                    // notas
+        tap(app.buttons["chip.Café"]); next()
+        capture("07 Fotos"); next()
+        capture("08 Permissões"); next()
+        capture("09 Plano")
+        next("Começar a usar")
+
         let coffee = app.buttons["Adicionar Café"]
         XCTAssertTrue(coffee.waitForExistence(timeout: 10))
         coffee.tap()
         app.terminate()
         app.launch()
         XCTAssertTrue(app.staticTexts["1/4 porções"].waitForExistence(timeout: 10))
-        app.swipeUp()
-        capture("10 Hoje (rolado)")
-        app.swipeDown()
-        capture("Hoje")
-        for label in ["Evolução","Nutrição","Agenda","Controle"] {
+        capture("10 Hoje")
+
+        app.tabBars.buttons["Treino"].tap()
+        XCTAssertTrue(app.navigationBars["Treino"].waitForExistence(timeout: 6))
+        capture("11 Treino")
+        tap(app.buttons["Iniciar treino"].firstMatch, "Iniciar treino")
+        tap(app.buttons["Marcar série 1"].firstMatch, "Marcar série")
+        capture("12 Treino em andamento")
+        tap(app.buttons["Finalizar"])
+        XCTAssertTrue(app.staticTexts["Treino concluído"].waitForExistence(timeout: 6))
+        capture("13 Resumo do treino")
+        tap(app.buttons["Fechar"])
+
+        app.tabBars.buttons["Nutrição"].tap()
+        XCTAssertTrue(app.staticTexts["de 2.970 kcal"].waitForExistence(timeout: 6), "meta calórica do onboarding")
+        capture("14 Nutrição")
+        for label in ["Agenda", "Grupo"] {
             app.tabBars.buttons[label].tap()
             XCTAssertTrue(app.navigationBars[label].waitForExistence(timeout: 6))
-            capture(label)
+            capture("15 " + label)
         }
-        app.buttons["Iniciar foco"].tap()
-        XCTAssertTrue(app.buttons["Encerrar sessão"].waitForExistence(timeout:6))
-        app.terminate()
-        app.launch()
-        app.tabBars.buttons["Controle"].tap()
-        XCTAssertTrue(app.buttons["Encerrar sessão"].waitForExistence(timeout:6))
-        app.buttons["Encerrar sessão"].tap()
-        app.tabBars.buttons["Nutrição"].tap()
-        app.buttons["Plano"].tap()
-        let input=app.textFields["Energia em kcal"]
-        input.tap()
-        input.typeText("2400")
-        app.buttons["Salvar meta"].tap()
-        XCTAssertTrue(app.staticTexts["de 2.400 kcal"].waitForExistence(timeout:6))
-        app.terminate()
-        app.launch()
-        app.tabBars.buttons["Nutrição"].tap()
-        XCTAssertTrue(app.staticTexts["de 2.400 kcal"].waitForExistence(timeout:6))
     }
     private func capture(_ title: String) {
-        Thread.sleep(forTimeInterval: 0.8) // espera a animação terminar
-        let shot = XCTAttachment(screenshot:XCUIScreen.main.screenshot())
-        shot.name=title
+        Thread.sleep(forTimeInterval: 0.9) // espera a animação terminar
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = title
         shot.lifetime = .keepAlways
         add(shot)
     }

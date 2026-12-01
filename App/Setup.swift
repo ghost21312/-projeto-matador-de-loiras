@@ -97,6 +97,8 @@ struct Settings: View {
             #endif
             NavigationLink{UpdatesView()}label:{LabeledContent("Atualizações"){if updates.available{Text("Nova versão").foregroundStyle(accentInk)}}}
             NavigationLink("Notificações e alarmes"){NotificationSettings()}
+            NavigationLink("Controle digital e foco"){Control()}
+            NavigationLink("Evolução e avaliações"){Evolution()}
             NavigationLink("Inteligência artificial"){AISettings()}
             NavigationLink("Backup e restauração"){BackupView()}
             NavigationLink("Meus hábitos"){HabitManager()}

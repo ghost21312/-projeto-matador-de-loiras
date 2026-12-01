@@ -31,7 +31,7 @@ struct Nutrition:View {
                             else{Button("Definir meta"){tab="Plano"}.font(.subheadline)}
                         }
                     }.frame(width:200,height:200).padding(.vertical,12)
-                    HStack{macro("Proteínas",total(\.protein),accent);macro("Carboidratos",total(\.carbs),Tone.lilac.ink);macro("Gorduras",total(\.fat),Tone.sand.ink)}
+                    HStack{macro("Proteínas",total(\.protein),accent,store.db.nutritionPlan?.protein);macro("Carboidratos",total(\.carbs),Tone.lilac.ink,store.db.nutritionPlan?.carbs);macro("Gorduras",total(\.fat),Tone.sand.ink,store.db.nutritionPlan?.fat)}
                     VStack(spacing:0){ForEach(groups,id:\.self){group in
                         let items=meals.filter{$0.group==group}
                         HStack{
@@ -55,7 +55,7 @@ struct Nutrition:View {
         }.background(paper).navigationTitle("Nutrição").onChange(of:tab){_,v in if v=="Hoje"{date = .now}}.onAppear{goal=store.db.kcalGoal.map{String(Int($0))} ?? ""}
         .sheet(item:$editing){MealEditor(meal:$0)}
     }
-    private func macro(_ name:String,_ value:Double,_ color:Color)->some View {
-        VStack(spacing:5){HStack(spacing:4){Circle().fill(color).frame(width:8,height:8);Text(name).font(.caption)};Text("\(value,specifier:"%.0f") g").bold()}.frame(maxWidth:.infinity).padding(.vertical,10).cardSurface(.white,radius:18)
+    private func macro(_ name:String,_ value:Double,_ color:Color,_ target:Int?=nil)->some View {
+        VStack(spacing:5){HStack(spacing:4){Circle().fill(color).frame(width:8,height:8);Text(name).font(.caption)};Text("\(value,specifier:"%.0f") g").bold().contentTransition(.numericText());if let target{Text("de \(target) g").font(.caption2).foregroundStyle(muted)}}.frame(maxWidth:.infinity).padding(.vertical,10).cardSurface(.white,radius:18)
     }
 }

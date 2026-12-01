@@ -17,6 +17,9 @@ struct RemoteConfig: Codable, Equatable {
     var disabled: [String]?
     /// Modelo do Gemini usado pela IA (troca sem precisar de IPA novo).
     var aiModel: String?
+    /// Servidor do grupo (Supabase). A chave é a pública ("anon"/"publishable"), feita para ficar no app.
+    var supabaseURL: String?
+    var supabaseKey: String?
 }
 
 @MainActor final class UpdateCenter: ObservableObject {

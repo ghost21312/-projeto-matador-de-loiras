@@ -12,6 +12,14 @@ import LocalAuthentication
             if FileManager.default.fileExists(atPath:url.path) {
                 db = try JSONDecoder().decode(Database.self,from:Data(contentsOf:url))
                 guard db.version == 1 else { throw CocoaError(.fileReadUnknown) }
+                // 1.0.1: configurações feitas no onboarding antigo recomeçam no novo (com cópia de segurança).
+                if db.first != nil && db.lifePlan == nil && !UserDefaults.standard.bool(forKey:"mdl.reset101") {
+                    let backup = url.deletingLastPathComponent().appending(path:"mdl-v1-antes-da-1.0.1.json")
+                    try? FileManager.default.removeItem(at:backup)
+                    try FileManager.default.moveItem(at:url,to:backup)
+                    db = Database()
+                }
+                UserDefaults.standard.set(true,forKey:"mdl.reset101")
             }
         } catch { locked = true; issue = "Falha ao abrir os dados locais. O arquivo foi preservado." }
     }
@@ -38,6 +46,7 @@ import LocalAuthentication
             guard !Task.isCancelled else { return }
             await NotificationPlanner.refresh(snapshot)
         }
+        GroupService.shared.scheduleSync(snapshot)
     }
     /// Testes de interface pulam etapas que exigem câmera.
     static let uiTesting = ProcessInfo.processInfo.arguments.contains("-mdl-ui-testing")
@@ -61,20 +70,24 @@ import LocalAuthentication
                 else {
                     TabView {
                         NavigationStack { Today() }.tabItem { Label("Hoje",systemImage:"house") }
-                        NavigationStack { Evolution() }.tabItem { Label("Evolução",systemImage:"chart.bar") }
-                        NavigationStack { Nutrition() }.tabItem { Label("Nutrição",systemImage:"fork.knife") }
                         NavigationStack { Agenda() }.tabItem { Label("Agenda",systemImage:"calendar") }
-                        NavigationStack { Control() }.tabItem { Label("Controle",systemImage:"checkmark.shield") }
+                        NavigationStack { TrainingHome() }.tabItem { Label("Treino",systemImage:"dumbbell") }
+                        NavigationStack { Nutrition() }.tabItem { Label("Nutrição",systemImage:"fork.knife") }
+                        NavigationStack { GroupView() }.tabItem { Label("Grupo",systemImage:"trophy") }
                     }
+                    .transition(.opacity.combined(with:.scale(scale:0.98)))
                 }
             }.environmentObject(store).environmentObject(updates)
             .task(id:phase){
                 switch phase {
                 case .active:
                     NotificationHandler.shared.store = store
+                    GroupService.shared.configure(updates.config)
                     store.replan(immediately:true)
                     photoCheckIn = store.db.first != nil && !Store.uiTesting && store.db.care.photosPending(at:.now)
                     await updates.check()
+                    GroupService.shared.configure(updates.config)
+                    GroupService.shared.scheduleSync(store.db)
                 case .background:
                     if store.db.notify?.faceLock == true { appLocked = true }
                 default: break

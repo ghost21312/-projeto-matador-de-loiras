@@ -43,8 +43,13 @@ enum NotificationPlanner {
                 guard let start=calendar.date(byAdding:.minute,value:slot.start,to:day) else{continue}
                 let fire=start.addingTimeInterval(-Double(lead)*60)
                 guard fire>now else{continue}
-                let body = lead>0 ? "Em \(lead) min · \(slot.clock)" : slot.clock
-                rows.append(Pending(id:prefix+slot.id.uuidString+"."+Database.key(day,calendar),date:fire,title:slot.title,body:body,slot:slot))
+                let linked = habit(for:slot.title,in:db)
+                let body = lead>0 ? "\(slot.title) em \(lead) min · \(slot.clock)" : (linked == nil ? slot.clock : "Agora · marque no app para não perder pontos.")
+                rows.append(Pending(id:prefix+slot.id.uuidString+"."+Database.key(day,calendar),date:fire,title:lead>0 ? "Daqui a \(lead) min" : slot.title,body:body,slot:slot))
+                // Aviso no horário exato para o que vale pontos (ex.: acordar).
+                if lead>0, linked != nil, start>now {
+                    rows.append(Pending(id:prefix+slot.id.uuidString+"."+Database.key(day,calendar)+".now",date:start,title:"Agora: \(slot.title)",body:"Já fez? Marque no app para não perder pontos.",slot:slot))
+                }
             }
         }
         // Foto de acompanhamento vencida ou próxima.
@@ -137,15 +142,16 @@ enum WakeAlarm {
     static func weekday(_ d:Int)->Locale.Weekday {
         [.sunday,.monday,.tuesday,.wednesday,.thursday,.friday,.saturday][max(0,min(d-1,6))]
     }
-    /// Recria os alarmes a partir dos horários de "Água e cama" (acordar).
+    /// Recria os alarmes: acordar (se ativado) e toda atividade marcada como alarme.
     static func sync(_ db:Database) async throws {
         for raw in UserDefaults.standard.stringArray(forKey:key) ?? [] { if let id=UUID(uuidString:raw) { try? AlarmManager.shared.cancel(id:id) } }
         UserDefaults.standard.set([String](),forKey:key)
-        guard db.notify?.wakeAlarm == true else{return}
+        let wanted=db.slots.filter{ $0.onlyDate == nil && (($0.title=="Água e cama" && db.notify?.wakeAlarm == true) || $0.alarm == true) }
+        guard !wanted.isEmpty else{return}
         guard try await AlarmManager.shared.requestAuthorization() == .authorized else{return}
         var ids:[String]=[]
-        for slot in db.slots where slot.title=="Água e cama" && slot.onlyDate == nil {
-            let alert=AlarmPresentation.Alert(title:"Acordar",stopButton:.init(text:"Parar",textColor:.white,systemImageName:"stop.fill"))
+        for slot in wanted {
+            let alert=AlarmPresentation.Alert(title:LocalizedStringResource(stringLiteral:slot.title=="Água e cama" ? "Acordar" : slot.title),stopButton:.init(text:"Parar",textColor:.white,systemImageName:"stop.fill"))
             let attributes=AlarmAttributes(presentation:AlarmPresentation(alert:alert),metadata:WakeAlarmMetadata(),tintColor:.green)
             let schedule=Alarm.Schedule.relative(.init(time:.init(hour:slot.start/60,minute:slot.start%60),repeats:.weekly(slot.days.sorted().map(weekday))))
             let id=UUID()

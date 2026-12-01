@@ -7,6 +7,9 @@ struct Today: View {
     @State var history: Habit?
     @State var following = true
     @State private var calendarOpen=false
+    @State private var blocked:Habit?
+    @State private var appeared=false
+    var score:DailyScore.Result { DailyScore.score(day:d,date:date,slots:store.db.slots) }
     @Namespace private var cards
     func tone(_ h:Habit)->Tone {
         switch h.role{
@@ -33,7 +36,14 @@ struct Today: View {
             ProgressRing(fraction:fraction,done:d.scored.filter{d.count($0)>=d.target($0)}.count,total:d.scored.count)
             VStack(alignment:.leading,spacing:4){
                 Text(date,format:.dateTime.weekday(.wide).day().month(.wide)).font(.subheadline).foregroundStyle(muted)
-                Text("Progresso do dia").font(.headline).foregroundStyle(ink)
+                HStack(spacing:6){
+                    Text("Progresso do dia").font(.headline).foregroundStyle(ink)
+                    if score.possible>0 {
+                        Text("\(score.points) pts").font(.caption.weight(.bold)).foregroundStyle(accentInk)
+                            .padding(.horizontal,8).padding(.vertical,3).background(mint,in:Capsule())
+                            .contentTransition(.numericText()).animation(.spring(duration:0.4),value:score.points)
+                    }
+                }
                 Text(fraction.formatted(.percent.precision(.fractionLength(0)))).font(.system(.title,design:.rounded).weight(.bold)).foregroundStyle(ink).contentTransition(.numericText()).animation(reduce ? nil : .spring(duration:0.4),value:fraction)
             }
             Spacer(minLength:0)
@@ -61,8 +71,11 @@ struct Today: View {
             Spacer(minLength:4)
             Button {
                 if done {history=h} else {
+                    guard h.limit || DailyScore.canRegister(h,day:date,now:.now,slots:store.db.slots) else {
+                        blocked=h; return
+                    }
                     let time = Calendar.current.isDateInToday(date) ? Date.now : date
-                    edit{$0.entries.append(Entry(habit:h.id,time:time,volumeML:h.limit ? store.db.profile.coffee:(h.role=="Água" ? store.db.profile.glass:nil),caffeineMG:h.limit ? store.db.profile.caffeine:nil))}
+                    edit{$0.entries.append(Entry(habit:h.id,time:time,volumeML:h.limit ? store.db.profile.coffee:(h.role=="Água" ? store.db.profile.glass:nil),caffeineMG:h.limit ? store.db.profile.caffeine:nil,loggedAt:.now))}
                     if h.limit && d.count(h) == h.goal && Calendar.current.isDateInToday(date) {
                         NotificationPlanner.notifyNow("Limite de \(h.name.lowercased()) atingido","\(h.goal) \(h.unit) hoje.")
                     }
@@ -84,20 +97,26 @@ struct Today: View {
                     if let notice=updates.config.notice, !notice.isEmpty { NoticeCard(text:notice) }
                 }
                 header.padding(.bottom,6)
+                if Calendar.current.isDateInToday(date) && GroupService.shared.group != nil { RankingBoard() }
                 ForEach([false,true],id:\.self) { done in
                     let items=d.plan.filter { (!$0.limit && d.count($0)>=d.target($0)) == done }
                     if done && !items.isEmpty {Text("Concluídos").font(.subheadline.weight(.semibold)).foregroundStyle(muted).padding(.top,10).padding(.leading,4)}
                     ForEach(items) { h in
                         row(h,done:done)
                             .matchedGeometryEffect(id:h.id,in:cards)
+                            .opacity(appeared ? 1:0).offset(y:appeared ? 0:18)
+                            .animation(reduce ? nil : .spring(duration:0.5,bounce:0.2).delay(Double(min(d.plan.firstIndex{$0.id==h.id} ?? 0,10))*0.04),value:appeared)
                             .transition(.opacity.combined(with:.scale(scale:0.97)))
                     }
                 }
                 Toggle(isOn:Binding(get:{d.reduced},set:{value in edit{$0.reduced=value}})){Label{Text("Modo reduzido")}icon:{IconBadge(symbol:"leaf.fill",tone:.green,size:32)}}.tint(accent).panel().padding(.top,8)
                 if Calendar.current.isDateInToday(date),let next=store.db.slots.filter({$0.applies(date) && $0.start > Calendar.current.component(.hour,from:.now)*60+Calendar.current.component(.minute,from:.now)}).min(by:{$0.start<$1.start}){NavigationLink(destination:Agenda()){HStack(spacing:14){IconBadge(symbol:"clock.fill",tone:.lilac);VStack(alignment:.leading,spacing:2){Text("A seguir").font(.caption).foregroundStyle(muted);Text(next.title).font(.headline).foregroundStyle(ink)};Spacer();Text(next.clock).font(.subheadline.monospacedDigit()).foregroundStyle(muted)}}.panel()}
             }.padding().animation(reduce ? nil : .spring(duration:0.35),value:updates.pending)
-        }.background(paper).navigationTitle("Hoje")
-        .toolbar { Button{calendarOpen=true}label:{Image(systemName:"calendar").accessibilityLabel("Escolher dia")};NavigationLink(destination:Settings()){Image(systemName:"gearshape").accessibilityLabel("Configurações")} }
+        }.background(paper).navigationTitle("Hoje").onAppear{appeared=true}
+        .toolbar { NavigationLink(destination:Evolution()){Image(systemName:"chart.bar").accessibilityLabel("Evolução")};Button{calendarOpen=true}label:{Image(systemName:"calendar").accessibilityLabel("Escolher dia")};NavigationLink(destination:Settings()){Image(systemName:"gearshape").accessibilityLabel("Configurações")} }
+        .alert("Fora do horário",isPresented:Binding(get:{blocked != nil},set:{if !$0 {blocked=nil}})){Button("Ok"){}} message:{
+            Text(blocked.map{ h in h.strictTime==true ? "\(h.name) tem horário fixo e o prazo para marcar já passou. Esse ponto não conta hoje." : "O prazo para registrar este dia já passou." } ?? "")
+        }
         .onChange(of:date){_,v in following=Calendar.current.isDateInToday(v)}
         .onReceive(NotificationCenter.default.publisher(for:UIApplication.didBecomeActiveNotification)){_ in if following {date = .now}}
         .onReceive(NotificationCenter.default.publisher(for:.NSCalendarDayChanged)){_ in if following {date = .now}}

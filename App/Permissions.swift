@@ -3,13 +3,14 @@ import UserNotifications
 import LocalAuthentication
 import AVFoundation
 import HealthKit
+import EventKit
 #if canImport(AlarmKit)
 import AlarmKit
 #endif
 
 /// Permissões do iPhone pedidas no contexto, com o alerta nativo do sistema.
 enum Permission: String, CaseIterable, Identifiable {
-    case notifications, faceID, camera, microphone, health, alarms
+    case notifications, alarms, calendar, faceID, camera, microphone, health
     var id:String{rawValue}
     var title:String {
         switch self {
@@ -19,6 +20,7 @@ enum Permission: String, CaseIterable, Identifiable {
         case .microphone: "Microfone"
         case .health: "Apple Saúde"
         case .alarms: "Alarmes"
+        case .calendar: "Calendário"
         }
     }
     var purpose:String {
@@ -29,6 +31,7 @@ enum Permission: String, CaseIterable, Identifiable {
         case .microphone: "Gravar treinos de comunicação (ficam só no iPhone)."
         case .health: "Ler seu peso registrado no Apple Saúde."
         case .alarms: "Alarme para acordar que toca com a tela bloqueada."
+        case .calendar: "Pôr sua rotina no app Calendário e mostrar seus compromissos na Agenda."
         }
     }
     var symbol:String {
@@ -39,6 +42,7 @@ enum Permission: String, CaseIterable, Identifiable {
         case .microphone: "mic.fill"
         case .health: "heart.fill"
         case .alarms: "alarm.fill"
+        case .calendar: "calendar"
         }
     }
     var tone:Tone {
@@ -49,6 +53,7 @@ enum Permission: String, CaseIterable, Identifiable {
         case .microphone: .green
         case .health: .rose
         case .alarms: .sand
+        case .calendar: .blue
         }
     }
     /// Permissões que existem nesta versão do iOS.
@@ -86,6 +91,11 @@ enum PermissionState: Equatable { case unknown, granted, denied, unavailable }
             states[.faceID]=UserDefaults.standard.bool(forKey:"mdl.faceid.ok") ? .granted : .unknown
         } else {
             states[.faceID]=(error?.code == LAError.biometryNotAvailable.rawValue) ? .denied : .unavailable
+        }
+        states[.calendar] = switch EKEventStore.authorizationStatus(for:.event) {
+            case .fullAccess: .granted
+            case .denied,.restricted: .denied
+            default: .unknown
         }
         if states[.health]==nil { states[.health] = HKHealthStore.isHealthDataAvailable() ? .unknown : .unavailable }
         #if canImport(AlarmKit)
@@ -126,6 +136,8 @@ enum PermissionState: Equatable { case unknown, granted, denied, unavailable }
                 states[.health] = .unavailable
                 note="O Apple Saúde não está disponível com esta assinatura do app. O resto funciona normalmente."
             }
+        case .calendar:
+            _ = await CalendarSync.requestAccess()
         case .alarms:
             #if canImport(AlarmKit)
             if #available(iOS 26.0,*) { _ = try? await AlarmManager.shared.requestAuthorization() }

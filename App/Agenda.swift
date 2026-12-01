@@ -8,6 +8,8 @@ struct Agenda: View {
     @State private var exportDay=Date()
     var weekday:Int { Calendar.current.component(.weekday,from:date) }
     @State private var mode="Dia"
+    @State private var syncing=false
+    @State private var syncMessage:String?
     private var week:[Date] {
         let cal=Calendar.current
         let offset=(weekday+5)%7
@@ -35,9 +37,28 @@ struct Agenda: View {
                         .contextMenu{Button("Adicionar ao Calendário Apple"){exportDay=day;exporting=slot}}
                         .swipeActions{Button("Excluir",role:.destructive){store.save{$0.slots.removeAll{$0.id==slot.id}};if store.issue==nil{Reminders.cancel(slot)}}}
                     }
+                    ForEach(CalendarSync.events(on:day),id:\.calendarItemIdentifier){event in
+                        HStack(spacing:12){
+                            Text(event.isAllDay ? "Dia" : event.startDate.formatted(date:.omitted,time:.shortened)).font(.subheadline.monospacedDigit()).foregroundStyle(muted)
+                            HStack{Image(systemName:"calendar");Text(event.title ?? "Evento").font(.subheadline.weight(.medium));Spacer();Text(event.calendar.title).font(.caption).foregroundStyle(muted)}
+                                .padding(12).cardSurface(Color(cgColor:event.calendar.cgColor).opacity(0.12),radius:16)
+                        }.listRowSeparator(.hidden).listRowBackground(Color.clear)
+                    }
                 }
             }
-        }.listStyle(.plain).scrollContentBackground(.hidden).background(paper).navigationTitle("Agenda").toolbar{Button{editing=Slot(title:"",start:540,duration:30,days:[weekday])}label:{Image(systemName:"plus").accessibilityLabel("Nova atividade")}}.sheet(item:$editing){SlotEditor(slot:$0,date:date)}.sheet(item:$exporting){CalendarExport(slot:$0,date:exportDay)}
+        }.listStyle(.plain).scrollContentBackground(.hidden).background(paper).navigationTitle("Agenda").toolbar{
+            Menu{
+                Button{Task{await syncCalendar()}}label:{Label("Enviar rotina ao Calendário",systemImage:"calendar.badge.plus")}
+                Button{Task{_ = await CalendarSync.requestAccess();date=date}}label:{Label("Mostrar compromissos do iPhone",systemImage:"calendar")}
+            }label:{Image(systemName:syncing ? "arrow.triangle.2.circlepath":"calendar.badge.clock").symbolEffect(.pulse,isActive:syncing)}.accessibilityLabel("Calendário do iPhone")
+            Button{editing=Slot(title:"",start:540,duration:30,days:[weekday])}label:{Image(systemName:"plus").accessibilityLabel("Nova atividade")}
+        }
+        .alert("Calendário",isPresented:Binding(get:{syncMessage != nil},set:{if !$0 {syncMessage=nil}})){Button("Ok"){}} message:{Text(syncMessage ?? "")}.sheet(item:$editing){SlotEditor(slot:$0,date:date)}.sheet(item:$exporting){CalendarExport(slot:$0,date:exportDay)}
+    }
+    @MainActor private func syncCalendar() async {
+        syncing=true;defer{syncing=false}
+        do{let n=try await CalendarSync.sync(store.db);syncMessage="\(n) atividades no calendário MDL do app Calendário. Ao mudar a rotina, envie de novo."}
+        catch{syncMessage=error.localizedDescription}
     }
     private func move(_ delta:Int){date=Calendar.current.date(byAdding:.day,value:delta,to:date) ?? date}
     private func style(_ name:String)->(String,Color){
@@ -80,6 +101,7 @@ struct SlotEditor:View {
             ForEach(1...7,id:\.self){day in Toggle(["Domingo","Segunda","Terça","Quarta","Quinta","Sexta","Sábado"][day-1],isOn:Binding(get:{slot.days.contains(day)},set:{if $0 {slot.days.append(day)} else {slot.days.removeAll{$0==day}}}))}
             }
             Toggle("Lembrar atividade",isOn:$slot.remind)
+            if #available(iOS 26.0,*){Toggle("Tocar como alarme",isOn:Binding(get:{slot.alarm ?? false},set:{slot.alarm=$0}))}
             if slot.remind{Stepper("Antecedência: \(slot.leadMinutes ?? 0) min",value:Binding(get:{slot.leadMinutes ?? 0},set:{slot.leadMinutes=$0}),in:0...180,step:5)}
             if !message.isEmpty {Text(message)}
             Button("Salvar"){
@@ -90,6 +112,9 @@ struct SlotEditor:View {
                         if slot.remind {try await Reminders.schedule(slot)}
                         store.save { db in db.slots.removeAll{$0.id==slot.id};db.slots.append(slot) }
                         guard store.issue==nil else{return}
+                        #if canImport(AlarmKit)
+                        if #available(iOS 26.0,*){let db=store.db;Task{try? await WakeAlarm.sync(db)}}
+                        #endif
                         let unused=(1...7).filter{ !slot.remind || slot.onlyDate != nil || !slot.days.contains($0) }
                         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers:((slot.onlyDate==nil || !slot.remind) ? [slot.id.uuidString]:[])+unused.map{"\(slot.id)-\($0)"})
                         dismiss()

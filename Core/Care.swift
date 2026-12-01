@@ -28,7 +28,14 @@ struct BodyRecord:Codable,Identifiable {
     var analysis:String?
 }
 extension Care {
-    static let photoKinds=["rosto","corpo"]
+    /// Poses padrão de acompanhamento: rosto e corpo de frente, de lado, de costas e bíceps contraído.
+    static let photoKinds=["rosto","frente","lado","costas","biceps"]
+    static let photoInfo:[String:(title:String,hint:String,symbol:String,front:Bool)]=[
+        "rosto":("Rosto","De frente, luz natural, sem filtro.","person.crop.circle",true),
+        "frente":("Frente","Corpo inteiro de frente, braços relaxados.","figure.stand",false),
+        "lado":("Lado","Corpo inteiro de perfil, postura natural.","figure.walk",false),
+        "costas":("Costas","De costas, corpo inteiro (peça ajuda ou use timer).","figure.stand.line.dotted.figure.stand",false),
+        "biceps":("Bíceps","De frente, os dois braços contraídos.","figure.strengthtraining.traditional",false)]
     /// Data em que a próxima foto de cada tipo vence (nil = nunca enviada).
     func photoDue(_ kind:String,calendar:Calendar = .current)->Date? {
         guard let last=(bodyRecords ?? []).filter({$0.kind==kind && $0.photo != nil}).map(\.date).max() else{return nil}

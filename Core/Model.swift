@@ -52,6 +52,8 @@ struct Slot: Codable, Identifiable {
     var remind = false
     var onlyDate:Date?
     var leadMinutes:Int?
+    /// Tocar como alarme (AlarmKit, iOS 26) no horário da atividade.
+    var alarm:Bool?
     func applies(_ date:Date,calendar:Calendar = .current)->Bool{
         if let onlyDate{return calendar.isDate(onlyDate,inSameDayAs:date)}
         return days.contains(calendar.component(.weekday,from:date))

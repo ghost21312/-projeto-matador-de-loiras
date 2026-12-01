@@ -1,0 +1,120 @@
+-- MDL · servidor do grupo (ranking e feed). Cole no Supabase: SQL Editor → New query → Run.
+-- Também ative: Authentication → Sign In / Providers → "Allow anonymous sign-ins".
+
+create table if not exists public.profiles (
+  id uuid primary key references auth.users on delete cascade,
+  name text not null check (char_length(name) between 1 and 40),
+  color text not null default '#4ABF6B',
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.groups (
+  id uuid primary key default gen_random_uuid(),
+  code text unique not null,
+  name text not null check (char_length(name) between 1 and 40),
+  created_by uuid not null references auth.users on delete cascade,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.members (
+  group_id uuid references public.groups on delete cascade,
+  user_id uuid references auth.users on delete cascade,
+  joined_at timestamptz not null default now(),
+  primary key (group_id, user_id)
+);
+
+-- Pontos por pessoa e dia (0 a 100). O app calcula; aqui só guarda.
+create table if not exists public.scores (
+  group_id uuid references public.groups on delete cascade,
+  user_id uuid references auth.users on delete cascade,
+  day date not null,
+  points int not null check (points between 0 and 100),
+  possible int not null check (possible between 0 and 100),
+  updated_at timestamptz not null default now(),
+  primary key (group_id, user_id, day)
+);
+
+create table if not exists public.posts (
+  id uuid primary key default gen_random_uuid(),
+  group_id uuid not null references public.groups on delete cascade,
+  user_id uuid not null references auth.users on delete cascade,
+  caption text not null default '' check (char_length(caption) <= 500),
+  image_path text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists posts_group_created on public.posts (group_id, created_at desc);
+
+create or replace function public.is_member(g uuid) returns boolean
+language sql security definer stable set search_path = public as $$
+  select exists (select 1 from members where group_id = g and user_id = auth.uid());
+$$;
+
+-- Cria um grupo com código de 6 caracteres e entra nele.
+create or replace function public.create_group(group_name text) returns public.groups
+language plpgsql security definer set search_path = public as $$
+declare g groups; c text;
+begin
+  loop
+    c := upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6));
+    exit when not exists (select 1 from groups where code = c);
+  end loop;
+  insert into groups (code, name, created_by) values (c, group_name, auth.uid()) returning * into g;
+  insert into members (group_id, user_id) values (g.id, auth.uid());
+  return g;
+end $$;
+
+-- Entra num grupo pelo código.
+create or replace function public.join_group(group_code text) returns public.groups
+language plpgsql security definer set search_path = public as $$
+declare g groups;
+begin
+  select * into g from groups where code = upper(trim(group_code));
+  if g.id is null then raise exception 'Código não encontrado'; end if;
+  insert into members (group_id, user_id) values (g.id, auth.uid()) on conflict do nothing;
+  return g;
+end $$;
+
+alter table public.profiles enable row level security;
+alter table public.groups enable row level security;
+alter table public.members enable row level security;
+alter table public.scores enable row level security;
+alter table public.posts enable row level security;
+
+drop policy if exists "perfil próprio" on public.profiles;
+create policy "perfil próprio" on public.profiles for all using (id = auth.uid()) with check (id = auth.uid());
+drop policy if exists "perfis do grupo" on public.profiles;
+create policy "perfis do grupo" on public.profiles for select using (
+  exists (select 1 from members a join members b on a.group_id = b.group_id where a.user_id = auth.uid() and b.user_id = profiles.id));
+
+drop policy if exists "grupos onde participa" on public.groups;
+create policy "grupos onde participa" on public.groups for select using (public.is_member(id));
+
+drop policy if exists "membros do grupo" on public.members;
+create policy "membros do grupo" on public.members for select using (public.is_member(group_id));
+drop policy if exists "sair do grupo" on public.members;
+create policy "sair do grupo" on public.members for delete using (user_id = auth.uid());
+
+drop policy if exists "pontos do grupo" on public.scores;
+create policy "pontos do grupo" on public.scores for select using (public.is_member(group_id));
+drop policy if exists "meus pontos" on public.scores;
+create policy "meus pontos" on public.scores for insert with check (user_id = auth.uid() and public.is_member(group_id));
+drop policy if exists "atualizar meus pontos" on public.scores;
+create policy "atualizar meus pontos" on public.scores for update using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+drop policy if exists "feed do grupo" on public.posts;
+create policy "feed do grupo" on public.posts for select using (public.is_member(group_id));
+drop policy if exists "postar no grupo" on public.posts;
+create policy "postar no grupo" on public.posts for insert with check (user_id = auth.uid() and public.is_member(group_id));
+drop policy if exists "apagar meu post" on public.posts;
+create policy "apagar meu post" on public.posts for delete using (user_id = auth.uid());
+
+-- Fotos do feed: bucket privado, pasta = id do grupo.
+insert into storage.buckets (id, name, public) values ('feed', 'feed', false) on conflict (id) do nothing;
+drop policy if exists "ver fotos do grupo" on storage.objects;
+create policy "ver fotos do grupo" on storage.objects for select using (
+  bucket_id = 'feed' and public.is_member(((storage.foldername(name))[1])::uuid));
+drop policy if exists "enviar fotos ao grupo" on storage.objects;
+create policy "enviar fotos ao grupo" on storage.objects for insert with check (
+  bucket_id = 'feed' and public.is_member(((storage.foldername(name))[1])::uuid));
+drop policy if exists "apagar minhas fotos" on storage.objects;
+create policy "apagar minhas fotos" on storage.objects for delete using (bucket_id = 'feed' and owner = auth.uid());
