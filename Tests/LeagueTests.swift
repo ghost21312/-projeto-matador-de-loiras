@@ -9,11 +9,11 @@ final class LeagueTests: XCTestCase {
     func task(_ title: String, _ area: LeagueArea, _ minutes: Double, _ target: Int) -> LeagueTask {
         LeagueTask(title: title, area: area, minutesPerUnit: minutes, unit: "x", weeklyTarget: target)
     }
-    var balanced: LeaguePlan {
+    lazy var balanced: LeaguePlan = {
         LeaguePlan(member: me, weekStart: week, tasks: [
             task("Academia", .corpo, 90, 4), task("Leitura", .mente, 2, 70), task("Trabalho", .trabalho, 60, 15),
             task("Comunicação", .social, 15, 5), task("Interação", .social, 20, 5), task("Pele", .cuidado, 5, 7)])
-    }
+    }()
     /// Registro feito no próprio dia, às 20:00 (horário de Brasília).
     func event(_ t: LeagueTask, _ day: String, _ amount: Int = 1, at: Date? = nil) -> LeagueEvent {
         let cal = LeagueEngine.calendar(rules)
