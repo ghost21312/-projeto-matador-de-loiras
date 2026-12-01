@@ -7,7 +7,11 @@ struct Today: View {
     @State var following = true
     @State private var calendarOpen=false
     func tint(_ h:Habit)->Color {
-        switch h.name{case "Água","Leitura":return .blue;case "Café","Comunicação":return .orange;case "Academia","Trabalho":return .purple;default:return .teal}
+        switch h.role{case "Água","Leitura":return .blue;case "Café","Comunicação":return .orange;case "Academia","Trabalho":return .purple;default:return .teal}
+    }
+    func relatedSlot(_ h:Habit)->Slot? {
+        let names=["Acordar":"Água e cama","Higiene":"Banho e higiene","Sono":"Dormir","Academia":"Atividade física","Leitura":"Leitura","Comunicação":"Comunicação","Trabalho":"Trabalho"]
+        return store.db.slots.first{$0.title==names[h.role] && $0.applies(date)}
     }
     var d: Day {store.db.day(date)}
     var key: String {Database.key(date,.current)}
@@ -34,8 +38,9 @@ struct Today: View {
                             Image(systemName:done ? "checkmark.circle.fill":h.symbol).foregroundStyle(done ? Color.green:tint(h)).frame(width:36,height:44)
                             VStack(alignment:.leading){
                                 Button(h.name){history=h}.font(.headline)
+                                if let slot=relatedSlot(h){Text(slot.clock).font(.caption).foregroundStyle(.secondary)}
                                 Text("\(d.count(h))/\(d.target(h)) \(h.unit)").contentTransition(.numericText())
-                                if h.name=="Água" || h.limit{
+                                if h.role=="Água" || h.limit{
                                     let records=d.entries.filter{$0.habit==h.id}
                                     let volume=records.reduce(0){$0+($1.volumeML ?? (h.limit ? store.db.profile.coffee:store.db.profile.glass))}
                                     Text(volume>=1000 ? String(format:"%.2f L",Double(volume)/1000):"\(volume) ml").font(.caption)
@@ -48,7 +53,7 @@ struct Today: View {
                             Button {
                                 if done {history=h} else {
                                     let time = Calendar.current.isDateInToday(date) ? Date.now : date
-                                    edit{$0.entries.append(Entry(habit:h.id,time:time,volumeML:h.limit ? store.db.profile.coffee:(h.name=="Água" ? store.db.profile.glass:nil),caffeineMG:h.limit ? store.db.profile.caffeine:nil))}
+                                    edit{$0.entries.append(Entry(habit:h.id,time:time,volumeML:h.limit ? store.db.profile.coffee:(h.role=="Água" ? store.db.profile.glass:nil),caffeineMG:h.limit ? store.db.profile.caffeine:nil))}
                                 }
                             } label:{Image(systemName:done ? "checkmark.circle.fill":"plus.circle.fill").font(.title).frame(width:44,height:44)}.accessibilityLabel(done ? "Consultar registros de \(h.name)" : "Adicionar \(h.name)")
                         }.padding(.horizontal,12).padding(.vertical,4).background(done ? mint : .white,in:RoundedRectangle(cornerRadius:18)).sensoryFeedback(.success,trigger:done)

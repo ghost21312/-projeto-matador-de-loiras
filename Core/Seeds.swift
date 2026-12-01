@@ -1,8 +1,12 @@
 import Foundation
 enum Seeds {
     static let habits: [Habit] = [
+        Habit(name:"Acordar",symbol:"sunrise.fill",unit:"registro",goal:1,area:3),
+        Habit(name:"Higiene",symbol:"shower.fill",unit:"registro",goal:1,area:1),
         Habit(name:"Água",symbol:"drop.fill",unit:"copos",goal:4,area:1,enabled:false),
         Habit(name:"Café",symbol:"cup.and.saucer.fill",unit:"porções",goal:4,area:1,limit:true),
+        Habit(name:"Alimentação",symbol:"fork.knife",unit:"refeições planejadas",goal:2,area:1),
+        Habit(name:"Sono",symbol:"moon.stars.fill",unit:"registro",goal:1,area:1),
         Habit(name:"Academia",symbol:"dumbbell.fill",unit:"treino",goal:1,area:1,weekdays:[2,4,6]),
         Habit(name:"Leitura",symbol:"book.fill",unit:"páginas",goal:5,area:2),
         Habit(name:"Comunicação",symbol:"waveform",unit:"min",goal:5,area:4),

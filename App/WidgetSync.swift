@@ -7,7 +7,7 @@ enum WidgetSync {
         let now=Date(),cal=Calendar.current,day=db.day(now)
         let slots=db.slots.filter{$0.applies(now)}
         let next=slots.filter{$0.start>cal.component(.hour,from:now)*60+cal.component(.minute,from:now)}.min{$0.start<$1.start}
-        let record=WidgetRecord(date:now,completed:day.scored.filter{day.count($0)>=day.target($0)}.count,planned:day.scored.count,progress:day.possible>0 ? day.earned/day.possible:0,pending:day.scored.filter{day.count($0)<day.target($0)}.map(\.name),water:day.plan.first{$0.name=="Água"}.map{day.count($0)*db.profile.glass} ?? 0,weekly:db.consistency(7,ending:now),next:next?.title,nextTime:next.flatMap{cal.date(bySettingHour:$0.start/60,minute:$0.start%60,second:0,of:now)})
+        let record=WidgetRecord(date:now,completed:day.scored.filter{day.count($0)>=day.target($0)}.count,planned:day.scored.count,progress:day.possible>0 ? day.earned/day.possible:0,pending:day.scored.filter{day.count($0)<day.target($0)}.map(\.name),water:day.plan.first{$0.role=="Água"}.map{day.count($0)*db.profile.glass} ?? 0,weekly:db.consistency(7,ending:now),next:next?.title,nextTime:next.flatMap{cal.date(bySettingHour:$0.start/60,minute:$0.start%60,second:0,of:now)})
         if let bytes=try? JSONEncoder().encode(record){SharedState.suite?.set(bytes,forKey:"widget");WidgetCenter.shared.reloadAllTimelines()}
     }
 }

@@ -22,10 +22,10 @@ struct Setup: View {
                 Section { ProgressView(value:Double(step+1),total:Double(titles.count)) }
                 switch step {
                 case 0:
-                    TextField("Nome",text:$draft.profile.name)
-                    TextField("Idade",text:$draft.profile.age).keyboardType(.numberPad)
-                    TextField("Altura (cm)",text:$draft.profile.height).keyboardType(.decimalPad)
-                    TextField("Peso (kg)",text:$draft.profile.weight).keyboardType(.decimalPad)
+                    LabeledContent("Nome"){TextField("Informar",text:$draft.profile.name).multilineTextAlignment(.trailing).accessibilityLabel("Nome")}
+                    LabeledContent("Idade"){TextField("Informar",text:$draft.profile.age).keyboardType(.numberPad).multilineTextAlignment(.trailing).accessibilityLabel("Idade")}
+                    LabeledContent("Altura (cm)"){TextField("Informar",text:$draft.profile.height).keyboardType(.decimalPad).multilineTextAlignment(.trailing).accessibilityLabel("Altura (cm)")}
+                    LabeledContent("Peso (kg)"){TextField("Informar",text:$draft.profile.weight).keyboardType(.decimalPad).multilineTextAlignment(.trailing).accessibilityLabel("Peso (kg)")}
                     Picker("Atividade",selection:$draft.profile.activity) { ForEach(["Não informado","Baixa","Moderada","Alta"],id:\.self){Text($0)} }
                 case 1:
                     Picker("Objetivo",selection:$draft.profile.objective) { ForEach(["Ganhar massa muscular","Perder gordura","Recomposição corporal","Manter peso","Melhorar condicionamento"],id:\.self){Text($0)} }.pickerStyle(.inline)
@@ -76,8 +76,8 @@ struct Setup: View {
                         if store.issue == nil {dismiss()}
                     }
                 }
-                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
-                .frame(maxWidth:.infinity).padding(.vertical,8).background(.regularMaterial)
+                .buttonStyle(SetupButtonStyle())
+                .padding(.horizontal,20).padding(.vertical,8).background(paper)
 
             }.navigationTitle(titles[step]).toolbar { if step>0 {ToolbarItem(placement:.topBarLeading){Button("Voltar"){step -= 1}}} }
             }
@@ -104,5 +104,11 @@ struct Settings: View {
             if FileManager.default.fileExists(atPath:store.url.path) { ShareLink(item:store.url){Label("Exportar dados pessoais",systemImage:"square.and.arrow.up")} }
             Section("Armazenamento"){Text("Os registros ficam neste iPhone. O arquivo exportado contém seus dados pessoais.")}
         }.navigationTitle("Configurações").sheet(isPresented:$show){Setup()}
+    }
+}
+private struct SetupButtonStyle:ButtonStyle{
+    @Environment(\.accessibilityReduceMotion) var reduce
+    func makeBody(configuration:Configuration)->some View{
+        configuration.label.font(.headline).foregroundStyle(.white).frame(maxWidth:.infinity,minHeight:50).background(Color(red:0.16,green:0.16,blue:0.20),in:Capsule()).opacity(configuration.isPressed ? 0.82:1).scaleEffect(configuration.isPressed && !reduce ? 0.985:1)
     }
 }

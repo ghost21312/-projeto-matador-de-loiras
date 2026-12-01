@@ -28,7 +28,7 @@ struct ProgressionView:View {
         plan.stage=stage;plan.postponedUntil=nil
         let t=Progression.stages[stage]
         store.save{db in db.progression=plan
-            for i in db.habits.indices{switch db.habits[i].name{case "Leitura":db.habits[i].goal=t.0;case "Trabalho":db.habits[i].goal=t.1;case "Comunicação":db.habits[i].goal=t.2;default:break}}
+            for i in db.habits.indices{switch db.habits[i].role{case "Leitura":db.habits[i].goal=t.0;case "Trabalho":db.habits[i].goal=t.1;case "Comunicação":db.habits[i].goal=t.2;default:break}}
         }
     }
 }

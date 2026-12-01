@@ -22,7 +22,7 @@ private struct HabitEditor:View{
             DisclosureGroup("Áreas secundárias"){ForEach(Database.areas.indices.filter{$0 != habit.area},id:\.self){i in Toggle(Database.areas[i],isOn:Binding(get:{habit.secondaryAreas?.contains(i) ?? false},set:{on in var areas=habit.secondaryAreas ?? [];areas.removeAll{$0==i};if on{areas.append(i)};habit.secondaryAreas=areas}))}}
             Stepper("Peso: \(habit.weight,specifier:"%.1f")",value:$habit.weight,in:0.5...5,step:0.5)
             Section("Frequência"){ForEach(1...7,id:\.self){i in Toggle(["Domingo","Segunda","Terça","Quarta","Quinta","Sexta","Sábado"][i-1],isOn:Binding(get:{habit.weekdays.contains(i)},set:{on in if on{habit.weekdays.append(i)}else{habit.weekdays.removeAll{$0==i}}}))}}
-            Button("Salvar a partir de hoje"){store.save{db in
+            Button("Salvar a partir de hoje"){if habit.originalName==nil{habit.originalName=store.db.habits.first{$0.id==habit.id}?.name ?? habit.name};store.save{db in
                 if let i=db.habits.firstIndex(where:{$0.id==habit.id}){db.habits[i]=habit}else{db.habits.append(habit)}
                 let key=Database.key(.now,.current)
                 if var day=db.days[key]{day.plan.removeAll{$0.id==habit.id};if day.count(habit)>0 || (habit.enabled && habit.weekdays.contains(Calendar.current.component(.weekday,from:.now))){day.plan.append(habit)};db.days[key]=day}

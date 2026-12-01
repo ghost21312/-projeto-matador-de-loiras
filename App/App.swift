@@ -44,7 +44,7 @@ import UserNotifications
                     }
                 }
             }.environmentObject(store).environment(\.locale,Locale(identifier:"pt_BR")).preferredColorScheme(.light)
-            .tint(Color(red:0.17,green:0.36,blue:0.30))
+            .tint(Color(red:0.10,green:0.47,blue:0.22))
             .alert("Atenção",isPresented:Binding(get:{store.issue != nil},set:{if !$0 {store.issue=nil}})) { Button("Fechar") {} } message:{Text(store.issue ?? "")}
         }
     }

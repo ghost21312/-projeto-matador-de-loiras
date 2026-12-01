@@ -4,6 +4,8 @@ struct Habit: Codable, Identifiable, Equatable {
     var id = UUID()
     var name: String
     var symbol: String
+    var originalName:String?
+    var role:String{originalName ?? name}
     var unit: String
     var goal: Int
     var area: Int

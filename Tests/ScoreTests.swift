@@ -5,7 +5,7 @@ final class ScoreTests: XCTestCase {
     func testWeightedPartialAndLimit() {
         let a = Habit(name:"A",symbol:"",unit:"",goal:2,area:2,weight:2)
         let b = Habit(name:"B",symbol:"",unit:"",goal:1,area:1)
-        var d = Day(plan:[a,b,Seeds.habits[1]])
+        var d = Day(plan:[a,b,Seeds.habits.first{$0.limit}!])
         d.entries.append(Entry(habit:a.id,time:date))
         XCTAssertEqual(d.earned,1)
         XCTAssertEqual(d.possible,3)

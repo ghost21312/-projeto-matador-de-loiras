@@ -4,6 +4,7 @@ struct Evolution: View {
     @EnvironmentObject var store:Store
     @State var window=0
     @State var review=false
+    @State private var selectedArea:String?
     var body:some View {
         ScrollView { VStack(alignment:.leading,spacing:16) {
             Picker("Período",selection:$window){ForEach([0,7,30,60,90],id:\.self){Text($0==0 ? "Geral":"\($0)d")}}.pickerStyle(.segmented)
@@ -13,15 +14,16 @@ struct Evolution: View {
                 Text("Consistência · " + (store.db.consistency(window,ending:.now)?.formatted(.percent.precision(.fractionLength(0))) ?? "Sem atividades")).font(.headline).panel(mint)
                 ActivityReport(window:window)
             }
-            VStack(spacing:12){ForEach(Database.areas.indices,id:\.self){i in
-                HStack{
+            VStack(spacing:8){ForEach(Database.areas.indices,id:\.self){i in
+                Button{selectedArea=Database.areas[i]}label:{HStack{
                     Image(systemName:["sun.max","heart","flag","bolt","person.2","wallet.pass"][i]).foregroundStyle([Color.orange,.purple,.green,.yellow,.pink,.teal][i]).frame(width:26)
                     VStack(alignment:.leading,spacing:4){
                         HStack{Text(Database.areas[i]).font(.subheadline.weight(.medium));Spacer();Text("\(store.db.scores[i],specifier:"%.1f") / \(Int(store.db.goals[i]))").font(.caption)}
                         ProgressView(value:store.db.scores[i],total:10).tint(.green)
-                        Text("Inicial \(Int(store.db.baseline[i])) · Variação \(store.db.scores[i]-store.db.baseline[i],specifier:"%+.1f")").font(.caption2).foregroundStyle(.secondary)
+
                     }
                 }
+                }.buttonStyle(.plain)
                 if i<5{Divider()}
             }}.panel()
             Button("Avaliação semanal"){review=true}.buttonStyle(.borderedProminent)
@@ -33,7 +35,7 @@ struct Evolution: View {
                 }}.chartYScale(domain:0...10).frame(height:200).panel()
                 ForEach(store.db.reviews.reversed()){r in VStack(alignment:.leading){Text(r.date,style:.date).bold(); Text(r.evidence)}.panel()}
             }
-        }.padding() }.background(paper).navigationTitle("Evolução").sheet(isPresented:$review){ReviewForm()}
+        }.padding() }.background(paper).navigationTitle("Evolução").sheet(isPresented:$review){ReviewForm()}.sheet(isPresented:Binding(get:{selectedArea != nil},set:{if !$0{selectedArea=nil}})){if let name=selectedArea,let i=Database.areas.firstIndex(of:name){VStack(alignment:.leading,spacing:14){Text(name).font(.title.bold());Text("Inicial · \(store.db.baseline[i],specifier:"%.1f")");Text("Atual · \(store.db.scores[i],specifier:"%.1f")");Text("Meta · \(store.db.goals[i],specifier:"%.1f")");Text("Variação · \(store.db.scores[i]-store.db.baseline[i],specifier:"%+.1f")")}.panel().padding().presentationDetents([.medium])}}
     }
 }
 struct Radar:View {
