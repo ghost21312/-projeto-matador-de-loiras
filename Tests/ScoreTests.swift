@@ -105,3 +105,13 @@ extension ScoreTests{
         XCTAssertFalse(a.overlaps(b))
     }
 }
+extension ScoreTests {
+    func testEveryWeekdayHasWakeAndSleep() {
+        for weekday in 1...7 {
+            let titles=Seeds.slots.filter{$0.days.contains(weekday)}.map(\.title)
+            XCTAssertTrue(titles.contains("Água e cama"),"dia \(weekday) sem horário de acordar")
+            XCTAssertTrue(titles.contains("Dormir"),"dia \(weekday) sem horário de dormir")
+        }
+        for s in Seeds.slots { XCTAssertLessThanOrEqual(s.start+s.duration,1440) }
+    }
+}

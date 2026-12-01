@@ -29,6 +29,7 @@ import UserNotifications
 }
 @main struct MDLApp: App {
     @StateObject var store = Store()
+    init() { Appearance.apply() }
     var body: some Scene {
         WindowGroup {
             Group {
@@ -36,15 +37,15 @@ import UserNotifications
                 else if store.db.first == nil { Setup() }
                 else {
                     TabView {
-                        NavigationStack { Today() }.tabItem { Label("Hoje",systemImage:"sun.max") }
-                        NavigationStack { Evolution() }.tabItem { Label("Evolução",systemImage:"chart.xyaxis.line") }
+                        NavigationStack { Today() }.tabItem { Label("Hoje",systemImage:"house") }
+                        NavigationStack { Evolution() }.tabItem { Label("Evolução",systemImage:"chart.bar") }
                         NavigationStack { Nutrition() }.tabItem { Label("Nutrição",systemImage:"fork.knife") }
                         NavigationStack { Agenda() }.tabItem { Label("Agenda",systemImage:"calendar") }
                         NavigationStack { Control() }.tabItem { Label("Controle",systemImage:"checkmark.shield") }
                     }
                 }
             }.environmentObject(store).environment(\.locale,Locale(identifier:"pt_BR")).preferredColorScheme(.light)
-            .tint(Color(red:0.10,green:0.47,blue:0.22))
+            .tint(accentInk)
             .alert("Atenção",isPresented:Binding(get:{store.issue != nil},set:{if !$0 {store.issue=nil}})) { Button("Fechar") {} } message:{Text(store.issue ?? "")}
         }
     }

@@ -16,18 +16,18 @@ struct Control: View {
             default:
                 TimelineView(.periodic(from:.now,by:1)) { tick in
                     VStack(alignment:.leading,spacing:14){
-                        Label("Sessão de foco",systemImage:"timer").font(.headline)
+                        HStack(spacing:12){IconBadge(symbol:"timer",tone:.green);Text("Sessão de foco").font(.headline).foregroundStyle(ink)}
                         if let session=store.db.focusSessions?.last,session.active(at:tick.date) {
                             Text(timerInterval:session.start...session.end,countsDown:true).font(.largeTitle.monospacedDigit().bold())
-                            ProgressView(value:session.elapsed(at:tick.date),total:Double(session.minutes)*60)
+                            ProgressView(value:session.elapsed(at:tick.date),total:Double(session.minutes)*60).tint(accent)
                             Button("Encerrar sessão"){store.save{db in guard var rows=db.focusSessions,!rows.isEmpty else{return};rows[rows.count-1].stopped = .now;db.focusSessions=rows}}
                         } else {
                             Stepper("\(duration) min",value:$duration,in:5...180,step:5)
-                            Button("Iniciar foco"){store.save{db in var rows=db.focusSessions ?? [];rows.append(FocusSession(start:.now,minutes:duration));db.focusSessions=rows}}.buttonStyle(.borderedProminent)
+                            Button("Iniciar foco"){store.save{db in var rows=db.focusSessions ?? [];rows.append(FocusSession(start:.now,minutes:duration));db.focusSessions=rows}}.buttonStyle(SoftButtonStyle())
                         }
                     }.panel()
                 }
-                Text("Histórico").font(.title2.bold())
+                Text("Histórico").font(.title3.bold()).foregroundStyle(ink).padding(.top,6)
                 if (store.db.focusSessions ?? []).isEmpty {ContentUnavailableView("Sem sessões",systemImage:"timer")}
                 ForEach((store.db.focusSessions ?? []).reversed()){s in LabeledContent(s.start.formatted(date:.abbreviated,time:.shortened)){Text("\(Int(s.elapsed(at:.now)/60)) min")}.panel()}
             }
@@ -45,7 +45,7 @@ struct AppShield:View {
     private let shield=ManagedSettingsStore(named:.init("mdl.manual"))
     var body:some View {
         VStack(alignment:.leading,spacing:16){
-            Label("Bloqueios",systemImage:"shield").font(.headline)
+            HStack(spacing:12){IconBadge(symbol:"shield.fill",tone:.lilac);Text("Bloqueios").font(.headline).foregroundStyle(ink)}
             if authorization.authorizationStatus == .approved,let interval=Calendar.current.dateInterval(of:.day,for:.now){DeviceActivityReport(.init("mdl.today"),filter:.init(segment:.daily(during:interval),users:.all,devices:.init([.iPhone]))).frame(minHeight:70)}
             if authorization.authorizationStatus == .approved {
                 Stepper("Referência diária: \(baseline) min",value:$baseline,in:0...1440,step:15)
@@ -61,7 +61,7 @@ struct AppShield:View {
                         shield.shield.applicationCategories = .specific(selection.categoryTokens)
                         shield.shield.webDomains=selection.webDomainTokens
                     }catch{self.error=error.localizedDescription}
-                }.buttonStyle(.borderedProminent)
+                }.buttonStyle(SoftButtonStyle())
                 TemporaryRelease(selection:selection)
                 Button("Remover bloqueio"){DeviceActivityCenter().stopMonitoring([.init("mdl.pause")]);SharedState.suite?.removeObject(forKey:"mdl.manual");shield.clearAllSettings();adultFilter=false}
                 Toggle("Restringir sites adultos",isOn:Binding(get:{adultFilter},set:{active in adultFilter=active;shield.webContent.blockedByFilter=active ? .auto():nil}))

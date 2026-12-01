@@ -12,14 +12,15 @@ struct Setup: View {
             if welcome && store.db.first==nil {
                 VStack(spacing:24){
                     Spacer()
-                    Image(systemName:"checkmark").font(.system(size:46,weight:.bold)).foregroundStyle(.white).frame(width:90,height:90).background(LinearGradient(colors:[.mint,Color(red:0.18,green:0.55,blue:0.43)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:24))
-                    Text("Configurar o app").font(.largeTitle.bold())
-                    VStack(alignment:.leading,spacing:15){ForEach(Array(zip(["Seus dados","Objetivo físico","Áreas da vida","Rotina","Hábitos"],["person","scope","chart.bar","calendar","checkmark.circle"])),id:\.0){item in Label(item.0,systemImage:item.1);Divider()}}.panel()
+                    Image(systemName:"checkmark").font(.system(size:44,weight:.bold)).foregroundStyle(.white).frame(width:92,height:92).background(LinearGradient(colors:[Color(red:0.50,green:0.85,blue:0.60),accent],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:28,style:.continuous)).shadow(color:accent.opacity(0.25),radius:16,y:8)
+                    Text("Configurar o app").font(.largeTitle.bold()).foregroundStyle(ink)
+                    Text("Defina seus dados, metas e rotina inicial.").font(.subheadline).foregroundStyle(muted)
+                    VStack(alignment:.leading,spacing:12){ForEach(Array(zip(["Seus dados","Objetivo físico","Áreas da vida","Rotina","Hábitos"],[("person.fill",Tone.blue),("scope",.rose),("chart.bar.fill",.lilac),("calendar",.sand),("checkmark",.green)])),id:\.0){item in HStack(spacing:14){IconBadge(symbol:item.1.0,tone:item.1.1,size:34);Text(item.0).font(.body.weight(.medium)).foregroundStyle(ink)}}}.panel()
                     Spacer()
-                    Button("Começar"){welcome=false}.buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule)
+                    Button("Começar"){welcome=false}.buttonStyle(SoftButtonStyle()).padding(.horizontal,4)
                 }.padding().frame(maxWidth:.infinity).background(paper)
             }else{Form {
-                Section { ProgressView(value:Double(step+1),total:Double(titles.count)) }
+                Section { ProgressView(value:Double(step+1),total:Double(titles.count)).tint(accent).animation(.spring(duration:0.4),value:step) }.listRowBackground(Color.clear)
                 switch step {
                 case 0:
                     LabeledContent("Nome"){TextField("Informar",text:$draft.profile.name).multilineTextAlignment(.trailing).accessibilityLabel("Nome")}
@@ -103,12 +104,12 @@ struct Settings: View {
             Button("Editar perfil, metas e hábitos"){show=true}
             if FileManager.default.fileExists(atPath:store.url.path) { ShareLink(item:store.url){Label("Exportar dados pessoais",systemImage:"square.and.arrow.up")} }
             Section("Armazenamento"){Text("Os registros ficam neste iPhone. O arquivo exportado contém seus dados pessoais.")}
-        }.navigationTitle("Configurações").sheet(isPresented:$show){Setup()}
+        }.softBackground().navigationTitle("Configurações").sheet(isPresented:$show){Setup()}
     }
 }
 private struct SetupButtonStyle:ButtonStyle{
     @Environment(\.accessibilityReduceMotion) var reduce
     func makeBody(configuration:Configuration)->some View{
-        configuration.label.font(.headline).foregroundStyle(.white).frame(maxWidth:.infinity,minHeight:50).background(Color(red:0.16,green:0.16,blue:0.20),in:Capsule()).opacity(configuration.isPressed ? 0.82:1).scaleEffect(configuration.isPressed && !reduce ? 0.985:1)
+        configuration.label.font(.headline).foregroundStyle(.white).frame(maxWidth:.infinity,minHeight:52).background(accent,in:Capsule()).shadow(color:accent.opacity(0.22),radius:10,y:4).opacity(configuration.isPressed ? 0.82:1).scaleEffect(configuration.isPressed && !reduce ? 0.985:1)
     }
 }

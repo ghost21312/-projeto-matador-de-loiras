@@ -38,11 +38,11 @@ final class DailyFlow: XCTestCase {
         input.tap()
         input.typeText("2400")
         app.buttons["Salvar meta"].tap()
-        XCTAssertTrue(app.staticTexts["de 2400 kcal"].waitForExistence(timeout:6))
+        XCTAssertTrue(app.staticTexts["de 2.400 kcal"].waitForExistence(timeout:6))
         app.terminate()
         app.launch()
         app.tabBars.buttons["Nutrição"].tap()
-        XCTAssertTrue(app.staticTexts["de 2400 kcal"].waitForExistence(timeout:6))
+        XCTAssertTrue(app.staticTexts["de 2.400 kcal"].waitForExistence(timeout:6))
     }
     private func capture(_ title: String) {
         let shot = XCTAttachment(screenshot:XCUIScreen.main.screenshot())

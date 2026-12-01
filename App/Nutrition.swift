@@ -24,19 +24,19 @@ struct Nutrition:View {
                 } else{
                     if tab=="Histórico"{DatePicker("Dia",selection:$date,in:...Date.now,displayedComponents:.date)}
                     ZStack{
-                        Circle().stroke(mint,lineWidth:13)
-                        if let g=store.db.kcalGoal,g>0 {Circle().trim(from:0,to:min(total(\.kcal)/g,1)).stroke(.green,style:StrokeStyle(lineWidth:13,lineCap:.round)).rotationEffect(.degrees(-90))}
+                        Circle().stroke(mint,lineWidth:14)
+                        if let g=store.db.kcalGoal,g>0 {Circle().trim(from:0,to:min(total(\.kcal)/g,1)).stroke(accent,style:StrokeStyle(lineWidth:14,lineCap:.round)).rotationEffect(.degrees(-90))}
                         VStack{Text("\(total(\.kcal),specifier:"%.0f") kcal").font(.system(.largeTitle,design:.rounded).bold()).contentTransition(.numericText())
                             if let g=store.db.kcalGoal{Text("de \(Int(g)) kcal");Text("Saldo \(Int(g-total(\.kcal))) kcal").font(.caption)}
                             else{Button("Definir meta"){tab="Plano"}.font(.subheadline)}
                         }
                     }.frame(width:200,height:200).padding(.vertical,12)
-                    HStack{macro("Proteínas",total(\.protein),.green);macro("Carboidratos",total(\.carbs),.purple);macro("Gorduras",total(\.fat),.orange)}
+                    HStack{macro("Proteínas",total(\.protein),accent);macro("Carboidratos",total(\.carbs),Tone.lilac.ink);macro("Gorduras",total(\.fat),Tone.sand.ink)}
                     VStack(spacing:0){ForEach(groups,id:\.self){group in
                         let items=meals.filter{$0.group==group}
                         HStack{
                             Button{expanded=expanded==group ? nil:group}label:{
-                                HStack{Image(systemName:items.isEmpty ? "circle":"checkmark.circle.fill").foregroundStyle(items.isEmpty ? Color.secondary:.green)
+                                HStack{Image(systemName:items.isEmpty ? "circle":"checkmark.circle.fill").foregroundStyle(items.isEmpty ? Color.secondary:accent)
                                     Text(group);Spacer()
                                     Text("\(items.reduce(0){$0+$1.kcal*$1.grams/100},specifier:"%.0f") kcal").font(.subheadline)
                                 }
@@ -49,7 +49,7 @@ struct Nutrition:View {
                         }
                         if group != groups.last{Divider()}
                     }}.panel()
-                    Button{editing=Meal(date:date)}label:{Label("Adicionar refeição",systemImage:"plus").frame(maxWidth:.infinity)}.padding(12).background(mint,in:Capsule())
+                    Button{editing=Meal(date:date)}label:{Label("Adicionar refeição",systemImage:"plus")}.buttonStyle(SoftButtonStyle(prominent:false))
                 }
             }.padding()
         }.background(paper).navigationTitle("Nutrição").onChange(of:tab){_,v in if v=="Hoje"{date = .now}}.onAppear{goal=store.db.kcalGoal.map{String(Int($0))} ?? ""}

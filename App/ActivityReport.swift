@@ -14,7 +14,7 @@ struct ActivityReport:View{
             Chart(dates,id:\.self){date in
                 let day=store.db.day(date)
                 if day.possible>0{
-                    BarMark(x:.value("Dia",date,unit:.day),y:.value("Progresso",day.earned/day.possible)).foregroundStyle(Color.green.gradient)
+                    BarMark(x:.value("Dia",date,unit:.day),y:.value("Progresso",day.earned/day.possible)).foregroundStyle(accent.gradient).cornerRadius(6)
                 }
             }.chartYScale(domain:0...1).chartYAxis{AxisMarks(values:[0.0,0.5,1.0]){value in AxisGridLine();AxisValueLabel{if let n=value.as(Double.self){Text(n,format:.percent)}}}}.frame(height:130)
         }.panel()

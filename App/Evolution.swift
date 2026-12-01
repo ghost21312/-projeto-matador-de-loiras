@@ -9,24 +9,24 @@ struct Evolution: View {
         ScrollView { VStack(alignment:.leading,spacing:16) {
             Picker("Período",selection:$window){ForEach([0,7,30,60,90],id:\.self){Text($0==0 ? "Geral":"\($0)d")}}.pickerStyle(.segmented)
             if window==0 {
-                Radar(values:store.db.scores).frame(height:220).panel()
+                Radar(values:store.db.scores,goals:store.db.goals).frame(height:250).panel()
             }else{
                 Text("Consistência · " + (store.db.consistency(window,ending:.now)?.formatted(.percent.precision(.fractionLength(0))) ?? "Sem atividades")).font(.headline).panel(mint)
                 ActivityReport(window:window)
             }
             VStack(spacing:8){ForEach(Database.areas.indices,id:\.self){i in
                 Button{selectedArea=Database.areas[i]}label:{HStack{
-                    Image(systemName:["sun.max","heart","flag","bolt","person.2","wallet.pass"][i]).foregroundStyle([Color.orange,.purple,.green,.yellow,.pink,.teal][i]).frame(width:26)
+                    IconBadge(symbol:["sun.max.fill","heart.fill","flag.fill","bolt.fill","person.2.fill","wallet.pass.fill"][i],tone:[Tone.sand,.rose,.green,.sand,.lilac,.blue][i],size:34)
                     VStack(alignment:.leading,spacing:4){
                         HStack{Text(Database.areas[i]).font(.subheadline.weight(.medium));Spacer();Text("\(store.db.scores[i],specifier:"%.1f") / \(Int(store.db.goals[i]))").font(.caption)}
-                        ProgressView(value:store.db.scores[i],total:10).tint(.green)
+                        ProgressView(value:store.db.scores[i],total:10).tint(accent)
 
                     }
                 }
                 }.buttonStyle(.plain)
                 if i<5{Divider()}
             }}.panel()
-            Button("Avaliação semanal"){review=true}.buttonStyle(.borderedProminent)
+            Button("Avaliação semanal"){review=true}.buttonStyle(SoftButtonStyle())
             if !store.db.reviews.isEmpty {
                 Chart { ForEach(store.db.reviews){r in
                     ForEach(Database.areas.indices,id:\.self){i in
@@ -40,6 +40,7 @@ struct Evolution: View {
 }
 struct Radar:View {
     var values:[Double]
+    var goals:[Double]?=nil
     var body:some View {
         Canvas {ctx,size in
             func polygon(_ levels:[Double])->Path {
@@ -52,11 +53,13 @@ struct Radar:View {
                     };p.closeSubpath()
                 }
             }
-            for level in [2.0,4,6,8,10]{ctx.stroke(polygon(Array(repeating:level,count:6)),with:.color(.gray.opacity(0.25)))}
-            ctx.fill(polygon(values),with:.color(.green.opacity(0.2)));ctx.stroke(polygon(values),with:.color(.green),lineWidth:2)
+            for level in [2.0,4,6,8,10]{ctx.stroke(polygon(Array(repeating:level,count:6)),with:.color(.gray.opacity(0.16)),lineWidth:0.8)}
+            if let goals,goals.count==6{ctx.stroke(polygon(goals),with:.color(Tone.lilac.ink.opacity(0.55)),style:StrokeStyle(lineWidth:1.2,dash:[4,4]))}
+            ctx.fill(polygon(values),with:.color(accent.opacity(0.18)));ctx.stroke(polygon(values),with:.color(accent),style:StrokeStyle(lineWidth:2,lineJoin:.round))
             for (i,label) in ["Felicidade","Saúde","Propósito","Disciplina","Relações","Finanças"].enumerated(){
                 let a=Double(i)*Double.pi/3-Double.pi/2
-                ctx.draw(Text(label).font(.caption2),at:CGPoint(x:size.width/2+cos(a)*min(size.width,size.height)*0.52,y:size.height/2+sin(a)*size.height*0.46))
+                let value=i<values.count ? values[i]:0
+                ctx.draw(Text("\(label)\n\(value,specifier:"%.1f")").font(.caption2.weight(.medium)).foregroundStyle(ink),at:CGPoint(x:size.width/2+cos(a)*min(size.width,size.height)*0.55,y:size.height/2+sin(a)*size.height*0.45))
             }
         }.accessibilityHidden(true)
     }

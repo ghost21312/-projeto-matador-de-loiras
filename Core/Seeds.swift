@@ -16,6 +16,12 @@ enum Seeds {
     static let slots: [Slot] = {
         let weekdays = Array(2...6)
         let rows: [(Int,String,Int)] = [(490,"Água e cama",10),(500,"Banho e higiene",20),(520,"Café da manhã e planejamento",20),(540,"Trabalho",60),(630,"Intervalo",15),(645,"Prospecção e follow-ups",60),(720,"Almoço",45),(780,"Tempo pessoal",50),(840,"Estudo",40),(900,"Atividade física",60),(990,"Banho e lanche",30),(1020,"Leitura",15),(1035,"Comunicação",10),(1065,"Atividade externa",60),(1170,"Jantar",30),(1200,"Lazer",120),(1390,"Higiene e revisão",20),(1420,"Dormir",10)]
-        return rows.map { Slot(title:$0.1,start:$0.0,duration:$0.2,days:weekdays) } + [Slot(title:"Atividade externa",start:600,duration:60,days:[7]),Slot(title:"Amigos e lazer",start:960,duration:90,days:[7]),Slot(title:"Almoço em família",start:750,duration:90,days:[1]),Slot(title:"Descanso",start:900,duration:90,days:[1])]
+        return rows.map { Slot(title:$0.1,start:$0.0,duration:$0.2,days:weekdays) } + weekend
+    }()
+    /// Sábado (7) e domingo (1): acordar mais tarde, descanso, família, lazer e atividades externas.
+    private static let weekend: [Slot] = {
+        let saturday: [(Int,String,Int)] = [(540,"Água e cama",10),(560,"Café da manhã",30),(600,"Atividade externa",90),(750,"Almoço",60),(840,"Descanso",60),(960,"Amigos e lazer",150),(1170,"Jantar",30),(1200,"Lazer",180),(1420,"Dormir",10)]
+        let sunday: [(Int,String,Int)] = [(540,"Água e cama",10),(560,"Café da manhã",30),(660,"Leitura",20),(750,"Almoço em família",90),(900,"Descanso",90),(1020,"Atividade externa",60),(1170,"Jantar",30),(1290,"Higiene e revisão",20),(1380,"Dormir",10)]
+        return saturday.map { Slot(title:$0.1,start:$0.0,duration:$0.2,days:[7]) } + sunday.map { Slot(title:$0.1,start:$0.0,duration:$0.2,days:[1]) }
     }()
 }

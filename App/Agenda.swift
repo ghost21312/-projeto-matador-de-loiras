@@ -43,10 +43,13 @@ struct Agenda: View {
     private func style(_ name:String)->(String,Color){
         switch name {
         case "Trabalho","Prospecção e follow-ups","Estudo":return ("laptopcomputer",lilac)
-        case "Almoço","Jantar","Café da manhã e planejamento","Banho e lanche":return ("fork.knife",rose)
+        case "Almoço","Jantar","Café da manhã e planejamento","Café da manhã","Almoço em família","Banho e lanche":return ("fork.knife",rose)
         case "Leitura":return ("book",sky)
         case "Comunicação":return ("message",sand)
-        case "Dormir","Lazer":return ("moon",lilac)
+        case "Dormir":return ("moon",lilac)
+        case "Lazer","Amigos e lazer":return ("gamecontroller",lilac)
+        case "Descanso","Tempo pessoal":return ("sofa",sky)
+        case "Atividade externa":return ("figure.walk",mint)
         case "Atividade física":return ("dumbbell",mint)
         default:return ("sun.max",mint)
         }
