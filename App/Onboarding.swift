@@ -38,13 +38,16 @@ struct Onboarding: View {
                         .animation(reduce ? nil : .spring(duration:0.4),value:step)
                 }.padding(.horizontal,20).padding(.top,8).padding(.bottom,4)
             }
-            ScrollView{
-                VStack(alignment:.leading,spacing:16){ page }
-                    .frame(maxWidth:.infinity,alignment:.leading)
-                    .padding(20).padding(.bottom,90)
-                    .id(step)
-                    .transition(.asymmetric(insertion:.move(edge:forward ? .trailing:.leading),removal:.move(edge:forward ? .leading:.trailing)).combined(with:.opacity))
-            }.scrollDismissesKeyboard(.interactively).clipped()
+            ZStack{
+                ScrollView{
+                    VStack(alignment:.leading,spacing:16){ page }
+                        .frame(maxWidth:.infinity,alignment:.leading)
+                        .padding(20).padding(.bottom,90)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .id(step)
+                .transition(.asymmetric(insertion:.move(edge:forward ? .trailing:.leading),removal:.move(edge:forward ? .leading:.trailing)))
+            }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
         }
         .background(paper.ignoresSafeArea())
         .safeAreaInset(edge:.bottom){ if step > 0 { footer } }

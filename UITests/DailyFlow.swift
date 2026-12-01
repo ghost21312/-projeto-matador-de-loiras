@@ -60,6 +60,7 @@ final class DailyFlow: XCTestCase {
         XCTAssertTrue(app.staticTexts["de 2.400 kcal"].waitForExistence(timeout:6))
     }
     private func capture(_ title: String) {
+        Thread.sleep(forTimeInterval: 0.8) // espera a animação terminar
         let shot = XCTAttachment(screenshot:XCUIScreen.main.screenshot())
         shot.name=title
         shot.lifetime = .keepAlways
