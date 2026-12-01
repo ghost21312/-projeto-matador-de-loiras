@@ -1,4 +1,5 @@
 import SwiftUI
+import DeviceActivity
 import FamilyControls
 import ManagedSettings
 
@@ -38,11 +39,13 @@ struct AppShield:View {
     @ObservedObject private var authorization=AuthorizationCenter.shared
     @State private var selection=FamilyActivitySelection()
     @State private var picker=false
+    @AppStorage("mdl.webFilter") private var adultFilter=false
     @State private var error=""
     private let shield=ManagedSettingsStore(named:.init("mdl.manual"))
     var body:some View {
         VStack(alignment:.leading,spacing:16){
             Label("Bloqueios",systemImage:"shield").font(.headline)
+            if authorization.authorizationStatus == .approved,let interval=Calendar.current.dateInterval(of:.day,for:.now){DeviceActivityReport(.init("mdl.today"),filter:.init(segment:.daily(during:interval),users:.all,devices:.init([.iPhone]))).frame(minHeight:70)}
             if authorization.authorizationStatus == .approved {
                 Button("Selecionar apps e sites"){picker=true}
                     .familyActivityPicker(isPresented:$picker,selection:$selection)
@@ -56,7 +59,8 @@ struct AppShield:View {
                         shield.shield.webDomains=selection.webDomainTokens
                     }catch{self.error=error.localizedDescription}
                 }.buttonStyle(.borderedProminent)
-                Button("Remover bloqueio"){shield.clearAllSettings()}
+                Button("Remover bloqueio"){shield.clearAllSettings();adultFilter=false}
+                Toggle("Restringir sites adultos",isOn:Binding(get:{adultFilter},set:{active in adultFilter=active;shield.webContent.blockedByFilter=active ? .auto():nil}))
                 Divider();ScreenSchedules()
             }else{
                 Text("O iOS pede autorização para proteger os apps e sites escolhidos. Mantenha os serviços essenciais disponíveis.")

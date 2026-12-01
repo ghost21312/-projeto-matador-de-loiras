@@ -4,6 +4,8 @@ struct Agenda: View {
     @EnvironmentObject var store:Store
     @State var date=Date()
     @State var editing:Slot?
+    @State private var exporting:Slot?
+    @State private var exportDay=Date()
     var weekday:Int { Calendar.current.component(.weekday,from:date) }
     @State private var mode="Dia"
     private var week:[Date] {
@@ -30,11 +32,12 @@ struct Agenda: View {
                         Button{editing=slot}label:{
                             HStack(spacing:12){Text(slot.clock).font(.subheadline.monospacedDigit());HStack{Image(systemName:style(slot.title).0);Text(slot.title).font(.subheadline.weight(.medium));Spacer();Text("\(slot.duration)′").font(.caption)}.padding(10).background(style(slot.title).1,in:RoundedRectangle(cornerRadius:12))}
                         }.foregroundStyle(.primary).listRowSeparator(.hidden).listRowBackground(Color.clear)
+                        .contextMenu{Button("Adicionar ao Calendário Apple"){exportDay=day;exporting=slot}}
                         .swipeActions{Button("Excluir",role:.destructive){store.save{$0.slots.removeAll{$0.id==slot.id}};if store.issue==nil{Reminders.cancel(slot)}}}
                     }
                 }
             }
-        }.listStyle(.plain).background(paper).navigationTitle("Agenda").toolbar{Button{editing=Slot(title:"",start:540,duration:30,days:[weekday])}label:{Image(systemName:"plus").accessibilityLabel("Nova atividade")}}.sheet(item:$editing){SlotEditor(slot:$0)}
+        }.listStyle(.plain).background(paper).navigationTitle("Agenda").toolbar{Button{editing=Slot(title:"",start:540,duration:30,days:[weekday])}label:{Image(systemName:"plus").accessibilityLabel("Nova atividade")}}.sheet(item:$editing){SlotEditor(slot:$0)}.sheet(item:$exporting){CalendarExport(slot:$0,date:exportDay)}
     }
     private func move(_ delta:Int){date=Calendar.current.date(byAdding:.day,value:delta,to:date) ?? date}
     private func style(_ name:String)->(String,Color){

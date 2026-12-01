@@ -8,3 +8,8 @@ struct FocusSession: Codable,Identifiable {
     func elapsed(at now:Date)->TimeInterval { max(0,min(stopped ?? now,now,end).timeIntervalSince(start)) }
     func active(at now:Date)->Bool {stopped == nil && now < end}
 }
+struct AlarmRecord:Codable,Identifiable {
+    var id=UUID()
+    var title:String
+    var time:Date
+}

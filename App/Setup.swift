@@ -89,6 +89,9 @@ struct Settings: View {
     @State var show=false
     var body: some View {
         List {
+            #if canImport(AlarmKit)
+            if #available(iOS 26.0,*){NavigationLink("Alarmes"){Alarms()}}
+            #endif
             NavigationLink("Registrar experiência"){ExperienceView()}
             NavigationLink("Financeiro e carreira"){Finance()}
             NavigationLink("Comunicação"){Communication()}

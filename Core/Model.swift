@@ -60,6 +60,7 @@ struct Profile: Codable {
 struct Database: Codable {
     var version = 1
     var focusSessions: [FocusSession]?
+    var alarms:[AlarmRecord]?
     var ledger:Ledger?
     var experiences:[Experience]?
     var practices:[Practice]?
