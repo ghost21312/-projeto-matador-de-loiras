@@ -9,9 +9,15 @@ final class DailyFlow: XCTestCase {
         query.tap()
     }
     func next(_ title: String = "Continuar") { tap(app.buttons[title], title) }
+    /// Digita num campo garantindo o foco do teclado (o simulador às vezes demora a entregar o foco).
     func type(_ field: String, _ text: String) {
         let f = app.textFields[field]
         tap(f, field)
+        for _ in 0..<3 {
+            if (f.value(forKey: "hasKeyboardFocus") as? Bool) == true { break }
+            Thread.sleep(forTimeInterval: 0.7)
+            f.tap()
+        }
         f.typeText(text)
     }
     /// Toque tolerante para o passeio de capturas: rola se precisar e segue se não achar.
