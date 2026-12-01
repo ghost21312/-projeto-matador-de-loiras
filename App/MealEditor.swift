@@ -8,6 +8,7 @@ struct MealEditor:View{
     }
     var body:some View{NavigationStack{Form{
         Picker("Refeição",selection:$meal.group){ForEach(["Café da manhã","Almoço","Lanche","Jantar"],id:\.self){Text($0)}}
+        FoodLookup(meal:$meal)
         TextField("Alimento",text:$meal.name)
         field("Quantidade (g)",$meal.grams)
         Section("Rótulo por 100 g"){field("Energia (kcal)",$meal.kcal);field("Proteínas (g)",$meal.protein);field("Carboidratos (g)",$meal.carbs);field("Gorduras (g)",$meal.fat)}

@@ -13,6 +13,14 @@ jobs:
           runtime=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; print(next(x["identifier"] for x in reversed(json.load(sys.stdin)["runtimes"]) if x["isAvailable"] and "iOS" in x["name"]))')
           phone=$(xcrun simctl create MDL-CI com.apple.CoreSimulator.SimDeviceType.iPhone-14-Pro "$runtime")
           xcodebuild test -project MDL.xcodeproj -scheme MDL -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -resultBundlePath MDL.xcresult CODE_SIGNING_ALLOWED=NO
+      - name: Exportar capturas da interface
+        if: success()
+        run: xcrun xcresulttool export attachments --path MDL.xcresult --output-path Capturas
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: capturas-iPhone14Pro
+          path: Capturas
       - uses: actions/upload-artifact@v4
         if: always()
         with:

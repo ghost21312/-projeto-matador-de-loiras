@@ -19,6 +19,7 @@ struct CareView:View {
     }
     var body:some View{
         List{
+            NavigationLink("Fotos, peso e medidas"){BodyHistory()}
             Section("Cabelo"){
                 VStack(alignment:.leading){Text(name).font(.title2.bold());Text(next,style:.date); Text(next,style:.relative)}.panel(mint)
                 Button("Registrar realização hoje"){let kind=trim;update{$0.visits.append(Care.Visit(date:.now,trim:kind))}}.disabled(care.visits.last.map{Calendar.current.isDateInToday($0.date)} ?? false)
