@@ -63,3 +63,29 @@ extension ScoreTests {
         XCTAssertEqual(db.consistency(90,ending:date)!,1.0/11,accuracy:0.0001)
     }
 }
+extension ScoreTests {
+    func testProgressionDependsOnRecoveryAndWeek() {
+        var p=Progression()
+        XCTAssertNil(p.suggested(day:7,consistency:1,now:date))
+        XCTAssertNil(p.suggested(day:12,consistency:0.79,now:date))
+        XCTAssertEqual(p.suggested(day:8,consistency:0.8,now:date),1)
+        p.recovered=false
+        XCTAssertNil(p.suggested(day:35,consistency:1,now:date))
+        p.recovered=true
+        p.postponedUntil=date.addingTimeInterval(3600)
+        XCTAssertNil(p.suggested(day:15,consistency:1,now:date))
+    }
+    func testSalesAndIncomeAreIndependent(){
+        var ledger=Ledger()
+        ledger.opening=10
+        ledger.entries=[LedgerEntry(kind:"Proposta",amount:100),LedgerEntry(kind:"Receita",amount:20),LedgerEntry(kind:"Despesa",amount:5)]
+        XCTAssertEqual(ledger.balance,25)
+    }
+    func testFocusCapsElapsedTime(){
+        var s=FocusSession(start:date,minutes:5)
+        XCTAssertEqual(s.elapsed(at:date.addingTimeInterval(400)),300)
+        s.stopped=date.addingTimeInterval(18)
+        XCTAssertEqual(s.elapsed(at:date.addingTimeInterval(400)),18)
+        XCTAssertFalse(s.active(at:date.addingTimeInterval(20)))
+    }
+}

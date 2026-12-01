@@ -66,6 +66,9 @@ struct Settings: View {
     @State var show=false
     var body: some View {
         List {
+            NavigationLink("Financeiro e carreira"){Finance()}
+            NavigationLink("Comunicação"){Communication()}
+            NavigationLink("Progressão de 90 dias"){ProgressionView()}
             NavigationLink("Aparência e autocuidado"){CareView()}
             Button("Editar perfil, metas e hábitos"){show=true}
             if FileManager.default.fileExists(atPath:store.url.path) { ShareLink(item:store.url){Label("Exportar dados pessoais",systemImage:"square.and.arrow.up")} }
