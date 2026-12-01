@@ -2,6 +2,14 @@
 
 Leia também: `PROGRESS.md`, `COMPETICAO.md`, `INSTALAR.md`, `ROTEIRO-DE-TESTE.md`, `THIRD_PARTY.md`.
 
+## ⚠️ Bloqueio atual: minutos do GitHub Actions
+Os jobs pararam de iniciar: "recent account payments have failed or your spending limit needs to be increased".
+O runner macOS consome 10× os minutos da cota gratuita de repositório privado. Sem resolver, nada compila.
+Soluções: (a) tornar `-projeto-matador-de-loiras` público (Actions é gratuito em repositório público, inclusive macOS);
+ou (b) em github.com/settings/billing, ajustar o pagamento ou o limite de gastos; ou (c) compilar num Mac com Xcode.
+O run 44 (commit `0fa61c6`, versão 1.0.4) passou em testes e build, mas a etapa que gera a Release `ipa-latest`
+não chegou a rodar. Depois de liberar, rode de novo os jobs que falharam desse run (ou faça um commit novo) e publique a 1.0.4.
+
 ## Onde está o código
 - Repositório: `ghost21312/-projeto-matador-de-loiras`, branch de trabalho `claude/intelligent-brahmagupta-78gld5`
   (a `main` está mais antiga; só atualizar a `main` se o dono pedir).
