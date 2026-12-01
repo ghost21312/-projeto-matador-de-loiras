@@ -58,9 +58,9 @@ fotos obrigatórias a cada 15 dias; bloqueio por Face ID; IA via servidor (sem c
    - Base: **TACO 4ª ed. (NEPA/UNICAMP, 2011)**, reprodução permitida citando a fonte, mais as **medidas caseiras do IBGE
      (POF 2008-2009)**. Ambas estão embutidas no pacote npm `taco-br-mcp` (MIT), em `dist/server.js`, como
      `var foods_default = {…}` e `var household_default = {…}`.
-   - A extração parou num erro: o recorte por linhas pegava um `};` a mais. Recortar do `{` após `var foods_default =`
-     até o `}` que fecha o mesmo objeto (contar chaves) e avaliar só o literal. Gerar `App/Foods.json` com
-     `{id, n, c, k, p, cb, f, fb, m:[{n, g}]}` (por 100 g; `m` = medidas caseiras). Registrar as fontes em `THIRD_PARTY.md`.
+   - ✅ `App/Foods.json` já gerado (597 alimentos, 204 com medidas caseiras), por `Scripts/extract_taco.js`.
+     Formato: `{id, n (nome), c (categoria), k (kcal), p (proteína), cb (carboidrato), f (gordura), fb (fibra), m:[{n (medida), g (gramas)}]}`,
+     valores por 100 g. Alguns itens vêm com `k: null` (sem análise na TACO): esconda-os da busca. Fontes já em `THIRD_PARTY.md`.
    - Na tela de adicionar refeição (`App/MealEditor.swift` e `App/FoodLookup.swift`), trocar os campos por: barra de
      busca (TACO local + Open Food Facts online para produtos de marca) → lista com kcal por porção → seletor de
      quantidade (g/ml ou medida caseira) com macros recalculados ao vivo → Adicionar. Manter o código de barras e o
