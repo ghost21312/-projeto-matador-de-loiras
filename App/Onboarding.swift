@@ -10,14 +10,12 @@ struct Onboarding: View {
     @StateObject private var permissions = PermissionCenter()
 
     enum Step: Hashable {
-        case name, ai, body, movement, goal, energy, split, trainDays, sleep, meals, work, study, weekend, relations, finance, scores, habits, photos, permissions, plan
+        case name, ai, body, movement, goal, energy, split, trainDays, sleep, meals, routine, scores, photos, permissions, plan
         case section(String, String)
     }
     static let steps: [Step] = [.name, .ai, .body, .movement, .goal, .energy, .section("Perfil e dieta configurados", "Agora vamos falar de treino."),
                                 .split, .trainDays, .section("Treino configurado", "Agora a sua rotina."), .sleep, .meals,
-                                .section("Rotina configurada", "Agora vamos falar de trabalho e estudo."), .work, .study,
-                                .section("Trabalho e estudo anotados", "Agora o que te faz bem."), .weekend, .relations, .finance,
-                                .section("Áreas da vida anotadas", "Só mais alguns ajustes."), .scores, .habits, .photos, .permissions, .plan]
+                                .routine, .section("Rotina montada", "Só mais alguns ajustes."), .scores, .photos, .permissions, .plan]
 
     @State private var index = 0
     @State private var forward = true
@@ -27,7 +25,8 @@ struct Onboarding: View {
     @State private var bodyGoal: BodyGoal?
     @State private var kcalAdjust = 0
     @State private var answers = Onboarding.starter
-    @State private var sections: [String: [PlanBlock]] = [:]
+    @State private var chatBlocks: [PlanBlock] = []
+    @State private var chatDone = false
     @State private var split: SplitTemplate?
     @State private var trainingLater = false
     @State private var training = PlanBlock(title: "Academia", start: 1080, duration: 75, days: [2, 4, 6])
@@ -57,6 +56,7 @@ struct Onboarding: View {
                         .padding(20).padding(.bottom, 120)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .defaultScrollAnchor(step == .routine ? .bottom : .top)
                 .id(index)
                 .transition(.asymmetric(insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
                                         removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity)))
@@ -99,11 +99,12 @@ struct Onboarding: View {
         switch step {
         case .name: return !profile.name.trimmingCharacters(in: .whitespaces).isEmpty
         case .photos: return Store.uiTesting || Care.photoKinds.allSatisfy { photos[$0] != nil }
+        case .routine: return chatDone
         default: return true
         }
     }
     private var laterAllowed: Bool {
-        switch step { case .split, .work, .study, .weekend, .relations, .finance, .ai, .body, .movement, .goal: return true; default: return false }
+        switch step { case .split, .routine, .ai, .body, .movement, .goal: return true; default: return false }
     }
     private var buttonTitle: String {
         switch step {
@@ -143,31 +144,10 @@ struct Onboarding: View {
         case .trainDays: trainDaysStep
         case .sleep: sleepStep
         case .meals: mealsStep
-        case .work: OpenSection(topic: "trabalho", title: "Você trabalha?", prompt: "Conte onde trabalha, dias, horários e o que quer melhorar no trabalho.",
-                                example: "Ex.: Trabalho na Vargas de segunda a sexta, das 9h às 18h. Quero entregar no prazo e organizar meu cronograma.",
-                                area: 2, ideas: ["Render mais", "Entregar no prazo", "Organizar cronograma", "Crescer na carreira", "Abrir meu negócio"],
-                                yesNo: true, fallback: PlanBlock(title: "Trabalho", start: 540, duration: 480, days: Array(2...6)),
-                                blocks: binding("trabalho"), goal: $answers.goals[2].text, habits: $answers.habits, aiEnabled: aiEnabled, model: updates.config.aiModel)
-        case .study: OpenSection(topic: "estudo e faculdade", title: "Você estuda?", prompt: "Conte o que estuda, quando e o que quer alcançar.",
-                                 example: "Ex.: Faço faculdade à noite, das 19h às 22h, e quero estudar inglês 30 min por dia.",
-                                 area: 2, ideas: ["Passar em prova", "Aprender inglês", "Terminar a faculdade", "Fazer um curso", "Ler mais"],
-                                 yesNo: true, fallback: PlanBlock(title: "Estudo", start: 1140, duration: 120, days: Array(2...6)),
-                                 blocks: binding("estudo"), goal: $answers.goals[2].text, habits: $answers.habits, aiEnabled: aiEnabled, model: updates.config.aiModel)
-        case .weekend: OpenSection(topic: "fim de semana e lazer", title: "No fim de semana, o que você gosta de fazer?", prompt: "Toque nas opções ou escreva do seu jeito.",
-                                   example: "Ex.: Sábado vou à praia de manhã e saio com os amigos à noite. Domingo almoço com a família.",
-                                   area: 0, ideas: ["Sair com amigos", "Praia", "Família", "Jogos", "Esporte", "Descansar", "Igreja", "Cinema", "Viajar", "Cozinhar"],
-                                   yesNo: false, fallback: nil, weekendChips: true,
-                                   blocks: binding("lazer"), goal: $answers.goals[0].text, habits: $answers.habits, aiEnabled: aiEnabled, model: updates.config.aiModel)
-        case .relations: OpenSection(topic: "relacionamentos, amizades, família e vida social", title: "E seus relacionamentos?", prompt: "Amizades, família, vida social. O que quer melhorar?",
-                                     example: "Ex.: Quero conversar melhor com pessoas novas e ver meus amigos mais vezes.",
-                                     area: 4, ideas: ["Conversar melhor", "Conhecer pessoas", "Mais tempo com a família", "Mais confiança", "Ver amigos mais vezes"],
-                                     yesNo: false, fallback: nil, blocks: binding("relações"), goal: $answers.goals[4].text, habits: $answers.habits, aiEnabled: aiEnabled, model: updates.config.aiModel)
-        case .finance: OpenSection(topic: "finanças pessoais e renda", title: "E a parte financeira?", prompt: "Como está e onde quer chegar?",
-                                   example: "Ex.: Ganho pouco e gasto tudo. Quero juntar uma reserva e anotar meus gastos.",
-                                   area: 5, ideas: ["Juntar reserva", "Aumentar a renda", "Controlar gastos", "Quitar dívidas", "Investir"],
-                                   yesNo: false, fallback: nil, blocks: binding("finanças"), goal: $answers.goals[5].text, habits: $answers.habits, aiEnabled: aiEnabled, model: updates.config.aiModel)
+        case .routine:
+            RoutineChat(blocks: $chatBlocks, goals: $answers.goals, habits: $answers.habits, done: $chatDone,
+                        context: routineContext, aiEnabled: aiEnabled && !Store.uiTesting, model: updates.config.aiModel)
         case .scores: scoresStep
-        case .habits: habitsStep
         case .photos:
             QuestionHeader(title: "Fotos de acompanhamento", subtitle: "Rosto e corpo em quatro poses. Ficam só neste iPhone e o app pede novas a cada \(store.db.care.photoInterval ?? 15) dias para comparar sua evolução.")
             PhotoSetGrid(files: $photos)
@@ -179,7 +159,14 @@ struct Onboarding: View {
         }
     }
 
-    private func binding(_ key: String) -> Binding<[PlanBlock]> { Binding(get: { sections[key] ?? [] }, set: { sections[key] = $0 }) }
+    /// O que já está na rotina, para a IA não repetir nem sobrepor.
+    private var routineContext: String {
+        func t(_ m: Int) -> String { String(format: "%02d:%02d", m / 60, m % 60) }
+        var parts = ["acordar \(t(answers.wake))", "dormir \(t(answers.sleep))"]
+        parts += answers.meals.map { "\($0.title.lowercased()) \(t($0.start))" }
+        if split != nil || !trainingLater { parts.append("academia \(t(training.start)) por \(training.duration) min nos dias \(training.days)") }
+        return parts.joined(separator: ", ")
+    }
 
     private var nameStep: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -397,8 +384,11 @@ struct Onboarding: View {
 
     private var finalAnswers: LifePlanAnswers {
         var a = answers
-        a.activities = sections.keys.sorted().flatMap { sections[$0] ?? [] }
-        if split != nil || !trainingLater { a.activities.append(training) }
+        a.activities = chatBlocks
+        if split != nil || !trainingLater {
+            a.activities.append(training)
+            if !a.habits.contains(where: { $0.name == "Academia" }) { a.habits.insert(HabitChoice(name: "Academia", symbol: "dumbbell.fill", unit: "treino", goal: 1, area: 1, days: training.days), at: 0) }
+        }
         return a
     }
     @ViewBuilder private var planStep: some View {

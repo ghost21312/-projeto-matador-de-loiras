@@ -22,6 +22,14 @@ final class DailyFlow: XCTestCase {
         }
         return false
     }
+    /// Resposta no chat: espera a próxima pergunta aparecer antes de tocar.
+    func say(_ id: String) {
+        Thread.sleep(forTimeInterval: 0.5)
+        let e = app.buttons[id]
+        XCTAssertTrue(e.waitForExistence(timeout: 8), id)
+        if !e.isHittable { app.swipeUp() }
+        e.tap()
+    }
     func back() {
         let b = app.navigationBars.buttons.element(boundBy: 0)
         if b.waitForExistence(timeout: 2) { b.tap() }
@@ -64,17 +72,25 @@ final class DailyFlow: XCTestCase {
         next("Vamos lá")
         capture("Onboarding · Sono"); next()
         capture("Onboarding · Refeições"); next()
-        next("Vamos lá")
-        tap(app.buttons["chip.Sim"]); capture("Onboarding · Trabalho"); next()
-        tap(app.buttons["chip.Sim"]); capture("Onboarding · Estudo"); next()
-        next("Vamos lá")
-        tap(app.buttons["chip.Praia"]); tap(app.buttons["chip.Sair com amigos"]); capture("Onboarding · Fim de semana"); next()
-        tap(app.buttons["chip.Conversar melhor"]); capture("Onboarding · Relacionamentos"); next()
-        tap(app.buttons["chip.Juntar reserva"]); capture("Onboarding · Finanças"); next()
+        // Conversa da rotina (estilo WhatsApp)
+        say("chip.Bora")
+        say("chip.Negócio próprio ou projeto"); say("send")
+        say("skip")                                   // como é o trabalho
+        say("chip.Conseguir clientes"); say("send")
+        say("chip.Estudo por conta (código, vídeos, cursos)"); say("send")
+        capture("Onboarding · Conversa da rotina")
+        say("skip")                                   // o que estuda
+        say("skip")                                   // o que já faz
+        say("chip.Ler"); say("chip.Correr"); say("send")
+        say("skip")                                   // fim de semana
+        say("skip")                                   // relações
+        say("chip.Juntar reserva"); say("send")
+        say("chip.Café (limite)"); say("chip.Água"); say("send")
+        XCTAssertTrue(app.staticTexts["Sua semana"].waitForExistence(timeout: 10), "revisão da rotina")
+        capture("Onboarding · Rotina montada")
+        next()
         next("Vamos lá")
         capture("Onboarding · Notas das áreas"); next()
-        tap(app.buttons["chip.Café"]); tap(app.buttons["chip.Água"]); tap(app.buttons["chip.Leitura"])
-        capture("Onboarding · Hábitos"); next()
         capture("Onboarding · Fotos"); next()
         capture("Onboarding · Permissões"); next()
         capture("Onboarding · Plano")
