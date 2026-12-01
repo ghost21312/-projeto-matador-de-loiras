@@ -119,6 +119,8 @@ final class DailyFlow: XCTestCase {
         tap(app.buttons["Marcar série 1"].firstMatch, "Marcar série")
         capture("Treino · Em andamento")
         tap(app.buttons["Finalizar"])
+        capture("Treino · Treino curto")
+        tap(app.buttons["Salvar mesmo assim"], "pergunta de treino curto")
         XCTAssertTrue(app.staticTexts["Treino concluído"].waitForExistence(timeout: 6))
         capture("Treino · Resumo")
         tap(app.buttons["Fechar"])

@@ -108,8 +108,14 @@ struct TrainingHome: View {
                         }
                     }.panel()
                 }.buttonStyle(PressScale())
+                .contextMenu { Button("Excluir treino", systemImage: "trash", role: .destructive) { delete(w) } }
+                .transition(.asymmetric(insertion: .opacity, removal: .move(edge: .leading).combined(with: .opacity)))
             }
+            Text("Segure um treino para excluir.").font(.caption).foregroundStyle(muted)
         }
+    }
+    private func delete(_ w: Workout) {
+        withAnimation(.spring(duration: 0.35)) { store.save { $0.training?.workouts.removeAll { $0.id == w.id } } }
     }
 
     private func start(_ routine: Routine) {
@@ -238,6 +244,7 @@ struct ActiveWorkout: View {
     @State private var adding = false
     @State private var confirmDiscard = false
     @State private var finishedSets = 0
+    @State private var confirmShort = false
     var workout: Workout? { store.db.training?.active }
 
     var body: some View {
@@ -257,12 +264,20 @@ struct ActiveWorkout: View {
                 .navigationTitle(workout.routine).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Minimizar") { onFinish(nil) } }
-                    ToolbarItem(placement: .confirmationAction) { Button("Finalizar") { finish() }.fontWeight(.semibold) }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Finalizar") {
+                            if workout.doneSets == 0 || Date.now.timeIntervalSince(workout.start) < 60 { confirmShort = true } else { finish() }
+                        }.fontWeight(.semibold)
+                    }
                 }
                 .sheet(isPresented: $adding) {
                     ExercisePicker { list in
                         update { w in w.exercises += list.map { WorkoutExercise(exercise: $0.id, name: $0.name, primary: $0.primary, secondary: $0.secondary, sets: [WorkoutSet(reps: 10), WorkoutSet(reps: 10), WorkoutSet(reps: 10)]) } }
                     }
+                }
+                .confirmationDialog(workout.doneSets == 0 ? "Nenhuma série marcada. Descartar este treino?" : "Treino com menos de 1 minuto. Descartar?", isPresented: $confirmShort, titleVisibility: .visible) {
+                    Button("Descartar treino", role: .destructive) { setRest(nil); store.save { $0.training?.active = nil }; onFinish(nil) }
+                    Button("Salvar mesmo assim") { finish() }
                 }
                 .confirmationDialog("Descartar este treino?", isPresented: $confirmDiscard, titleVisibility: .visible) {
                     Button("Descartar", role: .destructive) { store.save { $0.training?.active = nil }; onFinish(nil) }
@@ -405,6 +420,7 @@ struct WorkoutSummary: View {
     @Environment(\.dismiss) var dismiss
     var workout: Workout
     @State private var appeared = false
+    @State private var confirmDelete = false
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -428,7 +444,18 @@ struct WorkoutSummary: View {
                     MuscleMap(volume: TrainingMath.muscleVolume([workout], from: .distantPast, to: .distantFuture)).panel()
                 }.padding()
             }
-            .background(paper).toolbar { Button("Fechar") { dismiss() } }
+            .background(paper)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Fechar") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    if store.db.training?.workouts.contains(where: { $0.id == workout.id }) == true {
+                        Button("Excluir", role: .destructive) { confirmDelete = true }.foregroundStyle(Tone.rose.ink)
+                    }
+                }
+            }
+            .confirmationDialog("Excluir este treino do histórico?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Excluir treino", role: .destructive) { store.save { $0.training?.workouts.removeAll { $0.id == workout.id } }; dismiss() }
+            }
             .onAppear { withAnimation(.spring(duration: 0.6, bounce: 0.45).delay(0.15)) { appeared = true } }
             .sensoryFeedback(.success, trigger: appeared)
         }

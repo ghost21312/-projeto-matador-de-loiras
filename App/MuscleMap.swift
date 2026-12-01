@@ -1,96 +1,117 @@
 import SwiftUI
 
-/// Silhueta simplificada (frente e costas) com cada região colorida pelo volume de séries.
+/// Mapa muscular anatômico (frente e costas) colorido pelo volume de séries.
+/// Desenhos: react-native-body-highlighter (MIT, © 2022 ELABBASSI Hicham), convertidos para App/BodyMap.json.
 struct MuscleMap: View {
     var volume: [Muscle: Double]
     @Environment(\.accessibilityReduceMotion) var reduce
 
-    enum Form { case ellipse, capsule, round }
-    struct Region { var muscle: Muscle?; var rect: CGRect; var form: Form }
-    static func r(_ m: Muscle?, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ f: Form = .capsule) -> Region { Region(muscle: m, rect: CGRect(x: x, y: y, width: w, height: h), form: f) }
+    struct Region { var slug: String; var path: Path }
+    struct View2D { var regions: [Region]; var bounds: CGRect }
 
-    // Coordenadas num quadro de 100 × 200.
-    static let silhouette: [Region] = [r(nil, 40, 2, 20, 22, .ellipse), r(nil, 44, 22, 12, 8, .round)]
-    static let front: [Region] = silhouette + [
-        r(.traps, 38, 26, 24, 6, .round), r(.shoulders, 22, 30, 16, 15, .ellipse), r(.shoulders, 62, 30, 16, 15, .ellipse),
-        r(.chest, 33, 32, 17, 16, .round), r(.chest, 50, 32, 17, 16, .round),
-        r(.biceps, 18, 45, 11, 21), r(.biceps, 71, 45, 11, 21), r(.forearms, 14, 67, 10, 26), r(.forearms, 76, 67, 10, 26),
-        r(.abdominals, 41, 49, 18, 34, .round), r(.abdominals, 34, 52, 6, 26), r(.abdominals, 60, 52, 6, 26),
-        r(.abductors, 29, 86, 7, 18), r(.abductors, 64, 86, 7, 18), r(.adductors, 45, 92, 4, 24), r(.adductors, 51, 92, 4, 24),
-        r(.quadriceps, 32, 88, 13, 50), r(.quadriceps, 55, 88, 13, 50), r(.calves, 34, 144, 11, 40), r(.calves, 55, 144, 11, 40),
-    ]
-    static let back: [Region] = silhouette + [
-        r(.traps, 37, 26, 26, 18, .round), r(.shoulders, 22, 30, 16, 15, .ellipse), r(.shoulders, 62, 30, 16, 15, .ellipse),
-        r(.lats, 31, 40, 14, 30), r(.lats, 55, 40, 14, 30), r(.middleBack, 45, 44, 10, 20, .round), r(.lowerBack, 41, 66, 18, 14, .round),
-        r(.triceps, 18, 45, 11, 21), r(.triceps, 71, 45, 11, 21), r(.forearms, 14, 67, 10, 26), r(.forearms, 76, 67, 10, 26),
-        r(.glutes, 33, 82, 17, 17, .round), r(.glutes, 50, 82, 17, 17, .round),
-        r(.hamstrings, 33, 101, 13, 38), r(.hamstrings, 54, 101, 13, 38), r(.calves, 34, 142, 12, 40), r(.calves, 54, 142, 12, 40),
-    ]
+    /// Músculos de cada região do desenho.
+    static let muscles: [String: [Muscle]] = [
+        "chest": [.chest], "abs": [.abdominals], "obliques": [.abdominals], "biceps": [.biceps], "triceps": [.triceps],
+        "forearm": [.forearms], "deltoids": [.shoulders], "trapezius": [.traps], "upper-back": [.lats, .middleBack],
+        "lower-back": [.lowerBack], "gluteal": [.glutes], "hamstring": [.hamstrings], "quadriceps": [.quadriceps],
+        "calves": [.calves], "tibialis": [.calves], "adductors": [.adductors, .abductors], "neck": [.neck]]
+
+    static let views: (front: View2D, back: View2D) = {
+        struct Item: Decodable { var slug: String; var paths: [String] }
+        struct File: Decodable { var front: [Item]; var back: [Item] }
+        guard let url = Bundle.main.url(forResource: "BodyMap", withExtension: "json"),
+              let data = try? Data(contentsOf: url), let file = try? JSONDecoder().decode(File.self, from: data) else {
+            return (View2D(regions: [], bounds: .zero), View2D(regions: [], bounds: .zero))
+        }
+        func build(_ items: [Item]) -> View2D {
+            var regions: [Region] = []
+            var bounds = CGRect.null
+            for item in items { for d in item.paths { let p = parse(d); regions.append(Region(slug: item.slug, path: p)); bounds = bounds.union(p.boundingRect) } }
+            return View2D(regions: regions, bounds: bounds)
+        }
+        return (build(file.front), build(file.back))
+    }()
+
+    /// Lê caminhos com comandos absolutos M, L, C, Q e Z (formato gerado pelo conversor).
+    static func parse(_ d: String) -> Path {
+        var path = Path()
+        var numbers: [CGFloat] = []
+        var command: Character = "M"
+        func flush() {
+            switch command {
+            case "M": if numbers.count >= 2 { path.move(to: CGPoint(x: numbers[0], y: numbers[1])) }
+            case "L": if numbers.count >= 2 { path.addLine(to: CGPoint(x: numbers[0], y: numbers[1])) }
+            case "C": if numbers.count >= 6 { path.addCurve(to: CGPoint(x: numbers[4], y: numbers[5]), control1: CGPoint(x: numbers[0], y: numbers[1]), control2: CGPoint(x: numbers[2], y: numbers[3])) }
+            case "Q": if numbers.count >= 4 { path.addQuadCurve(to: CGPoint(x: numbers[2], y: numbers[3]), control: CGPoint(x: numbers[0], y: numbers[1])) }
+            case "Z": path.closeSubpath()
+            default: break
+            }
+            numbers = []
+        }
+        var token = ""
+        for ch in d {
+            if "MLCQZ".contains(ch) {
+                if !token.isEmpty, let v = Double(token) { numbers.append(CGFloat(v)) }; token = ""
+                flush(); command = ch
+                if ch == "Z" { flush() }
+            } else if ch == " " {
+                if !token.isEmpty, let v = Double(token) { numbers.append(CGFloat(v)) }; token = ""
+            } else { token.append(ch) }
+        }
+        if !token.isEmpty, let v = Double(token) { numbers.append(CGFloat(v)) }
+        flush()
+        return path
+    }
 
     /// Escala de cor: cinza (sem treino) → amarelo → laranja → vermelho → roxo.
     static func color(_ level: Double) -> Color {
-        guard level > 0 else { return Color(red: 0.90, green: 0.90, blue: 0.92) }
-        let stops: [(Double, Color)] = [(0, Color(red: 0.99, green: 0.88, blue: 0.45)), (0.35, Color(red: 0.98, green: 0.66, blue: 0.30)),
-                                        (0.7, Color(red: 0.92, green: 0.33, blue: 0.30)), (1, Color(red: 0.58, green: 0.30, blue: 0.80))]
+        guard level > 0 else { return Color(red: 0.86, green: 0.86, blue: 0.89) }
+        let stops: [(Double, (Double, Double, Double))] = [(0, (0.99, 0.86, 0.40)), (0.35, (0.98, 0.62, 0.27)), (0.7, (0.91, 0.30, 0.28)), (1, (0.56, 0.29, 0.80))]
         let l = min(1, level)
         for i in 1..<stops.count where l <= stops[i].0 {
             let (a, ca) = stops[i - 1], (b, cb) = stops[i]
             let t = (l - a) / (b - a)
-            return blend(ca, cb, t)
+            return Color(red: ca.0 + (cb.0 - ca.0) * t, green: ca.1 + (cb.1 - ca.1) * t, blue: ca.2 + (cb.2 - ca.2) * t)
         }
-        return stops.last!.1
-    }
-    static func blend(_ a: Color, _ b: Color, _ t: Double) -> Color {
-        let ua = UIColor(a), ub = UIColor(b)
-        var (r1, g1, b1, a1, r2, g2, b2, a2): (CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0, 0, 0, 0, 0)
-        ua.getRed(&r1, green: &g1, blue: &b1, alpha: &a1); ub.getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
-        let k = CGFloat(t)
-        return Color(red: r1 + (r2 - r1) * k, green: g1 + (g2 - g1) * k, blue: b1 + (b2 - b1) * k)
+        return Color(red: 0.56, green: 0.29, blue: 0.80)
     }
 
     var peak: Double { max(1, volume.values.max() ?? 1) }
+    func level(_ slug: String) -> Double { (Self.muscles[slug] ?? []).map { volume[$0] ?? 0 }.max().map { $0 / peak } ?? -1 }
 
     var body: some View {
         VStack(spacing: 14) {
-            HStack(spacing: 18) {
-                figure(Self.front, label: "Frente")
-                figure(Self.back, label: "Costas")
+            HStack(spacing: 12) {
+                figure(Self.views.front, label: "Frente")
+                figure(Self.views.back, label: "Costas")
             }
             legend
         }
+        .animation(reduce ? nil : .easeInOut(duration: 0.5), value: volume)
     }
 
-    private func figure(_ regions: [Region], label: String) -> some View {
+    private func figure(_ view: View2D, label: String) -> some View {
         VStack(spacing: 6) {
-            GeometryReader { geo in
-                let k = min(geo.size.width / 100, geo.size.height / 200)
-                let ox = (geo.size.width - 100 * k) / 2
-                ZStack(alignment: .topLeading) {
-                    ForEach(Array(regions.enumerated()), id: \.offset) { item in
-                        let region = item.element
-                        let fill = region.muscle.map { Self.color((volume[$0] ?? 0) / peak) } ?? Color(red: 0.86, green: 0.86, blue: 0.89)
-                        shape(region.form)
-                            .fill(fill)
-                            .overlay(shape(region.form).stroke(.white.opacity(0.9), lineWidth: 1))
-                            .frame(width: region.rect.width * k, height: region.rect.height * k)
-                            .position(x: ox + region.rect.midX * k, y: region.rect.midY * k)
-                            .animation(reduce ? nil : .easeInOut(duration: 0.6).delay(Double(item.offset) * 0.01), value: fill.description)
-                    }
+            Canvas { ctx, size in
+                guard !view.bounds.isNull, view.bounds.width > 0 else { return }
+                let k = min(size.width / view.bounds.width, size.height / view.bounds.height)
+                let dx = (size.width - view.bounds.width * k) / 2 - view.bounds.minX * k
+                let dy = (size.height - view.bounds.height * k) / 2 - view.bounds.minY * k
+                let transform = CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: dx, ty: dy)
+                for region in view.regions {
+                    let lvl = level(region.slug)
+                    let fill = lvl < 0 ? Color(red: 0.90, green: 0.90, blue: 0.92) : Self.color(lvl)
+                    let p = region.path.applying(transform)
+                    ctx.fill(p, with: .color(fill))
+                    ctx.stroke(p, with: .color(.white.opacity(0.85)), lineWidth: 0.6)
                 }
             }
-            .aspectRatio(0.5, contentMode: .fit)
+            .aspectRatio(view.bounds.isNull || view.bounds.height == 0 ? 0.5 : view.bounds.width / view.bounds.height, contentMode: .fit)
             Text(label).font(.caption).foregroundStyle(muted)
         }
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Mapa muscular, \(label.lowercased())")
-    }
-
-    private func shape(_ form: Form) -> AnyShape {
-        switch form {
-        case .ellipse: AnyShape(Ellipse())
-        case .capsule: AnyShape(Capsule())
-        case .round: AnyShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-        }
     }
 
     private var legend: some View {
