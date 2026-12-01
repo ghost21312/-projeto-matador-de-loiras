@@ -1,0 +1,74 @@
+import SwiftUI
+import Charts
+struct Evolution: View {
+    @EnvironmentObject var store:Store
+    @State var window=7
+    @State var review=false
+    var body:some View {
+        ScrollView { VStack(alignment:.leading,spacing:16) {
+            Picker("Período",selection:$window){ForEach([7,30,60,90],id:\.self){Text("\($0) dias")}}.pickerStyle(.segmented)
+            Text("Consistência · " + (store.db.consistency(window,ending:.now)?.formatted(.percent.precision(.fractionLength(0))) ?? "Sem atividades")).font(.headline).panel(mint)
+            VStack {Text("Áreas da vida").font(.headline); Radar(values:store.db.scores).frame(height:200)}.panel()
+            ForEach(Database.areas.indices,id:\.self){i in
+                VStack(alignment:.leading){Text(Database.areas[i]).bold()
+                    Text("\(store.db.scores[i],specifier:"%.1f") / \(Int(store.db.goals[i])) · Inicial \(Int(store.db.baseline[i]))")
+                    ProgressView(value:store.db.scores[i],total:10)
+                }.panel()
+            }
+            Button("Avaliação semanal"){review=true}.buttonStyle(.borderedProminent)
+            if !store.db.reviews.isEmpty {
+                Chart { ForEach(store.db.reviews){r in
+                    ForEach(Database.areas.indices,id:\.self){i in
+                        PointMark(x:.value("Data",r.date),y:.value("Avaliação",r.answers[i])).foregroundStyle(by:.value("Área",Database.areas[i]))
+                    }
+                }}.chartYScale(domain:0...10).frame(height:200).panel()
+                ForEach(store.db.reviews.reversed()){r in VStack(alignment:.leading){Text(r.date,style:.date).bold(); Text(r.evidence)}.panel()}
+            }
+        }.padding() }.background(paper).navigationTitle("Evolução").sheet(isPresented:$review){ReviewForm()}
+    }
+}
+struct Radar:View {
+    var values:[Double]
+    var body:some View {
+        Canvas {ctx,size in
+            func polygon(_ levels:[Double])->Path {
+                Path { p in
+                    for (i,v) in levels.enumerated() {
+                        let a=Double(i)*Double.pi/3-Double.pi/2
+                        let r=min(size.width,size.height)*0.37*v/10
+                        let point=CGPoint(x:size.width/2+cos(a)*r,y:size.height/2+sin(a)*r)
+                        if i==0 {p.move(to:point)} else {p.addLine(to:point)}
+                    };p.closeSubpath()
+                }
+            }
+            for level in [2.0,4,6,8,10]{ctx.stroke(polygon(Array(repeating:level,count:6)),with:.color(.gray.opacity(0.25)))}
+            ctx.fill(polygon(values),with:.color(.green.opacity(0.2)));ctx.stroke(polygon(values),with:.color(.green),lineWidth:2)
+            for (i,label) in ["Felicidade","Saúde","Propósito","Disciplina","Relações","Finanças"].enumerated(){
+                let a=Double(i)*Double.pi/3-Double.pi/2
+                ctx.draw(Text(label).font(.caption2),at:CGPoint(x:size.width/2+cos(a)*min(size.width,size.height)*0.52,y:size.height/2+sin(a)*size.height*0.46))
+            }
+        }.accessibilityHidden(true)
+    }
+}
+struct ReviewForm:View {
+    @EnvironmentObject var store:Store
+    @Environment(\.dismiss) var dismiss
+    @State var answers=[Double](repeating:5,count:6)
+    @State var evidence=""
+    var body:some View {
+        NavigationStack {Form {
+            Section("Como foi sua semana?"){ForEach(Database.areas.indices,id:\.self){i in Stepper("\(Database.areas[i]): \(Int(answers[i]))",value:$answers[i],in:0...10)}}
+            TextField("Resultados ou experiências observadas",text:$evidence,axis:.vertical)
+            Button("Salvar avaliação"){
+                store.save { db in
+                    let cal=Calendar.current
+                    db.reviews.removeAll{cal.isDate($0.date,equalTo:.now,toGranularity:.weekOfYear)}
+                    db.reviews.append(Review(date:.now,answers:answers,evidence:evidence))
+                };if store.issue==nil{dismiss()}
+            }
+        }.navigationTitle("Avaliação semanal").onAppear {
+            if let last=store.db.reviews.last,Calendar.current.isDate(last.date,equalTo:.now,toGranularity:.weekOfYear){answers=last.answers;evidence=last.evidence}
+            else {answers=store.db.scores.map{$0.rounded()}}
+        }}
+    }
+}

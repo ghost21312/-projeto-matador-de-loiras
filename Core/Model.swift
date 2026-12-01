@@ -1,0 +1,105 @@
+import Foundation
+
+struct Habit: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    var symbol: String
+    var unit: String
+    var goal: Int
+    var area: Int
+    var weight = 1.0
+    var weekdays = Array(1...7)
+    var limit = false
+    var enabled = true
+}
+struct Entry: Codable, Identifiable {
+    var id = UUID()
+    var habit: UUID
+    var time: Date
+    var quantity = 1
+}
+struct Day: Codable {
+    var plan: [Habit]
+    var entries: [Entry] = []
+    var reduced = false
+    func count(_ h: Habit) -> Int { entries.filter { $0.habit == h.id }.map(\.quantity).reduce(0,+) }
+    func target(_ h: Habit) -> Int { reduced && !h.limit ? max(1,h.goal/2) : h.goal }
+    var scored: [Habit] { plan.filter { !$0.limit } }
+    var earned: Double { scored.reduce(0) { $0 + $1.weight * min(1,Double(count($1))/Double(max(1,target($1)))) } }
+    var possible: Double { scored.map(\.weight).reduce(0,+) }
+}
+struct Review: Codable, Identifiable {
+    var id = UUID()
+    var date: Date
+    var answers: [Double]
+    var evidence: String
+}
+struct Slot: Codable, Identifiable {
+    var id = UUID()
+    var title: String
+    var start: Int
+    var duration: Int
+    var days: [Int]
+    var remind = false
+    func overlaps(_ other: Slot) -> Bool {
+        id != other.id && !Set(days).isDisjoint(with: other.days) && start < other.start + other.duration && other.start < start + duration
+    }
+    var clock: String { String(format:"%02d:%02d",start/60,start%60) }
+}
+struct Profile: Codable {
+    var name = ""
+    var age = "19"
+    var height = ""
+    var weight = ""
+    var objective = "Ganhar massa muscular"
+    var activity = "Não informado"
+    var glass = 350
+    var coffee = 80
+    var caffeine = 0
+}
+struct Database: Codable {
+    var version = 1
+    var care = Care()
+    var meals: [Meal] = []
+    var kcalGoal: Double?
+    var first: Date?
+    var profile = Profile()
+    var habits = Seeds.habits
+    var slots = Seeds.slots
+    var baseline = [4.0,4,4,3,5,2]
+    var goals = [8.0,8,8,8,8,6]
+    var reviews: [Review] = []
+    var days: [String:Day] = [:]
+    static let areas = ["Felicidade","Saúde física e mental","Propósito","Caráter e disciplina","Relacionamentos","Financeiro"]
+    static func key(_ date: Date, _ cal: Calendar) -> String {
+        let c = cal.dateComponents([.year,.month,.day], from: date)
+        return String(format:"%04d-%02d-%02d",c.year!,c.month!,c.day!)
+    }
+    func day(_ date: Date, calendar: Calendar = .current) -> Day {
+        let key = Self.key(date,calendar)
+        if let stored = days[key] { return stored }
+        guard let first, key >= Self.key(first,calendar) else { return Day(plan:[]) }
+        let weekday = calendar.component(.weekday,from:date)
+        return Day(plan:habits.filter { $0.enabled && $0.weekdays.contains(weekday) })
+    }
+    mutating func snapshot(through date: Date, calendar: Calendar = .current) {
+        guard let first else { return }
+        var cursor = calendar.startOfDay(for:first)
+        while cursor <= date {
+            let key = Self.key(cursor,calendar)
+            if days[key] == nil { days[key] = day(cursor,calendar:calendar) }
+            guard let next = calendar.date(byAdding:.day,value:1,to:cursor), next > cursor else { break }
+            cursor = next
+        }
+    }
+    func consistency(_ n: Int, ending date: Date, calendar: Calendar = .current) -> Double? {
+        let window = (0..<n).compactMap { calendar.date(byAdding:.day,value: -$0,to:date) }.map { day($0,calendar:calendar) }
+        let maxScore = window.map(\.possible).reduce(0,+)
+        return maxScore > 0 ? window.map(\.earned).reduce(0,+)/maxScore : nil
+    }
+    static func smooth(_ previous: [Double], _ answers: [Double]) -> [Double] {
+        guard answers.count == previous.count, answers.allSatisfy({ (0...10).contains($0) }) else { return previous }
+        return zip(previous,answers).map { 0.7*$0.0 + 0.3*$0.1 }
+    }
+    var scores: [Double] { reviews.reduce(baseline) { Self.smooth($0,$1.answers) } }
+}

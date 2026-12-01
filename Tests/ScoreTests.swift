@@ -1,0 +1,65 @@
+import XCTest
+@testable import Core
+final class ScoreTests: XCTestCase {
+    let date = Date(timeIntervalSince1970: 1750000000)
+    func testWeightedPartialAndLimit() {
+        let a = Habit(name:"A",symbol:"",unit:"",goal:2,area:2,weight:2)
+        let b = Habit(name:"B",symbol:"",unit:"",goal:1,area:1)
+        var d = Day(plan:[a,b,Seeds.habits[1]])
+        d.entries.append(Entry(habit:a.id,time:date))
+        XCTAssertEqual(d.earned,1)
+        XCTAssertEqual(d.possible,3)
+        d.reduced = true
+        XCTAssertEqual(d.earned,2)
+        d.entries.removeLast()
+        XCTAssertEqual(d.earned,0)
+    }
+    func testRestAndSnapshots() throws {
+        var db = Database()
+        db.first = date
+        db.habits = []
+        XCTAssertNil(db.consistency(7,ending:date))
+        db.snapshot(through:date)
+        db.habits = Seeds.habits
+        XCTAssertTrue(db.day(date).plan.isEmpty)
+        XCTAssertTrue(db.day(date.addingTimeInterval(-86400)).plan.isEmpty)
+        let copy = try JSONDecoder().decode(Database.self,from:JSONEncoder().encode(db))
+        XCTAssertEqual(copy.days.count,1)
+    }
+    func testAreasIndependent() {
+        XCTAssertEqual(Database.smooth([4,2],[8,0])[0],5.2,accuracy:0.000001)
+        XCTAssertEqual(Database.smooth([4,2],[8,0])[1],1.4,accuracy:0.000001)
+        XCTAssertEqual(Database.smooth([4],[11]),[4])
+        XCTAssertEqual(Database.smooth([4],[]),[4])
+    }
+    func testOvernightCivilKeys() {
+        var cal = Calendar(identifier:.gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT:0)!
+        XCTAssertNotEqual(Database.key(date,cal),Database.key(date.addingTimeInterval(86400),cal))
+    }
+    func testAgenda() {
+        for s in Seeds.slots { XCTAssertFalse(Seeds.slots.contains(where:s.overlaps)) }
+    }
+}
+extension ScoreTests {
+    func testHairCycle() {
+        var care=Care()
+        XCTAssertEqual(care.next(date),date)
+        care.visits.append(.init(date:date,trim:false))
+        let trim=Calendar.current.date(byAdding:.day,value:14,to:date)!
+        XCTAssertEqual(care.next(date),trim)
+        care.visits.append(.init(date:trim,trim:true))
+        XCTAssertEqual(care.next(date),Calendar.current.date(byAdding:.day,value:29,to:date))
+    }
+    func testSevenDayWindow() {
+        var db=Database()
+        let cal=Calendar.current
+        db.first=cal.date(byAdding:.day,value:-10,to:date)
+        let h=Habit(name:"Leitura",symbol:"book",unit:"páginas",goal:1,area:2)
+        db.habits=[h];db.snapshot(through:date)
+        let key=Database.key(date,cal)
+        db.days[key]?.entries=[Entry(habit:h.id,time:date,quantity:3)]
+        XCTAssertEqual(db.consistency(7,ending:date)!,1.0/7,accuracy:0.0001)
+        XCTAssertEqual(db.consistency(90,ending:date)!,1.0/11,accuracy:0.0001)
+    }
+}
