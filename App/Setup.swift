@@ -92,6 +92,8 @@ struct Settings: View {
             #if canImport(AlarmKit)
             if #available(iOS 26.0,*){NavigationLink("Alarmes"){Alarms()}}
             #endif
+            NavigationLink("Backup e restauração"){BackupView()}
+            NavigationLink("Meus hábitos"){HabitManager()}
             NavigationLink("Registrar experiência"){ExperienceView()}
             NavigationLink("Financeiro e carreira"){Finance()}
             NavigationLink("Comunicação"){Communication()}

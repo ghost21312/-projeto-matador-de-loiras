@@ -30,3 +30,14 @@ jobs:
         with:
           name: resultado-simulador
           path: MDL.xcresult
+      - name: Compilar aplicativo e extensões para iPhone
+        run: |
+          xcodebuild archive -project MDL.xcodeproj -scheme MDL -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/MDL.xcarchive" CODE_SIGNING_ALLOWED=NO
+          mkdir -p "$RUNNER_TEMP/mdl-export/Payload"
+          ditto "$RUNNER_TEMP/MDL.xcarchive/Products/Applications/MDL.app" "$RUNNER_TEMP/mdl-export/Payload/MDL.app"
+          cd "$RUNNER_TEMP/mdl-export"
+          ditto -c -k --keepParent Payload "$GITHUB_WORKSPACE/MDL-sem-assinatura.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MDL-iPhone-sem-assinatura
+          path: MDL-sem-assinatura.ipa
