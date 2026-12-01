@@ -36,6 +36,8 @@ struct Setup: View {
                     Stepper("Café: \(draft.profile.coffee) ml",value:$draft.profile.coffee,in:10...1000,step:10)
                     Stepper("Cafeína estimada: \(draft.profile.caffeine) mg/porção",value:$draft.profile.caffeine,in:0...500,step:5)
                 }
+            }.scrollContentBackground(.hidden).background(paper)
+            .safeAreaInset(edge:.bottom) {
                 Button(step == 4 ? "Salvar" : "Continuar") {
                     if step < 4 {step += 1} else {
                         store.save { db in
@@ -52,8 +54,10 @@ struct Setup: View {
                         if store.issue == nil {dismiss()}
                     }
                 }
-                if step>0 {Button("Voltar"){step -= 1}}
-            }.navigationTitle(titles[step])
+                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+                .frame(maxWidth:.infinity).padding(.vertical,8).background(.regularMaterial)
+
+            }.navigationTitle(titles[step]).toolbar { if step>0 {ToolbarItem(placement:.topBarLeading){Button("Voltar"){step -= 1}}} }
         }.onAppear {draft=store.db}
     }
 }

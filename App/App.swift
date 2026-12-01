@@ -39,7 +39,7 @@ import UserNotifications
                         NavigationStack { Evolution() }.tabItem { Label("Evolução",systemImage:"chart.xyaxis.line") }
                         NavigationStack { Nutrition() }.tabItem { Label("Nutrição",systemImage:"fork.knife") }
                         NavigationStack { Agenda() }.tabItem { Label("Agenda",systemImage:"calendar") }
-                        NavigationStack { Settings() }.tabItem { Label("Mais",systemImage:"ellipsis.circle") }
+                        NavigationStack { Control() }.tabItem { Label("Controle",systemImage:"checkmark.shield") }
                     }
                 }
             }.environmentObject(store).environment(\.locale,Locale(identifier:"pt_BR")).preferredColorScheme(.light)
