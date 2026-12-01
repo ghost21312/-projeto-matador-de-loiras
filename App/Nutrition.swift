@@ -56,6 +56,6 @@ struct Nutrition:View {
         .sheet(item:$editing){MealEditor(meal:$0)}
     }
     private func macro(_ name:String,_ value:Double,_ color:Color)->some View {
-        VStack(spacing:5){HStack(spacing:4){Circle().fill(color).frame(width:8,height:8);Text(name).font(.caption)};Text("\(value,specifier:"%.0f") g").bold()}.frame(maxWidth:.infinity)
+        VStack(spacing:5){HStack(spacing:4){Circle().fill(color).frame(width:8,height:8);Text(name).font(.caption)};Text("\(value,specifier:"%.0f") g").bold()}.frame(maxWidth:.infinity).padding(.vertical,10).cardSurface(.white,radius:18)
     }
 }

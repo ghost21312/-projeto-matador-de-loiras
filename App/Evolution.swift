@@ -9,7 +9,7 @@ struct Evolution: View {
         ScrollView { VStack(alignment:.leading,spacing:16) {
             Picker("Período",selection:$window){ForEach([0,7,30,60,90],id:\.self){Text($0==0 ? "Geral":"\($0)d")}}.pickerStyle(.segmented)
             if window==0 {
-                Radar(values:store.db.scores).frame(height:250)
+                Radar(values:store.db.scores).frame(height:220).panel()
             }else{
                 Text("Consistência · " + (store.db.consistency(window,ending:.now)?.formatted(.percent.precision(.fractionLength(0))) ?? "Sem atividades")).font(.headline).panel(mint)
                 ActivityReport(window:window)

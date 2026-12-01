@@ -13,3 +13,6 @@
 O workflow Verificar iOS executa XCTest, UI test no iPhone 14 Pro simulado e gera capturas reais e xcresult. O teste de interface configura o app, registra café, relança o processo, verifica a quantidade e navega pelas cinco abas. Consulte a execução do commit em uso para verificar seu resultado. O workflow também gera um archive para dispositivo e empacota um IPA sem assinatura. A distribuição exige perfis reais compatíveis.
 
 Permanecem pendentes testes no aparelho para Face ID, microfone, scanner, widgets, Dynamic Island, limites do Tempo de Uso, alarmes com tela bloqueada e notificações. O servidor de IA precisa de hospedagem HTTPS e credenciais. Ainda faltam cobertura ampla de acessibilidade/performance, conferência visual em dispositivo, estimativa de tempo digital recuperado e ajustes completos de todas as metas do plano de 90 dias. Exportação ao Calendário é por atividade. As permissões de sistema são opcionais. O armazenamento principal é JSON versionado.
+
+## Ajuste visual após revisão das capturas
+Fundo off-white e cards de raio contínuo com sombra aplicada apenas à superfície. Os tons pastel distinguem categorias e conclusão. O contorno acompanha a preferência de contraste aumentado. A referência da revisão foi a captura real do fluxo XCTest no simulador de iPhone 14 Pro.

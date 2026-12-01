@@ -49,11 +49,3 @@ import UserNotifications
         }
     }
 }
-extension View {
-    func panel(_ color: Color = .white) -> some View {
-        padding(18).frame(maxWidth:.infinity,alignment:.leading).background(color,in:RoundedRectangle(cornerRadius:24)).shadow(color:.black.opacity(0.035),radius:4,y:2)
-    }
-}
-let paper = Color(red:0.973,green:0.973,blue:0.980)
-let mint = Color(red:0.863,green:0.933,blue:0.867)
-let lilac = Color(red:0.906,green:0.875,blue:0.961)

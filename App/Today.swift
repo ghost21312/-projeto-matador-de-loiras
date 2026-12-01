@@ -21,7 +21,7 @@ struct Today: View {
     }
     var body: some View {
         ScrollView {
-            LazyVStack(alignment:.leading,spacing:8) {
+            LazyVStack(alignment:.leading,spacing:10) {
                 HStack{
                     VStack(alignment:.leading,spacing:4){
                         Text(date,format:.dateTime.weekday(.abbreviated).day().month(.abbreviated)).font(.headline)
@@ -29,7 +29,7 @@ struct Today: View {
                     }
                     Spacer()
                     ProgressRing(fraction:d.possible>0 ? d.earned/d.possible : 0,done:d.scored.filter{d.count($0)>=d.target($0)}.count,total:d.scored.count)
-                }.padding(.bottom,10)
+                }.panel().padding(.bottom,4)
                 ForEach([false,true],id:\.self) { done in
                     let items=d.plan.filter { (!$0.limit && d.count($0)>=d.target($0)) == done }
                     if done && !items.isEmpty {Text("Concluídos").font(.headline)}
@@ -37,9 +37,9 @@ struct Today: View {
                         HStack(spacing:14){
                             Image(systemName:done ? "checkmark.circle.fill":h.symbol).foregroundStyle(done ? Color.green:tint(h)).frame(width:36,height:44)
                             VStack(alignment:.leading){
-                                Button(h.name){history=h}.font(.headline)
+                                Button(h.name){history=h}.font(.headline).foregroundStyle(.primary)
                                 if let slot=relatedSlot(h){Text(slot.clock).font(.caption).foregroundStyle(.secondary)}
-                                Text("\(d.count(h))/\(d.target(h)) \(h.unit)").contentTransition(.numericText())
+                                Text("\(d.count(h))/\(d.target(h)) \(h.unit)").font(.subheadline).foregroundStyle(.secondary).contentTransition(.numericText())
                                 if h.role=="Água" || h.limit{
                                     let records=d.entries.filter{$0.habit==h.id}
                                     let volume=records.reduce(0){$0+($1.volumeML ?? (h.limit ? store.db.profile.coffee:store.db.profile.glass))}
@@ -55,8 +55,8 @@ struct Today: View {
                                     let time = Calendar.current.isDateInToday(date) ? Date.now : date
                                     edit{$0.entries.append(Entry(habit:h.id,time:time,volumeML:h.limit ? store.db.profile.coffee:(h.role=="Água" ? store.db.profile.glass:nil),caffeineMG:h.limit ? store.db.profile.caffeine:nil))}
                                 }
-                            } label:{Image(systemName:done ? "checkmark.circle.fill":"plus.circle.fill").font(.title).frame(width:44,height:44)}.accessibilityLabel(done ? "Consultar registros de \(h.name)" : "Adicionar \(h.name)")
-                        }.padding(.horizontal,12).padding(.vertical,4).background(done ? mint : .white,in:RoundedRectangle(cornerRadius:18)).sensoryFeedback(.success,trigger:done)
+                            } label:{Image(systemName:done ? "checkmark.circle.fill":"plus.circle.fill").font(.title2).symbolRenderingMode(.hierarchical).frame(width:44,height:44)}.accessibilityLabel(done ? "Consultar registros de \(h.name)" : "Adicionar \(h.name)")
+                        }.padding(.horizontal,12).padding(.vertical,7).cardSurface(done ? mint:.white).sensoryFeedback(.success,trigger:done)
                     }
                 }
                 Toggle("Modo reduzido",isOn:Binding(get:{d.reduced},set:{value in edit{$0.reduced=value}})).panel()
