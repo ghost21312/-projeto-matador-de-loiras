@@ -96,3 +96,12 @@ extension ScoreTests{
         XCTAssertEqual(NutritionTarget.estimate(age:30,height:180,weight:75,coefficient:5,activity:1.2),2076)
     }
 }
+extension ScoreTests{
+    func testSpecificDateConflictAndDifferentWeek(){
+        var a=Slot(title:"A",start:600,duration:30,days:[1,2,3,4,5,6,7]);a.onlyDate=date
+        var b=Slot(title:"B",start:610,duration:10,days:a.days)
+        XCTAssertTrue(a.overlaps(b))
+        b.onlyDate=Calendar.current.date(byAdding:.day,value:7,to:date)
+        XCTAssertFalse(a.overlaps(b))
+    }
+}

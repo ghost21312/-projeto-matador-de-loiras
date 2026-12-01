@@ -94,6 +94,7 @@ struct Settings: View {
             #endif
             NavigationLink("Backup e restauração"){BackupView()}
             NavigationLink("Meus hábitos"){HabitManager()}
+            NavigationLink("Lembretes"){HabitReminders()}
             NavigationLink("Registrar experiência"){ExperienceView()}
             NavigationLink("Financeiro e carreira"){Finance()}
             NavigationLink("Comunicação"){Communication()}

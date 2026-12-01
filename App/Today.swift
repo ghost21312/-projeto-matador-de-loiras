@@ -55,7 +55,7 @@ struct Today: View {
                     }
                 }
                 Toggle("Modo reduzido",isOn:Binding(get:{d.reduced},set:{value in edit{$0.reduced=value}})).panel()
-                if Calendar.current.isDateInToday(date),let next=store.db.slots.filter({$0.days.contains(Calendar.current.component(.weekday,from:date)) && $0.start > Calendar.current.component(.hour,from:.now)*60+Calendar.current.component(.minute,from:.now)}).min(by:{$0.start<$1.start}){NavigationLink(destination:Agenda()){LabeledContent("A seguir",value:next.clock+" · "+next.title)}.panel()}
+                if Calendar.current.isDateInToday(date),let next=store.db.slots.filter({$0.applies(date) && $0.start > Calendar.current.component(.hour,from:.now)*60+Calendar.current.component(.minute,from:.now)}).min(by:{$0.start<$1.start}){NavigationLink(destination:Agenda()){LabeledContent("A seguir",value:next.clock+" · "+next.title)}.panel()}
             }.padding()
         }.background(paper).navigationTitle("Hoje")
         .toolbar { Button{calendarOpen=true}label:{Image(systemName:"calendar").accessibilityLabel("Escolher dia")};NavigationLink(destination:Settings()){Image(systemName:"gearshape").accessibilityLabel("Configurações")} }

@@ -43,8 +43,17 @@ struct Slot: Codable, Identifiable {
     var duration: Int
     var days: [Int]
     var remind = false
+    var onlyDate:Date?
+    var leadMinutes:Int?
+    func applies(_ date:Date,calendar:Calendar = .current)->Bool{
+        if let onlyDate{return calendar.isDate(onlyDate,inSameDayAs:date)}
+        return days.contains(calendar.component(.weekday,from:date))
+    }
     func overlaps(_ other: Slot) -> Bool {
-        id != other.id && !Set(days).isDisjoint(with: other.days) && start < other.start + other.duration && other.start < start + duration
+        guard id != other.id,start < other.start + other.duration,other.start < start + duration else{return false}
+        if let onlyDate{return other.applies(onlyDate)}
+        if let date=other.onlyDate{return applies(date)}
+        return !Set(days).isDisjoint(with:other.days)
     }
     var clock: String { String(format:"%02d:%02d",start/60,start%60) }
 }

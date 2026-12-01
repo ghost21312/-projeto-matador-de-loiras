@@ -28,8 +28,8 @@ struct Agenda: View {
             ForEach(mode=="Semana" ? week:[date],id:\.self){day in
                 Section(day.formatted(.dateTime.weekday(.wide).day().month())){
                     if Calendar.current.isDate(store.db.care.next(store.db.first ?? .now),inSameDayAs:day){NavigationLink("Manutenção do cabelo"){CareView()}}
-                    ForEach(store.db.slots.filter{$0.days.contains(Calendar.current.component(.weekday,from:day))}.sorted{$0.start<$1.start}){slot in
-                        Button{editing=slot}label:{
+                    ForEach(store.db.slots.filter{$0.applies(day)}.sorted{$0.start<$1.start}){slot in
+                        Button{date=day;editing=slot}label:{
                             HStack(spacing:12){Text(slot.clock).font(.subheadline.monospacedDigit());HStack{Image(systemName:style(slot.title).0);Text(slot.title).font(.subheadline.weight(.medium));Spacer();Text("\(slot.duration)′").font(.caption)}.padding(10).background(style(slot.title).1,in:RoundedRectangle(cornerRadius:12))}
                         }.foregroundStyle(.primary).listRowSeparator(.hidden).listRowBackground(Color.clear)
                         .contextMenu{Button("Adicionar ao Calendário Apple"){exportDay=day;exporting=slot}}
@@ -37,7 +37,7 @@ struct Agenda: View {
                     }
                 }
             }
-        }.listStyle(.plain).background(paper).navigationTitle("Agenda").toolbar{Button{editing=Slot(title:"",start:540,duration:30,days:[weekday])}label:{Image(systemName:"plus").accessibilityLabel("Nova atividade")}}.sheet(item:$editing){SlotEditor(slot:$0)}.sheet(item:$exporting){CalendarExport(slot:$0,date:exportDay)}
+        }.listStyle(.plain).background(paper).navigationTitle("Agenda").toolbar{Button{editing=Slot(title:"",start:540,duration:30,days:[weekday])}label:{Image(systemName:"plus").accessibilityLabel("Nova atividade")}}.sheet(item:$editing){SlotEditor(slot:$0,date:date)}.sheet(item:$exporting){CalendarExport(slot:$0,date:exportDay)}
     }
     private func move(_ delta:Int){date=Calendar.current.date(byAdding:.day,value:delta,to:date) ?? date}
     private func style(_ name:String)->(String,Color){
@@ -53,13 +53,21 @@ struct Agenda: View {
     }
 }
 enum Reminders {
-    static func cancel(_ slot:Slot){UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers:(1...7).map{"\(slot.id)-\($0)"})}
+    static func cancel(_ slot:Slot){UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers:[slot.id.uuidString]+(1...7).map{"\(slot.id)-\($0)"})}
     static func schedule(_ s:Slot) async throws {
         let center=UNUserNotificationCenter.current()
         guard try await center.requestAuthorization(options:[.alert,.sound]) else {throw NSError(domain:"Agenda",code:1,userInfo:[NSLocalizedDescriptionKey:"Permita notificações nos Ajustes do iPhone."])}
+        if let day=s.onlyDate{
+            guard let start=Calendar.current.date(bySettingHour:s.start/60,minute:s.start%60,second:0,of:day),start.addingTimeInterval(-Double(s.leadMinutes ?? 0)*60)>Date.now else{throw NSError(domain:"Agenda",code:2,userInfo:[NSLocalizedDescriptionKey:"Escolha um lembrete no futuro."])}
+            let when=start.addingTimeInterval(-Double(s.leadMinutes ?? 0)*60)
+            let content=UNMutableNotificationContent();content.title=s.title;content.sound = .default
+            try await center.add(.init(identifier:s.id.uuidString,content:content,trigger:UNCalendarNotificationTrigger(dateMatching:Calendar.current.dateComponents([.year,.month,.day,.hour,.minute],from:when),repeats:false)))
+            return
+        }
+        let raw=s.start-(s.leadMinutes ?? 0),minute=(raw+1440)%1440
         for d in s.days {
             let content=UNMutableNotificationContent();content.title=s.title;content.sound = .default
-            let trigger=UNCalendarNotificationTrigger(dateMatching:DateComponents(hour:s.start/60,minute:s.start%60,weekday:d),repeats:true)
+            let trigger=UNCalendarNotificationTrigger(dateMatching:DateComponents(hour:minute/60,minute:minute%60,weekday:raw<0 ? (d+5)%7+1:d),repeats:true)
             try await center.add(UNNotificationRequest(identifier:"\(s.id)-\(d)",content:content,trigger:trigger))
         }
     }
@@ -68,6 +76,7 @@ struct SlotEditor:View {
     @EnvironmentObject var store:Store
     @Environment(\.dismiss) var dismiss
     @State var slot:Slot
+    var date:Date
     @State var message=""
     @State var busy=false
     var body:some View {
@@ -75,8 +84,12 @@ struct SlotEditor:View {
             TextField("Atividade",text:$slot.title)
             DatePicker("Início",selection:Binding(get:{Calendar.current.date(bySettingHour:slot.start/60,minute:slot.start%60,second:0,of:.now) ?? .now},set:{slot.start=Calendar.current.component(.hour,from:$0)*60+Calendar.current.component(.minute,from:$0)}),displayedComponents:.hourAndMinute)
             Stepper("\(slot.duration) minutos",value:$slot.duration,in:5...720,step:5)
+            Toggle("Data específica",isOn:Binding(get:{slot.onlyDate != nil},set:{slot.onlyDate=$0 ? date:nil}))
+            if slot.onlyDate != nil{DatePicker("Data",selection:Binding(get:{slot.onlyDate ?? date},set:{slot.onlyDate=$0}),displayedComponents:.date)}else{
             ForEach(1...7,id:\.self){day in Toggle(["Domingo","Segunda","Terça","Quarta","Quinta","Sexta","Sábado"][day-1],isOn:Binding(get:{slot.days.contains(day)},set:{if $0 {slot.days.append(day)} else {slot.days.removeAll{$0==day}}}))}
-            Toggle("Lembrar no horário",isOn:$slot.remind)
+            }
+            Toggle("Lembrar atividade",isOn:$slot.remind)
+            if slot.remind{Stepper("Antecedência: \(slot.leadMinutes ?? 0) min",value:Binding(get:{slot.leadMinutes ?? 0},set:{slot.leadMinutes=$0}),in:0...180,step:5)}
             if !message.isEmpty {Text(message)}
             Button("Salvar"){
                 guard slot.start+slot.duration<=1440,!store.db.slots.contains(where:slot.overlaps) else {message="Confira a duração e os conflitos de horário.";return}
@@ -86,12 +99,12 @@ struct SlotEditor:View {
                         if slot.remind {try await Reminders.schedule(slot)}
                         store.save { db in db.slots.removeAll{$0.id==slot.id};db.slots.append(slot) }
                         guard store.issue==nil else{return}
-                        let unused=(1...7).filter{ !slot.remind || !slot.days.contains($0) }
-                        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers:unused.map{"\(slot.id)-\($0)"})
+                        let unused=(1...7).filter{ !slot.remind || slot.onlyDate != nil || !slot.days.contains($0) }
+                        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers:((slot.onlyDate==nil || !slot.remind) ? [slot.id.uuidString]:[])+unused.map{"\(slot.id)-\($0)"})
                         dismiss()
                     } catch {message=error.localizedDescription}
                 }
-            }.disabled(busy || slot.days.isEmpty || slot.title.trimmingCharacters(in:.whitespaces).isEmpty)
+            }.disabled(busy || (slot.onlyDate == nil && slot.days.isEmpty) || slot.title.trimmingCharacters(in:.whitespaces).isEmpty)
         }.navigationTitle("Atividade")}
     }
 }
