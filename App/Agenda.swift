@@ -5,16 +5,48 @@ struct Agenda: View {
     @State var date=Date()
     @State var editing:Slot?
     var weekday:Int { Calendar.current.component(.weekday,from:date) }
-    var body: some View {
-        List {
-            DatePicker("Data",selection:$date,displayedComponents:.date).datePickerStyle(.graphical)
-            if Calendar.current.isDate(store.db.care.next(store.db.first ?? .now),inSameDayAs:date){ NavigationLink("Manutenção do cabelo"){CareView()} }
-            ForEach(store.db.slots.filter{$0.days.contains(weekday)}.sorted{$0.start<$1.start}) { s in
-                Button {editing=s} label:{HStack {Text(s.clock).monospacedDigit(); VStack(alignment:.leading){Text(s.title).bold(); Text("\(s.duration) min").font(.caption)}}}
-                .swipeActions{Button("Excluir",role:.destructive){store.save{$0.slots.removeAll{$0.id==s.id}}; if store.issue==nil {Reminders.cancel(s)}}}
+    @State private var mode="Dia"
+    private var week:[Date] {
+        let cal=Calendar.current
+        let offset=(weekday+5)%7
+        return (0..<7).compactMap{cal.date(byAdding:.day,value:$0-offset,to:date)}
+    }
+    var body:some View{
+        List{
+            Picker("Período",selection:$mode){ForEach(["Dia","Semana","Mês"],id:\.self){Text($0)}}.pickerStyle(.segmented).listRowBackground(Color.clear)
+            if mode=="Mês" {DatePicker("Data",selection:$date,displayedComponents:.date).datePickerStyle(.graphical)}
+            else {
+                HStack(spacing:3){
+                    ForEach(week,id:\.self){day in
+                        Button{date=day}label:{VStack{Text(day,format:.dateTime.weekday(.narrow));Text(day,format:.dateTime.day()).bold()}.font(.subheadline).frame(maxWidth:.infinity).padding(.vertical,8).background(Calendar.current.isDate(day,inSameDayAs:date) ? mint:Color.clear,in:RoundedRectangle(cornerRadius:12))}.buttonStyle(.plain)
+                    }
+                }
+                HStack{Button("Anterior"){move(-7)};Spacer();Text(date,format:.dateTime.month(.wide).year());Spacer();Button("Próxima"){move(7)}}.font(.caption).buttonStyle(.borderless)
             }
-        }.navigationTitle("Agenda").toolbar{Button {editing=Slot(title:"",start:540,duration:30,days:[weekday])} label:{Image(systemName:"plus").accessibilityLabel("Nova atividade")}}
-        .sheet(item:$editing){SlotEditor(slot:$0)}
+            ForEach(mode=="Semana" ? week:[date],id:\.self){day in
+                Section(day.formatted(.dateTime.weekday(.wide).day().month())){
+                    if Calendar.current.isDate(store.db.care.next(store.db.first ?? .now),inSameDayAs:day){NavigationLink("Manutenção do cabelo"){CareView()}}
+                    ForEach(store.db.slots.filter{$0.days.contains(Calendar.current.component(.weekday,from:day))}.sorted{$0.start<$1.start}){slot in
+                        Button{editing=slot}label:{
+                            HStack(spacing:12){Text(slot.clock).font(.subheadline.monospacedDigit());HStack{Image(systemName:style(slot.title).0);Text(slot.title).font(.subheadline.weight(.medium));Spacer();Text("\(slot.duration)′").font(.caption)}.padding(10).background(style(slot.title).1,in:RoundedRectangle(cornerRadius:12))}
+                        }.foregroundStyle(.primary).listRowSeparator(.hidden).listRowBackground(Color.clear)
+                        .swipeActions{Button("Excluir",role:.destructive){store.save{$0.slots.removeAll{$0.id==slot.id}};if store.issue==nil{Reminders.cancel(slot)}}}
+                    }
+                }
+            }
+        }.listStyle(.plain).background(paper).navigationTitle("Agenda").toolbar{Button{editing=Slot(title:"",start:540,duration:30,days:[weekday])}label:{Image(systemName:"plus").accessibilityLabel("Nova atividade")}}.sheet(item:$editing){SlotEditor(slot:$0)}
+    }
+    private func move(_ delta:Int){date=Calendar.current.date(byAdding:.day,value:delta,to:date) ?? date}
+    private func style(_ name:String)->(String,Color){
+        switch name {
+        case "Trabalho","Prospecção e follow-ups","Estudo":return ("laptopcomputer",lilac)
+        case "Almoço","Jantar","Café da manhã e planejamento","Banho e lanche":return ("fork.knife",Color.pink.opacity(0.12))
+        case "Leitura":return ("book",Color.blue.opacity(0.12))
+        case "Comunicação":return ("message",Color.orange.opacity(0.15))
+        case "Dormir","Lazer":return ("moon",lilac)
+        case "Atividade física":return ("dumbbell",mint)
+        default:return ("sun.max",mint)
+        }
     }
 }
 enum Reminders {

@@ -54,7 +54,7 @@ struct AppShield:View {
                         shield.shield.applications=selection.applicationTokens
                         shield.shield.applicationCategories = .specific(selection.categoryTokens)
                         shield.shield.webDomains=selection.webDomainTokens
-                    }catch{error=error.localizedDescription}
+                    }catch{self.error=error.localizedDescription}
                 }.buttonStyle(.borderedProminent)
                 Button("Remover bloqueio"){shield.clearAllSettings()}
             }else{
