@@ -30,7 +30,7 @@ struct Control: View {
                 if (store.db.focusSessions ?? []).isEmpty {ContentUnavailableView("Sem sessões",systemImage:"timer")}
                 ForEach((store.db.focusSessions ?? []).reversed()){s in LabeledContent(s.start.formatted(date:.abbreviated,time:.shortened)){Text("\(Int(s.elapsed(at:.now)/60)) min")}.panel()}
             }
-        }.padding() }.background(paper).navigationTitle("Controle").toolbar{NavigationLink(destination:Settings()){Image(systemName:"gearshape")}}
+        }.padding() }.task(id:store.db.focusSessions?.last?.active(at:.now) == true){await FocusActivity.sync(store.db.focusSessions?.last)}.background(paper).navigationTitle("Controle").toolbar{NavigationLink(destination:Settings()){Image(systemName:"gearshape")}}
     }
 }
 
@@ -57,6 +57,7 @@ struct AppShield:View {
                     }catch{self.error=error.localizedDescription}
                 }.buttonStyle(.borderedProminent)
                 Button("Remover bloqueio"){shield.clearAllSettings()}
+                Divider();ScreenSchedules()
             }else{
                 Text("O iOS pede autorização para proteger os apps e sites escolhidos. Mantenha os serviços essenciais disponíveis.")
                 Button("Autorizar Tempo de Uso"){Task{do{try await authorization.requestAuthorization(for:.individual)}catch{self.error="O iOS não autorizou o acesso. Confira a permissão de Tempo de Uso e a assinatura Family Controls."}}}

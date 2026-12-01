@@ -23,6 +23,7 @@ import UserNotifications
             try FileManager.default.createDirectory(at:url.deletingLastPathComponent(),withIntermediateDirectories:true)
             try JSONEncoder().encode(next).write(to:url,options:[.atomic,.completeFileProtection])
             db = next
+            WidgetSync.update(next)
         } catch { issue = error.localizedDescription }
     }
 }
