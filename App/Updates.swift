@@ -15,6 +15,8 @@ struct UpdateManifest: Codable, Equatable {
 struct RemoteConfig: Codable, Equatable {
     var notice: String?
     var disabled: [String]?
+    /// Modelo do Gemini usado pela IA (troca sem precisar de IPA novo).
+    var aiModel: String?
 }
 
 @MainActor final class UpdateCenter: ObservableObject {

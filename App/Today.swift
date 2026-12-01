@@ -63,6 +63,9 @@ struct Today: View {
                 if done {history=h} else {
                     let time = Calendar.current.isDateInToday(date) ? Date.now : date
                     edit{$0.entries.append(Entry(habit:h.id,time:time,volumeML:h.limit ? store.db.profile.coffee:(h.role=="Água" ? store.db.profile.glass:nil),caffeineMG:h.limit ? store.db.profile.caffeine:nil))}
+                    if h.limit && d.count(h) == h.goal && Calendar.current.isDateInToday(date) {
+                        NotificationPlanner.notifyNow("Limite de \(h.name.lowercased()) atingido","\(h.goal) \(h.unit) hoje.")
+                    }
                 }
             } label:{
                 Image(systemName:done ? "checkmark":"plus").font(.system(size:15,weight:.bold))

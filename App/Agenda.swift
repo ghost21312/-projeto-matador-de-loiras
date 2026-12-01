@@ -57,22 +57,10 @@ struct Agenda: View {
 }
 enum Reminders {
     static func cancel(_ slot:Slot){UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers:[slot.id.uuidString]+(1...7).map{"\(slot.id)-\($0)"})}
+    /// Pede permissão; o agendamento em si é feito pelo NotificationPlanner após salvar.
     static func schedule(_ s:Slot) async throws {
         let center=UNUserNotificationCenter.current()
-        guard try await center.requestAuthorization(options:[.alert,.sound]) else {throw NSError(domain:"Agenda",code:1,userInfo:[NSLocalizedDescriptionKey:"Permita notificações nos Ajustes do iPhone."])}
-        if let day=s.onlyDate{
-            guard let start=Calendar.current.date(bySettingHour:s.start/60,minute:s.start%60,second:0,of:day),start.addingTimeInterval(-Double(s.leadMinutes ?? 0)*60)>Date.now else{throw NSError(domain:"Agenda",code:2,userInfo:[NSLocalizedDescriptionKey:"Escolha um lembrete no futuro."])}
-            let when=start.addingTimeInterval(-Double(s.leadMinutes ?? 0)*60)
-            let content=UNMutableNotificationContent();content.title=s.title;content.sound = .default
-            try await center.add(.init(identifier:s.id.uuidString,content:content,trigger:UNCalendarNotificationTrigger(dateMatching:Calendar.current.dateComponents([.year,.month,.day,.hour,.minute],from:when),repeats:false)))
-            return
-        }
-        let raw=s.start-(s.leadMinutes ?? 0),minute=(raw+1440)%1440
-        for d in s.days {
-            let content=UNMutableNotificationContent();content.title=s.title;content.sound = .default
-            let trigger=UNCalendarNotificationTrigger(dateMatching:DateComponents(hour:minute/60,minute:minute%60,weekday:raw<0 ? (d+5)%7+1:d),repeats:true)
-            try await center.add(UNNotificationRequest(identifier:"\(s.id)-\(d)",content:content,trigger:trigger))
-        }
+        guard try await center.requestAuthorization(options:[.alert,.sound,.badge]) else {throw NSError(domain:"Agenda",code:1,userInfo:[NSLocalizedDescriptionKey:"Permita notificações nos Ajustes do iPhone."])}
     }
 }
 struct SlotEditor:View {

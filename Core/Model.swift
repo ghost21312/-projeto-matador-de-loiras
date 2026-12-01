@@ -60,6 +60,12 @@ struct Slot: Codable, Identifiable {
     }
     var clock: String { String(format:"%02d:%02d",start/60,start%60) }
 }
+struct NotifyPrefs: Codable, Equatable {
+    var enabled = true
+    var leadMinutes = 10
+    var wakeAlarm = false
+    var faceLock = false
+}
 struct Profile: Codable {
     var name = ""
     var age = "19"
@@ -73,6 +79,9 @@ struct Profile: Codable {
 }
 struct Database: Codable {
     var version = 1
+    /// Respostas do onboarding personalizado (para reeditar o plano).
+    var lifePlan: LifePlanAnswers?
+    var notify: NotifyPrefs?
     var focusSessions: [FocusSession]?
     var alarms:[AlarmRecord]?
     var ledger:Ledger?

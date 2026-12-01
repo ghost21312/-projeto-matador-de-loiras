@@ -89,12 +89,15 @@ struct Settings: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var updates: UpdateCenter
     @State var show=false
+    @State private var redo=false
     var body: some View {
         List {
             #if canImport(AlarmKit)
             if #available(iOS 26.0,*){NavigationLink("Alarmes"){Alarms()}}
             #endif
             NavigationLink{UpdatesView()}label:{LabeledContent("Atualizações"){if updates.available{Text("Nova versão").foregroundStyle(accentInk)}}}
+            NavigationLink("Notificações e alarmes"){NotificationSettings()}
+            NavigationLink("Inteligência artificial"){AISettings()}
             NavigationLink("Backup e restauração"){BackupView()}
             NavigationLink("Meus hábitos"){HabitManager()}
             NavigationLink("Lembretes"){HabitReminders()}
@@ -104,9 +107,10 @@ struct Settings: View {
             NavigationLink("Progressão de 90 dias"){ProgressionView()}
             NavigationLink("Aparência e autocuidado"){CareView()}
             Button("Editar perfil, metas e hábitos"){show=true}
+            Button("Refazer configuração inicial"){redo=true}
             if FileManager.default.fileExists(atPath:store.url.path) { ShareLink(item:store.url){Label("Exportar dados pessoais",systemImage:"square.and.arrow.up")} }
             Section("Armazenamento"){Text("Os registros ficam neste iPhone. O arquivo exportado contém seus dados pessoais.")}
-        }.softBackground().navigationTitle("Configurações").sheet(isPresented:$show){Setup()}
+        }.softBackground().navigationTitle("Configurações").sheet(isPresented:$show){Setup()}.fullScreenCover(isPresented:$redo){Onboarding(redoing:true).environmentObject(store).environmentObject(updates)}
     }
 }
 private struct SetupButtonStyle:ButtonStyle{
