@@ -32,9 +32,18 @@ final class LifePlanTests: XCTestCase {
         a.activities.append(PlanBlock(title: "Leitura", start: 600, duration: 20, days: [2]))
         let r = PlanBuilder.build(a)
         noOverlaps(r.slots)
-        // Trabalho vai de 09:00 a 12:00 na segunda; leitura vai para depois.
-        XCTAssertEqual(r.slots.first { $0.title == "Leitura" }?.start, 720)
-        XCTAssertEqual(r.slots.first { $0.title == "Almoço" }?.start, 740)
+        // Trabalho vai de 09:00 a 12:00 e o almoço até 12:45; a leitura vai para depois.
+        XCTAssertEqual(r.slots.first { $0.title == "Leitura" }?.start, 765)
+        XCTAssertEqual(r.slots.first { $0.title == "Almoço" }?.start, 720)
+    }
+    func testLongWorkIsSplitAroundLunch() {
+        var a = typical
+        a.activities = [PlanBlock(title: "Trabalho", start: 540, duration: 480, days: Array(2...6))]
+        let r = PlanBuilder.build(a)
+        noOverlaps(r.slots)
+        let work = r.slots.filter { $0.title == "Trabalho" }.map { [$0.start, $0.start + $0.duration] }
+        XCTAssertEqual(work, [[540, 720], [765, 1020]])
+        XCTAssertEqual(r.slots.first { $0.title == "Almoço" }?.start, 720)
     }
     func testBlockThatDoesNotFitIsReported() {
         var a = typical

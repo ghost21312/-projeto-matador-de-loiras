@@ -40,10 +40,11 @@ struct Onboarding: View {
             }
             ScrollView{
                 VStack(alignment:.leading,spacing:16){ page }
+                    .frame(maxWidth:.infinity,alignment:.leading)
                     .padding(20).padding(.bottom,90)
                     .id(step)
-                    .transition(.asymmetric(insertion:.move(edge:forward ? .trailing:.leading).combined(with:.opacity),removal:.opacity))
-            }.scrollDismissesKeyboard(.interactively)
+                    .transition(.asymmetric(insertion:.move(edge:forward ? .trailing:.leading),removal:.move(edge:forward ? .leading:.trailing)).combined(with:.opacity))
+            }.scrollDismissesKeyboard(.interactively).clipped()
         }
         .background(paper.ignoresSafeArea())
         .safeAreaInset(edge:.bottom){ if step > 0 { footer } }

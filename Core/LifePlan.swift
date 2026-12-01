@@ -107,7 +107,7 @@ enum PlanBuilder {
 
     static func clamp(_ minute: Int) -> Int { ((minute % 1440) + 1440) % 1440 }
 
-    /// Gera a agenda. Ordem de prioridade: acordar/dormir → atividades fixas → refeições → higiene.
+    /// Gera a agenda. Ordem de prioridade: acordar/dormir → refeições → atividades fixas → higiene.
     /// Um bloco que colide é empurrado para o próximo intervalo livre antes da hora de dormir.
     static func build(_ a: LifePlanAnswers) -> Result {
         var placed: [Slot] = []
@@ -129,6 +129,7 @@ enum PlanBuilder {
         }
         func dayStart(_ day: Int) -> Int { groups.first(where: { $0.0.contains(day) })?.1 ?? 0 }
 
+        let mealTitles = Set(a.meals.map(\.title))
         func place(_ block: PlanBlock) {
             let days = Array(Set(block.days.filter { (1...7).contains($0) })).sorted()
             let duration = max(5, min(block.duration, 720))
@@ -141,6 +142,13 @@ enum PlanBuilder {
                 let candidate = Slot(title: block.title, start: start, duration: duration, days: days)
                 guard start + duration <= latestEnd else { break }
                 if let hit = placed.filter({ $0.title != "Dormir" || $0.start >= earliest }).first(where: { candidate.overlaps($0) }) {
+                    // Atividade longa com refeição no meio: divide em antes e depois, mantendo o fim original.
+                    if mealTitles.contains(hit.title), duration >= 90, start < hit.start {
+                        let end = start + duration, resume = hit.start + hit.duration
+                        if hit.start - start >= 15 { place(PlanBlock(title: block.title, start: start, duration: hit.start - start, days: days)) }
+                        if end - resume >= 15 { place(PlanBlock(title: block.title, start: resume, duration: end - resume, days: days)) }
+                        return
+                    }
                     start = hit.start + hit.duration
                     continue
                 }
@@ -153,8 +161,9 @@ enum PlanBuilder {
         for (days, wake, _) in groups {
             place(PlanBlock(title: "Banho e higiene", start: wake + 10, duration: 20, days: days))
         }
-        a.activities.sorted { $0.start < $1.start }.forEach(place)
+        // Refeições primeiro: atividades longas se dividem em volta delas.
         a.meals.sorted { $0.start < $1.start }.forEach(place)
+        a.activities.sorted { $0.start < $1.start }.forEach(place)
         for (days, _, sleep) in groups where sleep > 60 {
             place(PlanBlock(title: "Higiene e revisão", start: sleep - 30, duration: 20, days: days))
         }
