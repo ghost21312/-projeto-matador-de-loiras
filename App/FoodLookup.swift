@@ -19,6 +19,7 @@ struct FoodLookup:View {
     @State private var issue=""
     var body:some View{
         Section("Pesquisar alimento"){
+            if let favorites=store.db.favorites,!favorites.isEmpty{Menu("Favoritos"){ForEach(favorites){m in Button(m.name){meal.name=m.name;meal.kcal=m.kcal;meal.protein=m.protein;meal.carbs=m.carbs;meal.fat=m.fat;meal.fiber=m.fiber;meal.grams=m.grams}}}}
             TextField("Pesquisar no histórico",text:$term)
             if !term.isEmpty{
                 ForEach(store.db.meals.reversed().filter{$0.name.localizedCaseInsensitiveContains(term)}.prefix(8)){m in

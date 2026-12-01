@@ -16,6 +16,10 @@ jobs:
       - name: Exportar capturas da interface
         if: success()
         run: xcrun xcresulttool export attachments --path MDL.xcresult --output-path Capturas
+      - name: Montar folha de capturas do teste
+        run: swift Scripts/contact.swift
+        env:
+          MDL_REVIEW_SCREENSHOTS: "1"
       - uses: actions/upload-artifact@v4
         if: success()
         with:

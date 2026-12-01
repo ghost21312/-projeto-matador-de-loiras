@@ -89,3 +89,10 @@ extension ScoreTests {
         XCTAssertFalse(s.active(at:date.addingTimeInterval(20)))
     }
 }
+extension ScoreTests{
+    func testNutritionEstimateRequiresSufficientInputs(){
+        XCTAssertNil(NutritionTarget.estimate(age:19,height:0,weight:75,coefficient:5,activity:1.2))
+        XCTAssertNil(NutritionTarget.estimate(age:19,height:180,weight:75,coefficient:0,activity:1.2))
+        XCTAssertEqual(NutritionTarget.estimate(age:30,height:180,weight:75,coefficient:5,activity:1.2),2076)
+    }
+}

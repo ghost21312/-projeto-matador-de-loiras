@@ -15,6 +15,7 @@ struct Nutrition:View {
             VStack(spacing:18){
                 Picker("Nutrição",selection:$tab){ForEach(["Hoje","Plano","Histórico"],id:\.self){Text($0)}}.pickerStyle(.segmented)
                 if tab=="Plano"{
+                    NutritionEstimate(goal:$goal)
                     VStack(alignment:.leading,spacing:14){
                         Text("Meta calórica diária").font(.headline)
                         TextField("Energia em kcal",text:$goal).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
@@ -43,6 +44,7 @@ struct Nutrition:View {
                             Button{editing=Meal(group:group,date:date)}label:{Image(systemName:"plus.circle").frame(width:44,height:44)}.accessibilityLabel("Adicionar em "+group)
                         }
                         if expanded==group {
+                            if items.isEmpty,let prior=store.db.meals.filter({$0.group==group && $0.date<Calendar.current.startOfDay(for:date)}).max(by:{$0.date<$1.date}){Button("Repetir última refeição"){let previous=store.db.meals.filter{$0.group==group && Calendar.current.isDate($0.date,inSameDayAs:prior.date)};store.save{db in for var food in previous{food.id=UUID();food.date=date;db.meals.append(food)}}}}
                             ForEach(items){m in HStack{Button(m.name){editing=m};Spacer();Button("Excluir",role:.destructive){store.save{$0.meals.removeAll{$0.id==m.id}}}}.padding(.vertical,6)}
                         }
                         if group != groups.last{Divider()}

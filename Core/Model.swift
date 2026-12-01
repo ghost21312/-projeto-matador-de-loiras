@@ -17,6 +17,8 @@ struct Entry: Codable, Identifiable {
     var habit: UUID
     var time: Date
     var quantity = 1
+    var volumeML:Int?
+    var caffeineMG:Int?
 }
 struct Day: Codable {
     var plan: [Habit]
@@ -67,6 +69,7 @@ struct Database: Codable {
     var progression:Progression?
     var care = Care()
     var meals: [Meal] = []
+    var favorites:[Meal]?
     var kcalGoal: Double?
     var first: Date?
     var profile = Profile()

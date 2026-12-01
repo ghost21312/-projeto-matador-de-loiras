@@ -35,15 +35,20 @@ struct Today: View {
                             VStack(alignment:.leading){
                                 Button(h.name){history=h}.font(.headline)
                                 Text("\(d.count(h))/\(d.target(h)) \(h.unit)").contentTransition(.numericText())
-                                if h.name=="Água"{Text("\(d.count(h)*store.db.profile.glass) ml")}
+                                if h.name=="Água" || h.limit{
+                                    let records=d.entries.filter{$0.habit==h.id}
+                                    let volume=records.reduce(0){$0+($1.volumeML ?? (h.limit ? store.db.profile.coffee:store.db.profile.glass))}
+                                    Text(volume>=1000 ? String(format:"%.2f L",Double(volume)/1000):"\(volume) ml").font(.caption)
+                                    if h.limit,records.contains(where:{($0.caffeineMG ?? 0)>0}){Text("≈ \(records.reduce(0){$0+($1.caffeineMG ?? 0)}) mg de cafeína").font(.caption)}
+                                }
                                 if h.limit && d.count(h)>=h.goal {Text("Limite atingido").font(.caption.bold())}
-                                if !h.limit {ProgressView(value:min(1,Double(d.count(h))/Double(d.target(h))))}
+                                if !h.limit && d.target(h)>1 {SegmentedProgress(count:d.count(h),target:d.target(h))}
                             }
                             Spacer()
                             Button {
                                 if done {history=h} else {
                                     let time = Calendar.current.isDateInToday(date) ? Date.now : date
-                                    edit{$0.entries.append(Entry(habit:h.id,time:time))}
+                                    edit{$0.entries.append(Entry(habit:h.id,time:time,volumeML:h.limit ? store.db.profile.coffee:(h.name=="Água" ? store.db.profile.glass:nil),caffeineMG:h.limit ? store.db.profile.caffeine:nil))}
                                 }
                             } label:{Image(systemName:done ? "checkmark.circle.fill":"plus.circle.fill").font(.title).frame(width:44,height:44)}.accessibilityLabel(done ? "Consultar registros de \(h.name)" : "Adicionar \(h.name)")
                         }.padding(.horizontal,12).padding(.vertical,4).background(done ? mint : .white,in:RoundedRectangle(cornerRadius:18)).sensoryFeedback(.success,trigger:done)
