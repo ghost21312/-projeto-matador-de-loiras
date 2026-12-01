@@ -13,7 +13,8 @@ final class DailyScoreTests: XCTestCase {
     func at(_ h: Int, _ m: Int, plus days: Int = 0) -> Date {
         cal.date(byAdding: .minute, value: h * 60 + m, to: cal.date(byAdding: .day, value: days, to: day0)!)!
     }
-    func rec(_ h: Habit, _ q: Int = 1, _ time: Date) -> Entry { Entry(habit: h.id, time: time, quantity: q, loggedAt: time) }
+    func rec(_ h: Habit, _ q: Int, _ time: Date) -> Entry { Entry(habit: h.id, time: time, quantity: q, loggedAt: time) }
+    func rec(_ h: Habit, _ time: Date) -> Entry { rec(h, 1, time) }
 
     func testEveryoneMaxesAt100WhateverThePlanSize() {
         let small = Day(plan: [read], entries: [rec(read, 10, at(9, 0))])
