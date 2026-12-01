@@ -546,7 +546,8 @@ struct Stagger: ViewModifier {
     @State private var shown = false
     @Environment(\.accessibilityReduceMotion) var reduce
     func body(content: Content) -> some View {
-        content.opacity(shown ? 1 : 0).offset(x: shown ? 0 : 16)
+        // Opacidade mínima > 0 mantém o conteúdo tocável mesmo antes da animação terminar.
+        content.opacity(shown ? 1 : 0.02).offset(x: shown ? 0 : 16)
             .onAppear { withAnimation(reduce ? nil : .spring(duration: 0.45).delay(Double(min(index, 14)) * 0.04)) { shown = true } }
     }
 }

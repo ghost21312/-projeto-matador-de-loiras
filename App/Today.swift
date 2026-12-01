@@ -8,7 +8,6 @@ struct Today: View {
     @State var following = true
     @State private var calendarOpen=false
     @State private var blocked:Habit?
-    @State private var appeared=false
     var score:DailyScore.Result { DailyScore.score(day:d,date:date,slots:store.db.slots) }
     @Namespace private var cards
     func tone(_ h:Habit)->Tone {
@@ -104,15 +103,14 @@ struct Today: View {
                     ForEach(items) { h in
                         row(h,done:done)
                             .matchedGeometryEffect(id:h.id,in:cards)
-                            .opacity(appeared ? 1:0).offset(y:appeared ? 0:18)
-                            .animation(reduce ? nil : .spring(duration:0.5,bounce:0.2).delay(Double(min(d.plan.firstIndex{$0.id==h.id} ?? 0,10))*0.04),value:appeared)
+                            .modifier(Stagger(index:d.plan.firstIndex{$0.id==h.id} ?? 0))
                             .transition(.opacity.combined(with:.scale(scale:0.97)))
                     }
                 }
                 Toggle(isOn:Binding(get:{d.reduced},set:{value in edit{$0.reduced=value}})){Label{Text("Modo reduzido")}icon:{IconBadge(symbol:"leaf.fill",tone:.green,size:32)}}.tint(accent).panel().padding(.top,8)
                 if Calendar.current.isDateInToday(date),let next=store.db.slots.filter({$0.applies(date) && $0.start > Calendar.current.component(.hour,from:.now)*60+Calendar.current.component(.minute,from:.now)}).min(by:{$0.start<$1.start}){NavigationLink(destination:Agenda()){HStack(spacing:14){IconBadge(symbol:"clock.fill",tone:.lilac);VStack(alignment:.leading,spacing:2){Text("A seguir").font(.caption).foregroundStyle(muted);Text(next.title).font(.headline).foregroundStyle(ink)};Spacer();Text(next.clock).font(.subheadline.monospacedDigit()).foregroundStyle(muted)}}.panel()}
             }.padding().animation(reduce ? nil : .spring(duration:0.35),value:updates.pending)
-        }.background(paper).navigationTitle("Hoje").onAppear{appeared=true}
+        }.background(paper).navigationTitle("Hoje")
         .toolbar { NavigationLink(destination:Evolution()){Image(systemName:"chart.bar").accessibilityLabel("Evolução")};Button{calendarOpen=true}label:{Image(systemName:"calendar").accessibilityLabel("Escolher dia")};NavigationLink(destination:Settings()){Image(systemName:"gearshape").accessibilityLabel("Configurações")} }
         .alert("Fora do horário",isPresented:Binding(get:{blocked != nil},set:{if !$0 {blocked=nil}})){Button("Ok"){}} message:{
             Text(blocked.map{ h in h.strictTime==true ? "\(h.name) tem horário fixo e o prazo para marcar já passou. Esse ponto não conta hoje." : "O prazo para registrar este dia já passou." } ?? "")
