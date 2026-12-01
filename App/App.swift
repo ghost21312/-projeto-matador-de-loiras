@@ -94,7 +94,7 @@ import LocalAuthentication
                 default: break
                 }
             }
-            .overlay { if let update = updates.pending, updates.presented || update.mandatory, store.db.first != nil { UpdateOverlay(update:update).transition(.opacity) } }
+            .overlay { if let update = updates.pending, store.db.first != nil, !Store.uiTesting { UpdateOverlay(update:update).environmentObject(updates).environmentObject(store).transition(.opacity) } }
             .overlay { if appLocked { AppLockView(locked:$appLocked) } }
             .fullScreenCover(isPresented:$photoCheckIn){ PhotoCheckIn().environmentObject(store).environmentObject(updates) }.environment(\.locale,Locale(identifier:"pt_BR")).preferredColorScheme(.light)
             .tint(accentInk)

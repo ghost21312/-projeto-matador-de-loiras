@@ -128,14 +128,15 @@ struct UpdateOverlay: View {
     @State private var appeared = false
     var body: some View {
         ZStack {
-            Color.black.opacity(appeared ? 0.28 : 0).ignoresSafeArea()
-                .onTapGesture { if !update.mandatory && updates.phase != .downloading { close() } }
+            // Fundo desfocado que bloqueia o app até atualizar.
+            Rectangle().fill(.ultraThinMaterial).ignoresSafeArea().opacity(appeared ? 1 : 0)
+            Color.black.opacity(appeared ? 0.12 : 0).ignoresSafeArea()
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 12) {
                     IconBadge(symbol: "arrow.down.circle.fill", tone: update.mandatory ? .rose : .green, size: 46)
                         .symbolEffect(.bounce, value: appeared)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(update.mandatory ? "Atualização necessária" : "Atualização disponível").font(.title3.bold()).foregroundStyle(ink)
+                        Text("Nova versão disponível").font(.title3.bold()).foregroundStyle(ink)
                         Text("Versão \(update.version) · build \(update.build)").font(.subheadline).foregroundStyle(muted)
                     }
                 }
@@ -149,8 +150,7 @@ struct UpdateOverlay: View {
                 }
                 switch updates.phase {
                 case .idle:
-                    Button("Instalar atualização") { updates.install(update) }.buttonStyle(SoftButtonStyle())
-                    if !update.mandatory { Button("Agora não") { updates.skip(); close() }.font(.subheadline).foregroundStyle(muted).frame(maxWidth: .infinity) }
+                    Button("Atualizar") { updates.install(update) }.buttonStyle(SoftButtonStyle())
                 case .downloading:
                     VStack(alignment: .leading, spacing: 8) {
                         ProgressView(value: updates.progress).tint(accent).scaleEffect(x: 1, y: 2.2, anchor: .center).padding(.vertical, 4)
@@ -159,8 +159,8 @@ struct UpdateOverlay: View {
                 case .ready(let file):
                     VStack(alignment: .leading, spacing: 10) {
                         Label("Download concluído", systemImage: "checkmark.circle.fill").font(.subheadline.weight(.semibold)).foregroundStyle(accentInk)
-                        Text("Toque em Instalar e escolha o Scarlet. Ele instala por cima e seus dados continuam. Depois é só abrir o app de novo.").font(.caption).foregroundStyle(muted)
-                        Button("Instalar no Scarlet") { sharing = true }.buttonStyle(SoftButtonStyle())
+                        Text("Toque em Instalar e escolha o Scarlet. Ele instala por cima e seus dados continuam. O app fecha durante a instalação; depois é só abrir de novo.").font(.caption).foregroundStyle(muted)
+                        Button("Instalar") { sharing = true }.buttonStyle(SoftButtonStyle())
                             .sheet(isPresented: $sharing) { ShareSheet(items: [file]).presentationDetents([.medium, .large]) }
                         Button("Tentar abrir o Scarlet direto") { updates.openInScarlet(update) }.font(.caption).frame(maxWidth: .infinity)
                     }
@@ -177,8 +177,8 @@ struct UpdateOverlay: View {
             .animation(.spring(duration: 0.4), value: updates.phase)
         }
         .onAppear { withAnimation(.spring(duration: 0.5, bounce: 0.25)) { appeared = true } }
+        .accessibilityAddTraits(.isModal)
     }
-    private func close() { withAnimation(.easeOut(duration: 0.25)) { appeared = false }; DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { updates.presented = false } }
 }
 
 /// Card exibido no topo de Hoje quando existe versão nova.

@@ -92,7 +92,6 @@ struct Today: View {
         ScrollView {
             LazyVStack(alignment:.leading,spacing:12) {
                 if Calendar.current.isDateInToday(date) {
-                    if let update=updates.pending { UpdateCard(update:update) }
                     if let notice=updates.config.notice, !notice.isEmpty { NoticeCard(text:notice) }
                 }
                 header.padding(.bottom,6)
