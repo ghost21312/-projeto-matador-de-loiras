@@ -195,7 +195,7 @@ struct TrainingHome: View {
                     }.panel()
                 }.buttonStyle(PressScale())
                 .contextMenu { Button("Excluir treino", systemImage: "trash", role: .destructive) { delete(w) } }
-                .modifier(SwipeToDelete { deleting = w })
+                .swipeToDelete(label: "Excluir") { deleting = w }
                 .transition(.asymmetric(insertion: .opacity, removal: .move(edge: .leading).combined(with: .opacity)))
             }
             Text("Arraste um treino para a esquerda para excluir.").font(.caption).foregroundStyle(muted)
@@ -556,29 +556,6 @@ struct WorkoutSummary: View {
     }
     private func metric(_ value: String, _ title: String) -> some View {
         VStack(spacing: 4) { Text(value).font(.system(.title3, design: .rounded).bold()).foregroundStyle(ink); Text(title).font(.caption).foregroundStyle(muted) }.frame(maxWidth: .infinity)
-    }
-}
-
-/// Arrastar para a esquerda revela a lixeira; passando do ponto, pede confirmação.
-struct SwipeToDelete: ViewModifier {
-    var onDelete: () -> Void
-    @State private var offset: CGFloat = 0
-    func body(content: Content) -> some View {
-        ZStack(alignment: .trailing) {
-            RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color(red: 0.92, green: 0.30, blue: 0.30))
-                .overlay(alignment: .trailing) { Image(systemName: "trash.fill").font(.title3).foregroundStyle(.white).padding(.trailing, 26) }
-                .opacity(offset < -4 ? 1 : 0)
-            content.offset(x: offset)
-        }
-        .simultaneousGesture(DragGesture(minimumDistance: 24)
-            .onChanged { v in if abs(v.translation.width) > abs(v.translation.height) * 1.5 { offset = min(0, v.translation.width) } }
-            .onEnded { v in
-                let pass = v.translation.width < -110
-                withAnimation(.spring(duration: 0.3)) { offset = 0 }
-                if pass { onDelete() }
-            })
-        .sensoryFeedback(.impact(weight: .medium), trigger: offset < -110)
-        .accessibilityAction(named: "Excluir", onDelete)
     }
 }
 
