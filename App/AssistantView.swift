@@ -68,9 +68,10 @@ struct AssistantView: View {
     @Environment(\.dismiss) var dismiss
     var start: String? = nil
     @StateObject private var dictation = Dictation()
-    @State private var messages: [ChatMessage] = [ChatMessage(mine: false, text: "Oi! Me conta: posso registrar algo que você fez fora da rotina (ex.: “hoje surfei 2 horas”) e dar pontos extras, colocar coisas na sua rotina (“quero correr todo dia às 6:30”) ou montar seu treino de academia — escreva ou fale no microfone.")]
+    @State private var messages: [ChatMessage] = [ChatMessage(mine: false, text: "Oi! Me conta: posso registrar algo que você fez fora da rotina (ex.: “hoje surfei 2 horas”) e dar pontos extras, colocar, mudar ou apagar coisas da rotina (“muda a academia para 15:30”, “apaga o teste”, “corte amanhã às 16h”), mexer no seu treino (“troca o supino para 4x10 com 18 kg”) ou montar um treino novo — escreva ou fale no microfone.")]
     @State private var input = ""
     @State private var thinking = false
+    @State private var lastMissing: [String] = []
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -153,7 +154,8 @@ struct AssistantView: View {
         let db = store.db
         let context = Assistant.context(slots: db.slots.filter { $0.onlyDate == nil }.map { ($0.title, $0.start, $0.duration, $0.days) },
                                         habits: db.habits.filter(\.enabled).map(\.name),
-                                        routines: (db.training?.routines ?? []).map(\.name), name: db.profile.name)
+                                        routines: (db.training?.routines ?? []).map(\.name), name: db.profile.name,
+                                        extra: AssistantEdits.context(db))
         var turns: [Gemini.Turn] = [.init(role: "user", text: "Contexto do app:\n" + context)]
         for m in messages.dropFirst() {
             var t = m.text
@@ -176,11 +178,22 @@ struct AssistantView: View {
 
     private func decide(_ m: ChatMessage, _ ok: Bool) {
         guard let i = messages.firstIndex(where: { $0.id == m.id }), let p = m.proposal else { return }
+        lastMissing = []
         if ok { apply(p) }
         withAnimation(.spring(duration: 0.35)) {
             messages[i].decided = ok
-            messages.append(ChatMessage(mine: false, text: ok ? (p.type == "remove" ? "Pronto, tirei da sua rotina, da Agenda e de Hoje." : p.extra != nil ? "Registrado! Os pontos extras já contam hoje e as áreas da vida foram atualizadas." : p.type == "workout" ? "Pronto! O treino já está na aba Treino." : "Pronto! Já está na sua Agenda e em Hoje.") : "Beleza, descartei. Quer ajustar alguma coisa?"))
+            messages.append(ChatMessage(mine: false, text: doneText(p, ok)))
         }
+    }
+
+    private func doneText(_ p: AssistantProposal, _ ok: Bool) -> String {
+        guard ok else { return "Beleza, descartei. Quer ajustar alguma coisa?" }
+        if !lastMissing.isEmpty { return "Fiz o resto, mas não achei: \(lastMissing.joined(separator: ", ")). Me diz o nome exato como aparece no app." }
+        if p.type == "edit" { return "Pronto, já mudei. Confere em Hoje, na Agenda ou no Treino." }
+        if p.type == "remove" { return "Pronto, tirei da sua rotina, da Agenda e de Hoje." }
+        if p.extra != nil { return "Registrado! Os pontos extras já contam hoje e as áreas da vida foram atualizadas." }
+        if p.type == "workout" { return "Pronto! O treino já está na aba Treino." }
+        return "Pronto! Já está na sua Agenda e em Hoje."
     }
 
     private func apply(_ p: AssistantProposal) {
@@ -191,8 +204,13 @@ struct AssistantView: View {
             store.save { $0.extras = ($0.extras ?? []) + [item] }
             return
         }
-        if p.type == "remove" {
-            store.save { PersonalMigration.remove(p.remove ?? [], from: &$0) }
+        if p.type == "remove" || p.type == "edit" {
+            var missing: [String] = []
+            store.save { db in
+                PersonalMigration.remove(p.remove ?? [], from: &db)
+                missing = AssistantEdits.apply(p.ops ?? [], to: &db)
+            }
+            lastMissing = missing
             return
         }
         if p.type == "workout" {
@@ -246,11 +264,15 @@ struct ProposalCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                IconBadge(symbol: proposal.type == "remove" ? "trash.fill" : proposal.extra != nil ? "star.fill" : proposal.type == "workout" ? "dumbbell.fill" : "calendar.badge.plus", tone: proposal.type == "remove" ? .rose : proposal.type == "workout" ? .green : .lilac, size: 34)
-                Text(proposal.type == "remove" ? "Tirar da rotina" : proposal.extra != nil ? "Atividade extra" : proposal.title ?? (proposal.type == "workout" ? "Treino personalizado" : "Novo na rotina")).font(.headline).foregroundStyle(ink)
+                IconBadge(symbol: proposal.type == "edit" ? "pencil" : proposal.type == "remove" ? "trash.fill" : proposal.extra != nil ? "star.fill" : proposal.type == "workout" ? "dumbbell.fill" : "calendar.badge.plus", tone: proposal.type == "remove" ? .rose : proposal.type == "workout" ? .green : .lilac, size: 34)
+                Text(proposal.type == "edit" ? (proposal.title ?? "Mudanças") : proposal.type == "remove" ? "Tirar da rotina" : proposal.extra != nil ? "Atividade extra" : proposal.title ?? (proposal.type == "workout" ? "Treino personalizado" : "Novo na rotina")).font(.headline).foregroundStyle(ink)
             }
             ForEach(proposal.remove ?? [], id: \.self) { name in
                 Label(name, systemImage: "minus.circle.fill").font(.subheadline.weight(.semibold)).foregroundStyle(Tone.rose.ink)
+            }
+            ForEach(Array((proposal.ops ?? []).enumerated()), id: \.offset) { _, o in
+                Label(o.summary ?? ([o.target, o.title].compactMap { $0 }.joined(separator: " → ")), systemImage: o.op.hasSuffix("remove") ? "minus.circle.fill" : o.op.hasSuffix("add") ? "plus.circle.fill" : "pencil.circle.fill")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(o.op.hasSuffix("remove") ? Tone.rose.ink : ink)
             }
             if let e = proposal.extra {
                 HStack(spacing: 10) {

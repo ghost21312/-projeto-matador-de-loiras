@@ -27,6 +27,32 @@ struct AssistantBlock: Codable, Equatable {
     }
 }
 
+/// Uma mudança pontual pedida no chat (editar, mover, apagar…). Campos usados variam por "op".
+struct AssistantOp: Codable, Equatable {
+    /// edit_block, edit_habit, set_wake, set_sleep, exercise_add, exercise_edit, exercise_remove,
+    /// routine_remove, routine_rename, extra_remove, set_note
+    var op: String
+    /// Nome atual do item (como está na agenda, nos hábitos, no treino ou nas extras).
+    var target: String?
+    /// Novo nome (renomear).
+    var title: String?
+    var start: Int?
+    var duration: Int?
+    var days: [Int]?
+    var date: String?
+    var alarm: Bool?
+    var goal: Int?
+    var unit: String?
+    var enabled: Bool?
+    /// Treino (rotina) onde está o exercício.
+    var routine: String?
+    var exercise: AssistantExercise?
+    /// set_wake/set_sleep: true = só fim de semana.
+    var weekend: Bool?
+    /// Texto curto do que muda (mostrado no card).
+    var summary: String?
+}
+
 struct AssistantExercise: Codable, Equatable {
     var name: String
     /// Nome em inglês (para achar foto e músculos na base).
@@ -71,6 +97,8 @@ struct AssistantProposal: Codable, Equatable {
     var days: Int?
     /// type "remove": nomes de atividades/hábitos para tirar da rotina.
     var remove: [String]?
+    /// type "edit": mudanças pontuais.
+    var ops: [AssistantOp]?
 }
 
 struct AssistantReply: Decodable, Equatable {
@@ -84,7 +112,24 @@ struct AssistantReply: Decodable, Equatable {
         var p = try? c.decodeIfPresent(AssistantProposal.self, forKey: .proposal)
         if var x = p {
             x.blocks = x.blocks?.filter { !$0.title.isEmpty && (0..<1440).contains($0.start) && (5...720).contains($0.duration) }
-                .map { var b = $0; b.days = Array(Set(b.days.filter { (1...7).contains($0) })).sorted(); if b.days.isEmpty { b.days = Array(1...7) }; return b }
+                .map { var b = $0
+                    b.days = Array(Set(b.days.filter { (1...7).contains($0) })).sorted()
+                    // Compromisso de um dia só: fixa a data antes de completar os dias (senão vira rotina diária).
+                    if let day = b.oneOffDate {
+                        let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+                        b.date = f.string(from: day); b.days = [Calendar(identifier: .gregorian).component(.weekday, from: day)]
+                    }
+                    if b.days.isEmpty { b.days = Array(1...7) }
+                    return b }
+            x.remove = x.remove?.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            x.ops = x.ops?.filter { !$0.op.isEmpty }.map { o in
+                var o = o
+                o.start = o.start.map { max(0, min($0, 1439)) }
+                o.duration = o.duration.map { max(5, min($0, 720)) }
+                o.goal = o.goal.map { max(1, min($0, 10000)) }
+                o.days = o.days.map { Array(Set($0.filter { (1...7).contains($0) })).sorted() }.flatMap { $0.isEmpty ? nil : $0 }
+                return o
+            }
             x.routines = x.routines?.filter { !$0.exercises.isEmpty }.map { r in
                 var r = r
                 r.exercises = r.exercises.filter { !$0.name.isEmpty }.map { var e = $0; e.sets = max(1, min(e.sets, 10)); e.reps = max(1, min(e.reps, 100)); return e }
@@ -97,6 +142,7 @@ struct AssistantReply: Decodable, Equatable {
                 x.extra = e.title.isEmpty ? nil : e
             }
             let empty = (x.blocks ?? []).isEmpty && (x.habits ?? []).isEmpty && (x.routines ?? []).isEmpty && x.extra == nil
+                && (x.remove ?? []).isEmpty && (x.ops ?? []).isEmpty
             p = empty ? nil : x
         }
         proposal = p
@@ -112,7 +158,18 @@ enum Assistant {
     {"type":"routine","title":"resumo curto","blocks":[{"title":"Corrida","start":minutos desde 00:00,"duration":minutos,"days":[1=domingo … 7=sábado],"alarm":true|false,"emoji":"🏃"}],
      "habits":[{"name":"...","symbol":"SF Symbol","unit":"vez|copos|min|páginas","goal":número,"area":0-5,"days":[...],"limit":false}]}
     Compromisso de um dia só (corte no barbeiro, médico, reunião): use um block com "date":"aaaa-mm-dd" (calcule a partir de Hoje do contexto) e "days":[].
-    Remover/apagar/tirar algo da rotina (ex.: "apaga o teste"): mande {"type":"remove","title":"resumo","remove":["nome exato como está na agenda ou nos hábitos"]}. Nunca diga que removeu sem mandar essa proposta.
+    Remover/apagar/tirar algo da rotina (ex.: "apaga o teste"): mande {"type":"remove","title":"resumo","remove":["nome exato como está na agenda ou nos hábitos"]}.
+    Mudar algo que já existe: mande {"type":"edit","title":"resumo","ops":[...]} com uma ou mais operações, cada uma com "summary" (frase curta do que muda) e "target" (nome atual exato, do contexto):
+     - {"op":"edit_block","target":"Academia","start":930,"duration":90,"days":[2,3,4,5,6],"title":"novo nome","date":"aaaa-mm-dd","alarm":true} — horário, duração, dias, nome, data (compromisso) ou alarme; mande só o que muda
+     - {"op":"edit_habit","target":"Água","goal":8,"unit":"copos","days":[...],"enabled":false,"title":"novo nome"} — meta, dias, ligar/desligar, renomear
+     - {"op":"set_wake","start":360,"weekend":false} e {"op":"set_sleep","start":1380,"weekend":false} — horário de acordar/dormir (weekend true = só sáb/dom)
+     - {"op":"exercise_add","routine":"Push","exercise":{"name":"…","en":"…","group":"Peito","sets":3,"reps":12,"weight":kg ou null,"rest":90}}
+     - {"op":"exercise_edit","routine":"Push","target":"Supino inclinado","exercise":{"name":"Supino inclinado","sets":4,"reps":10,"weight":18,"rest":120}} — séries, reps, carga, descanso ou nome
+     - {"op":"exercise_remove","routine":"Push","target":"Elevação frontal"}
+     - {"op":"routine_remove","target":"Pull"} e {"op":"routine_rename","target":"Push","title":"Peito e tríceps"}
+     - {"op":"extra_remove","target":"Surf"} — apaga uma atividade extra registrada hoje
+    Use os nomes exatamente como aparecem no contexto. Se o pedido for ambíguo (dois itens parecidos), pergunte antes.
+    Nunca diga que adicionou, mudou ou apagou algo sem mandar a proposta correspondente: só o card faz a mudança.
     Use blocks para coisas com horário; habits para metas sem horário (ex.: beber 8 copos de água). Faltou horário ou dias? Pergunte antes (sem proposal).
     Treino: peça para a pessoa descrever a divisão e cada dia (exercícios, séries, repetições, carga). Revise e PERGUNTE o que faltar
     (ex.: "não disse as séries do crucifixo: são 3x12 mesmo?"), sugerindo um padrão. Só quando estiver completo, mande
@@ -131,7 +188,7 @@ enum Assistant {
     Nunca invente coisas que a pessoa não pediu, a não ser como pergunta/sugestão.
     """
 
-    static func context(slots: [(String, Int, Int, [Int])], habits: [String], routines: [String], name: String) -> String {
+    static func context(slots: [(String, Int, Int, [Int])], habits: [String], routines: [String], name: String, extra: String = "") -> String {
         let day = ["", "dom", "seg", "ter", "qua", "qui", "sex", "sáb"]
         let agenda = slots.sorted { $0.1 < $1.1 }.prefix(40).map { s in
             String(format: "%02d:%02d", s.1 / 60, s.1 % 60) + " \(s.0) (\(s.2) min; " + (s.3.count == 7 ? "todo dia" : s.3.sorted().map { day[$0] }.joined(separator: ",")) + ")"
@@ -142,8 +199,8 @@ enum Assistant {
         Pessoa: \(name.isEmpty ? "sem nome" : name)
         Agenda atual: \(agenda.isEmpty ? "vazia" : agenda.joined(separator: "; "))
         Hábitos: \(habits.isEmpty ? "nenhum" : habits.joined(separator: ", "))
-        Treinos salvos: \(routines.isEmpty ? "nenhum" : routines.joined(separator: ", "))
-        """
+        Treinos salvos: \(routines.isEmpty ? "nenhum" : routines.joined(separator: " | "))
+        """ + (extra.isEmpty ? "" : "\n" + extra)
     }
 
     /// Acha o exercício da base pelo nome em inglês (ou português). Sem correspondência boa: nil.

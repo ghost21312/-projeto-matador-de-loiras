@@ -54,6 +54,8 @@ enum PersonalPlan {
         for var h in new {
             if let o = old.first(where: { FoodSearch.normalize($0.name) == FoodSearch.normalize(h.name) }) {
                 h.id = o.id; h.weight = o.weight; h.secondaryAreas = o.secondaryAreas; h.originalName = o.originalName
+                // Desligado pela pessoa continua desligado quando a rotina é refeita.
+                h.enabled = o.enabled
                 if h.symbol == "checkmark.circle" { h.symbol = o.symbol }
             }
             result.append(h)

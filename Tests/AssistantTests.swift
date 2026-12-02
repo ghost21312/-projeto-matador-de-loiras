@@ -28,4 +28,21 @@ final class AssistantTests: XCTestCase {
         XCTAssertTrue(r[0].exercises[1].exercise.hasPrefix("custom:"))
         XCTAssertEqual(r[0].exercises[1].sets.count, 4)
     }
+
+    func testRemoveAndEditProposalsSurvive() throws {
+        let raw = #"{"reply":"ok","proposal":{"type":"remove","remove":["Teste"]}}"#
+        XCTAssertEqual(try JSONDecoder().decode(AssistantReply.self, from: Data(raw.utf8)).proposal?.remove, ["Teste"])
+        let edit = #"{"reply":"ok","proposal":{"type":"edit","ops":[{"op":"edit_block","target":"Academia","start":930,"days":[]}]}}"#
+        let p = try JSONDecoder().decode(AssistantReply.self, from: Data(edit.utf8)).proposal
+        XCTAssertEqual(p?.ops?.first?.start, 930)
+        XCTAssertNil(p?.ops?.first?.days)
+    }
+
+    func testOneOffBlockKeepsDate() throws {
+        let raw = #"{"reply":"ok","proposal":{"type":"routine","blocks":[{"title":"Cortar cabelo","start":975,"duration":40,"days":[],"date":"2026-12-02"}]}}"#
+        let b = try JSONDecoder().decode(AssistantReply.self, from: Data(raw.utf8)).proposal?.blocks?.first
+        XCTAssertEqual(b?.date, "2026-12-02")
+        XCTAssertEqual(b?.days.count, 1)
+        XCTAssertNotNil(b?.oneOffDate)
+    }
 }
