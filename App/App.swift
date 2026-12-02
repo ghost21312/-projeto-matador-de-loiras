@@ -113,12 +113,14 @@ import BackgroundTasks
                 else if store.db.first == nil { Onboarding() }
                 else {
                     TabView(selection:$router.tab) {
-                        NavigationStack { Today() }.tabItem { Label("Hoje",systemImage:"house") }.tag(AppRouter.Tab.hoje)
-                        NavigationStack { Agenda() }.tabItem { Label("Agenda",systemImage:"calendar") }.tag(AppRouter.Tab.agenda)
-                        NavigationStack { TrainingHome() }.tabItem { Label("Treino",systemImage:"dumbbell") }.tag(AppRouter.Tab.treino)
-                        NavigationStack { Nutrition() }.tabItem { Label("Nutrição",systemImage:"fork.knife") }.tag(AppRouter.Tab.nutricao)
-                        NavigationStack { GroupView() }.tabItem { Label("Grupo",systemImage:"trophy") }.tag(AppRouter.Tab.grupo)
+                        NavigationStack { Today() }.legacySessionBar(store).tabItem { Label("Hoje",systemImage:"house") }.tag(AppRouter.Tab.hoje)
+                        NavigationStack { Agenda() }.legacySessionBar(store).tabItem { Label("Agenda",systemImage:"calendar") }.tag(AppRouter.Tab.agenda)
+                        NavigationStack { TrainingHome() }.legacySessionBar(store).tabItem { Label("Treino",systemImage:"dumbbell") }.tag(AppRouter.Tab.treino)
+                        NavigationStack { Nutrition() }.legacySessionBar(store).tabItem { Label("Nutrição",systemImage:"fork.knife") }.tag(AppRouter.Tab.nutricao)
+                        NavigationStack { GroupView() }.legacySessionBar(store).tabItem { Label("Grupo",systemImage:"trophy") }.tag(AppRouter.Tab.grupo)
                     }
+                    .activeSessionBar(store)
+                    .animation(.spring(duration: 0.35), value: ActiveSessionBar.active(store))
                     .sheet(item:Binding(get:{router.invite.map{InviteID(id:$0)}},set:{router.invite=$0?.id})){ InviteCard(inviteID:$0.id) }
                     .transition(.opacity.combined(with:.scale(scale:0.98)))
                 }
