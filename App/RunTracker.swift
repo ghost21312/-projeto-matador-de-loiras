@@ -72,6 +72,7 @@ import MapKit
     private var mapFile: String?
     private var mapThumbnail: Data?
     private var snapshotPending = false
+    private var lastFriends = Date.distantPast
     private var lastMap = Date.distantPast
     private var lastMapDistance = 0.0
     private func liveState(_ now: Date = .now) -> RunActivityAttributes.ContentState {
@@ -94,12 +95,22 @@ import MapKit
             let pts = points
             Task {
                 defer { snapshotPending = false }
-                guard let map = await LiveImages.routeSnapshot(pts), start == session else { return }
+                // Amigos correndo agora a menos de 500 m de você entram no mapa.
+                let me = pts.last.map { CLLocation(latitude: $0.lat, longitude: $0.lon) }
+                let companions: [LiveImages.Companion] = SocialStore.shared.live.compactMap { f in
+                    let coords = f.points.filter { $0.count == 2 }.map { CLLocationCoordinate2D(latitude: $0[0], longitude: $0[1]) }
+                    guard let last = coords.last, let me, CLLocation(latitude: last.latitude, longitude: last.longitude).distance(from: me) < 500 else { return nil }
+                    let p = SocialStore.shared.profile(f.user_id)
+                    return LiveImages.Companion(coords: coords, color: UIColor(Color(hex: p?.color ?? "#3B82F6")), initial: String((p?.name ?? "?").prefix(1)).uppercased())
+                }
+                guard let map = await LiveImages.routeSnapshot(pts, companions: companions), start == session else { return }
                 mapFile = map.file
                 mapThumbnail = map.thumbnail
                 LiveSession.updateRun(liveState())
             }
         }
+        // Busca amigos correndo (também com a tela bloqueada) a cada 20 s.
+        if Date.now.timeIntervalSince(lastFriends) > 20 { lastFriends = .now; Task { await SocialStore.shared.loadLive() } }
         // Amigos veem sua posição e rastro em tempo real.
         if let start { let d = distance, e = elapsed(), p = state == .paused, pts = points
             Task { await SocialStore.shared.upload(start: start, distance: d, elapsed: e, paused: p, points: pts) } }

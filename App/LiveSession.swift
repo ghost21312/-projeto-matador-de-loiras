@@ -307,20 +307,35 @@ extension Store {
         }
     }
     /// Mapa do percurso para o card (a cada ~60 s ou 150 m).
-    static func routeSnapshot(_ points: [RunPoint]) async -> (file: String?, thumbnail: Data?)? {
+    /// Amigo correndo junto: rastro, cor e inicial.
+    struct Companion { var coords: [CLLocationCoordinate2D]; var color: UIColor; var initial: String }
+    static func routeSnapshot(_ points: [RunPoint], companions: [Companion] = []) async -> (file: String?, thumbnail: Data?)? {
         guard !points.isEmpty else { return nil }
         let coords = points.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
-        let lats = coords.map(\.latitude), lons = coords.map(\.longitude)
+        let all = coords + companions.flatMap(\.coords)
+        let lats = all.map(\.latitude), lons = all.map(\.longitude)
         let center = CLLocationCoordinate2D(latitude: (lats.min()! + lats.max()!) / 2, longitude: (lons.min()! + lons.max()!) / 2)
         let options = MKMapSnapshotter.Options()
         options.region = MKCoordinateRegion(center: center, span: MKCoordinateSpan(latitudeDelta: max(0.003, (lats.max()! - lats.min()!) * 1.6), longitudeDelta: max(0.003, (lons.max()! - lons.min()!) * 1.6)))
-        options.size = CGSize(width: 420, height: 320); options.scale = 1
+        options.size = CGSize(width: 420, height: 320); options.scale = LiveFiles.folder != nil ? 2 : 1
         options.pointOfInterestFilter = .excludingAll
         options.traitCollection = UITraitCollection(userInterfaceStyle: .light)
         guard let snap = try? await MKMapSnapshotter(options: options).start() else { return nil }
         let purple = UIColor(red: 0.545, green: 0.361, blue: 0.965, alpha: 1)
-        let image = UIGraphicsImageRenderer(size: options.size, format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }()).image { _ in
+        let image = UIGraphicsImageRenderer(size: options.size, format: { let f = UIGraphicsImageRendererFormat(); f.scale = options.scale; return f }()).image { _ in
             snap.image.draw(at: .zero)
+            // Amigos por perto: rastro fino na cor deles e bolinha com a inicial.
+            for c in companions where c.coords.count > 0 {
+                let path = UIBezierPath()
+                for (i, p) in c.coords.enumerated() { let q = snap.point(for: p); i == 0 ? path.move(to: q) : path.addLine(to: q) }
+                path.lineWidth = 4; path.lineCapStyle = .round; path.lineJoinStyle = .round
+                c.color.withAlphaComponent(0.85).setStroke(); path.stroke()
+                let q = snap.point(for: c.coords.last!)
+                UIColor.white.setFill(); UIBezierPath(ovalIn: CGRect(x: q.x - 13, y: q.y - 13, width: 26, height: 26)).fill()
+                c.color.setFill(); UIBezierPath(ovalIn: CGRect(x: q.x - 10, y: q.y - 10, width: 20, height: 20)).fill()
+                let text = NSAttributedString(string: c.initial, attributes: [.font: UIFont.systemFont(ofSize: 11, weight: .heavy), .foregroundColor: UIColor.white])
+                let size = text.size(); text.draw(at: CGPoint(x: q.x - size.width / 2, y: q.y - size.height / 2))
+            }
             let path = UIBezierPath()
             for (i, c) in coords.enumerated() { let p = snap.point(for: c); i == 0 ? path.move(to: p) : path.addLine(to: p) }
             path.lineWidth = 7; path.lineCapStyle = .round; path.lineJoinStyle = .round

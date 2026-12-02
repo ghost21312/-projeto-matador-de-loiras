@@ -53,7 +53,7 @@ private struct RouteView: View {
         GeometryReader { g in
             ZStack {
                 if let file = state.mapFile, let dir = LiveFiles.folder, let image = UIImage(contentsOfFile: dir.appending(path: file).path) {
-                    Image(uiImage: image).resizable().scaledToFit().frame(width: g.size.width, height: g.size.height).clipped()
+                    Image(uiImage: image).resizable().scaledToFill().frame(width: g.size.width, height: g.size.height).clipped()
                 } else {
                     LC.paper
                     if let data = state.mapThumbnail, let image = UIImage(data: data) {
@@ -162,32 +162,30 @@ struct RunLiveActivity: Widget {
                     }.padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Image(systemName: "figure.run").font(.system(size: 16, weight: .bold)).foregroundStyle(LC.islandGreen)
-                        .frame(width: 34, height: 34).background(LC.islandGreen.opacity(0.18), in: Circle())
+                    clockText(s.clockStart, paused: s.pausedElapsed).font(.system(size: 24, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(paused ? .white.opacity(0.6) : LC.islandGreen).multilineTextAlignment(.trailing).frame(maxWidth: 90, alignment: .trailing).padding(.trailing, 4)
                 }
                 DynamicIslandExpandedRegion(.center) {
-                    Text(paused ? "Corrida pausada" : "Corrida em andamento").font(.caption).foregroundStyle(.white.opacity(0.7))
+                    Text(paused ? "Pausada" : "Correndo").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.7))
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        clockText(s.clockStart, paused: s.pausedElapsed).font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(.white)
+                    VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 10) {
                             Label("\(km(s.distance)) km", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
-                            Text("|").foregroundStyle(.white.opacity(0.3))
                             Label("\(pace(s.pace)) /km", systemImage: "gauge.with.needle")
-                            if s.showKcal, let k = s.kcal { Text("|").foregroundStyle(.white.opacity(0.3)); Label("\(k) kcal", systemImage: "flame.fill") }
-                        }.font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).labelStyle(TightLabel()).lineLimit(1).minimumScaleFactor(0.8)
+                            if s.showKcal, let k = s.kcal { Label("\(k) kcal", systemImage: "flame.fill") }
+                        }.font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).labelStyle(TightLabel()).lineLimit(1).minimumScaleFactor(0.75)
                         HStack(spacing: 8) {
                             Button(intent: LiveActionIntent(paused ? "run.resume" : "run.pause")) {
-                                Image(systemName: paused ? "play.fill" : "pause.fill").font(.system(size: 16, weight: .bold)).foregroundStyle(LC.islandGreen)
-                                    .frame(width: 70, height: 38).background(.white.opacity(0.14), in: Capsule())
+                                Image(systemName: paused ? "play.fill" : "pause.fill").font(.system(size: 15, weight: .bold)).foregroundStyle(LC.islandGreen)
+                                    .frame(width: 60, height: 32).background(.white.opacity(0.14), in: Capsule())
                             }.buttonStyle(.plain)
                             Button(intent: LiveActionIntent("run.finish")) {
-                                Text("Finalizar").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
-                                    .frame(maxWidth: .infinity, minHeight: 38).background(LC.green, in: Capsule())
+                                Text("Finalizar").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity, minHeight: 32).background(LC.green, in: Capsule())
                             }.buttonStyle(.plain)
                         }
-                    }.padding(.horizontal, 6)
+                    }.padding(.horizontal, 4)
                 }
             } compactLeading: {
                 Image(systemName: "figure.run").font(.system(size: 14, weight: .bold)).foregroundStyle(LC.islandGreen)
@@ -343,29 +341,31 @@ struct WorkoutLiveActivity: Widget {
         } dynamicIsland: { context in
             let s = context.state
             return DynamicIsland {
+                // Expandida: até ~160 pt de altura no total. Uma linha de título, uma de status e uma de botões.
                 DynamicIslandExpandedRegion(.leading) {
-                    ExerciseArt(state: s).frame(width: 42, height: 42).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    ExerciseArt(state: s).frame(width: 52, height: 52).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .padding(.leading, 2)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "dumbbell.fill").font(.system(size: 11, weight: .bold))
-                        Text(s.finished ? "Feito" : resting(s) ? "Pausa" : "Ativo").font(.system(size: 12, weight: .bold))
-                    }.foregroundStyle(LC.islandGreen)
+                    Group {
+                        if let left = s.restPaused { Text(String(format: "%d:%02d", Int(left) / 60, Int(left) % 60)) }
+                        else if let end = s.restEnd, end > .now { Text(timerInterval: Date.now...end, countsDown: true) }
+                        else { Text(s.finished ? "✓" : "\(min(s.setIndex + 1, s.setCount))/\(s.setCount)") }
+                    }
+                    .font(.system(size: 22, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(resting(s) ? LC.islandGreen : .white)
+                    .multilineTextAlignment(.trailing).frame(maxWidth: 70, alignment: .trailing).padding(.trailing, 2)
                 }
                 DynamicIslandExpandedRegion(.center) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(s.finished ? "Treino completo!" : s.exercise).font(.system(size: 16, weight: .bold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
-                        if !s.muscle.isEmpty && !s.finished { Text(s.muscle).font(.system(size: 12)).foregroundStyle(.white.opacity(0.65)) }
-                        Text(s.finished ? "\(s.doneSets) séries" : "Série \(min(s.setIndex + 1, s.setCount)) de \(s.setCount)").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(s.finished ? "Treino completo!" : s.exercise).font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                        Text(s.finished ? "\(s.doneSets) séries feitas" : resting(s) ? "Descanso · próxima: série \(min(s.setIndex + 1, s.setCount))" : "Série \(min(s.setIndex + 1, s.setCount)) de \(s.setCount)\(s.muscle.isEmpty ? "" : " · " + s.muscle)")
+                            .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.7)).lineLimit(1).minimumScaleFactor(0.8)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(spacing: 8) {
-                        if resting(s) {
-                            RestPill(state: s, dark: true)
-                        }
-                        WorkoutActions(state: s, dark: true)
-                    }.padding(.horizontal, 4)
+                    WorkoutActions(state: s, dark: true).frame(height: 34).padding(.horizontal, 2).padding(.top, 2)
                 }
             } compactLeading: {
                 Image(systemName: "dumbbell.fill").font(.system(size: 13, weight: .bold)).foregroundStyle(LC.islandGreen)

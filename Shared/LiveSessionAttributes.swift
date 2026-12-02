@@ -69,7 +69,24 @@ struct LiveActionIntent: LiveActivityIntent {
 }
 
 enum LiveFiles {
-    static var group: String { Bundle.main.object(forInfoDictionaryKey: "MDLAppGroup") as? String ?? "group.br.personal.mdl" }
+    /// App Group real desta instalação. SideInstaller/SideStore/AltStore renomeiam o grupo
+    /// (ex.: group.br.personal.mdl.EQUIPE) e anotam em ALTAppGroups ou no perfil embutido.
+    static let group: String = {
+        let info = Bundle.main.infoDictionary ?? [:]
+        if let alt = (info["ALTAppGroups"] as? [String])?.first { return alt }
+        var urls = [Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision")]
+        // Na extensão, o perfil do app principal fica duas pastas acima.
+        urls.append(Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent().appending(path: "embedded.mobileprovision"))
+        for case let url? in urls {
+            guard let data = try? Data(contentsOf: url), let start = data.range(of: Data("<?xml".utf8)),
+                  let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.count),
+                  let root = try? PropertyListSerialization.propertyList(from: data.subdata(in: start.lowerBound..<end.upperBound), format: nil) as? [String: Any],
+                  let ent = root["Entitlements"] as? [String: Any],
+                  let group = (ent["com.apple.security.application-groups"] as? [String])?.first(where: { !$0.contains("*") }) else { continue }
+            return group
+        }
+        return info["MDLAppGroup"] as? String ?? "group.br.personal.mdl"
+    }()
     /// Pasta compartilhada app ↔ extensão (nil se a assinatura não trouxe o App Group).
     static var folder: URL? {
         guard let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
