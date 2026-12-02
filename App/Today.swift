@@ -13,10 +13,35 @@ struct Today: View {
     @State private var reviewing=false
     @ObservedObject private var router=AppRouter.shared
     @AppStorage("mdl.eventsDone") private var eventsDone=""
+    @AppStorage("mdl.calendarAsked") private var calendarAsked=false
+    @State private var calendarTick=0
+    /// Sem acesso ao Calendário (ex.: app instalado de novo), os compromissos do iPhone não aparecem: pede aqui.
+    private var calendarCard: some View {
+        HStack(spacing:14){
+            IconBadge(symbol:"calendar.badge.exclamationmark",tone:.blue,size:42)
+            VStack(alignment:.leading,spacing:2){
+                Text("Mostrar compromissos do Calendário").font(.headline).foregroundStyle(ink)
+                Text("Corte, médico, reuniões: entram em Hoje na ordem do dia.").font(.caption).foregroundStyle(muted)
+            }
+            Spacer()
+            Button("Permitir"){Task{ let ok=await CalendarSync.requestAccess(); if !ok { if let url=URL(string:UIApplication.openSettingsURLString){await UIApplication.shared.open(url)} }; calendarAsked=ok; calendarTick+=1 }}
+                .font(.subheadline.weight(.semibold)).buttonStyle(.borderedProminent).tint(Tone.blue.ink)
+        }.panel(Tone.blue.fill.opacity(0.5)).id(calendarTick)
+    }
     /// Compromissos avulsos do dia (agenda com data marcada e calendário do iPhone).
     var events:[(id:String,title:String,start:Int)] {
         let cal=Calendar.current
-        let own=store.db.slots.filter{$0.onlyDate != nil && $0.applies(date)}.map{(id:$0.id.uuidString,title:$0.title,start:$0.start)}
+        // Tudo da agenda de hoje que não já aparece como card de hábito (refeições ficam no card de Alimentação).
+        let used=Set(d.plan.compactMap{relatedSlot($0)?.id})
+        let mealWords=["cafe da manha","almoco","jantar","lanche","ceia"]
+        let meals=Set((store.db.lifePlan?.meals ?? []).map{FoodSearch.normalize($0.title)})
+        let routine=Set(["Água e cama","Dormir"])
+        let own=store.db.slots.filter{s in
+            guard s.applies(date), !used.contains(s.id), !routine.contains(s.title) else { return false }
+            if s.onlyDate != nil { return true }
+            let t=FoodSearch.normalize(s.title)
+            return !meals.contains(t) && !mealWords.contains{t.contains($0)} && !d.plan.contains{FoodSearch.normalize($0.name)==t || FoodSearch.normalize($0.role)==t}
+        }.map{(id:$0.id.uuidString,title:$0.title,start:$0.start)}
         let phone=CalendarSync.events(on:date).filter{!$0.isAllDay}.map{e in (id:e.calendarItemIdentifier,title:e.title ?? "Compromisso",start:cal.component(.hour,from:e.startDate)*60+cal.component(.minute,from:e.startDate))}
         return (own+phone).sorted{$0.start<$1.start}
     }
@@ -181,6 +206,7 @@ struct Today: View {
                 }
                 header.padding(.bottom,6)
                 if Calendar.current.isDateInToday(date) { AssistantButton(title:"Adicionar coisas na rotina, por texto ou voz") }
+                if Calendar.current.isDateInToday(date) && !CalendarSync.authorized && !calendarAsked { calendarCard }
                 if router.pendingOnly {
                     HStack { Label("Só o que falta hoje",systemImage:"line.3.horizontal.decrease.circle.fill").font(.subheadline.weight(.semibold)).foregroundStyle(accentInk); Spacer()
                         Button("Ver tudo"){withAnimation{router.pendingOnly=false}}.font(.subheadline) }.panel(mint.opacity(0.5))

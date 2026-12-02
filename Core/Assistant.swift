@@ -9,6 +9,13 @@ struct AssistantBlock: Codable, Equatable {
     var days: [Int]
     var alarm: Bool?
     var emoji: String?
+    /// Compromisso de um dia só (barbeiro, médico…): "aaaa-mm-dd". Sem data = repete nos dias de `days`.
+    var date: String?
+    var oneOffDate: Date? {
+        guard let date else { return nil }
+        let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        return f.date(from: date)
+    }
 }
 
 struct AssistantExercise: Codable, Equatable {
@@ -93,6 +100,7 @@ enum Assistant {
     Rotina: quando souber o que, que horas e quais dias, mande
     {"type":"routine","title":"resumo curto","blocks":[{"title":"Corrida","start":minutos desde 00:00,"duration":minutos,"days":[1=domingo … 7=sábado],"alarm":true|false,"emoji":"🏃"}],
      "habits":[{"name":"...","symbol":"SF Symbol","unit":"vez|copos|min|páginas","goal":número,"area":0-5,"days":[...],"limit":false}]}
+    Compromisso de um dia só (corte no barbeiro, médico, reunião): use um block com "date":"aaaa-mm-dd" (calcule a partir de Hoje do contexto) e "days":[].
     Use blocks para coisas com horário; habits para metas sem horário (ex.: beber 8 copos de água). Faltou horário ou dias? Pergunte antes (sem proposal).
     Treino: peça para a pessoa descrever a divisão e cada dia (exercícios, séries, repetições, carga). Revise e PERGUNTE o que faltar
     (ex.: "não disse as séries do crucifixo: são 3x12 mesmo?"), sugerindo um padrão. Só quando estiver completo, mande
@@ -116,7 +124,9 @@ enum Assistant {
         let agenda = slots.sorted { $0.1 < $1.1 }.prefix(40).map { s in
             String(format: "%02d:%02d", s.1 / 60, s.1 % 60) + " \(s.0) (\(s.2) min; " + (s.3.count == 7 ? "todo dia" : s.3.sorted().map { day[$0] }.joined(separator: ",")) + ")"
         }
+        let f = DateFormatter(); f.locale = Locale(identifier: "pt_BR"); f.dateFormat = "yyyy-MM-dd (EEEE)"
         return """
+        Hoje: \(f.string(from: Date()))
         Pessoa: \(name.isEmpty ? "sem nome" : name)
         Agenda atual: \(agenda.isEmpty ? "vazia" : agenda.joined(separator: "; "))
         Hábitos: \(habits.isEmpty ? "nenhum" : habits.joined(separator: ", "))
@@ -161,7 +171,7 @@ enum Assistant {
     /// Junta a proposta de rotina nas respostas do onboarding (substitui blocos com o mesmo nome).
     static func apply(_ p: AssistantProposal, to original: LifePlanAnswers) -> LifePlanAnswers {
         var a = original
-        for b in p.blocks ?? [] {
+        for b in p.blocks ?? [] where b.oneOffDate == nil {
             a.activities.removeAll { FoodSearch.normalize($0.title) == FoodSearch.normalize(b.title) }
             a.meals.removeAll { FoodSearch.normalize($0.title) == FoodSearch.normalize(b.title) }
             a.activities.append(PlanBlock(title: b.title, start: b.start, duration: b.duration, days: b.days))

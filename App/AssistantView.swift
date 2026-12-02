@@ -198,11 +198,19 @@ struct AssistantView: View {
             return
         }
         let alarms = Set((p.blocks ?? []).filter { $0.alarm == true }.map { FoodSearch.normalize($0.title) })
+        // Compromissos de um dia só entram direto na agenda daquele dia (não viram rotina).
+        let oneOff = (p.blocks ?? []).compactMap { b -> Slot? in
+            guard let day = b.oneOffDate else { return nil }
+            return Slot(title: b.title, start: b.start, duration: max(5, b.duration), days: [Calendar.current.component(.weekday, from: day)], remind: true, onlyDate: day, alarm: b.alarm)
+        }
+        var p = p
+        p.blocks = p.blocks?.filter { $0.oneOffDate == nil }
         store.save { db in
+            db.slots.append(contentsOf: oneOff)
             if let plan = db.lifePlan {
                 PersonalMigration.rebuild(&db, answers: Assistant.apply(p, to: plan), alarms: alarms)
             } else {
-                for b in p.blocks ?? [] {
+                for b in p.blocks ?? [] where b.oneOffDate == nil {
                     db.slots.append(Slot(title: b.title, start: b.start, duration: b.duration, days: b.days, remind: true, alarm: b.alarm))
                     db.apply(Habit(name: b.title, symbol: PlanBuilder.activitySymbol(b.title), unit: "feito", goal: 1, area: PlanBuilder.activityArea(b.title), weekdays: b.days))
                 }
