@@ -26,6 +26,19 @@ enum LivePrefs {
     }
     static var systemAllows: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
     static var available: Bool { extensionInstalled && systemAllows && LivePrefs.enabled }
+    /// Último erro do iOS ao pedir o card ao vivo (antes era engolido em silêncio).
+    static var lastError: String?
+    /// Por que o card ao vivo não aparece (nil = deveria aparecer).
+    static var blocker: String? {
+        if !extensionInstalled { return "Esta instalação é o pacote básico, sem a tela de bloqueio ao vivo. Atualize pelo SideInstaller (pacote completo)." }
+        if !systemAllows { return "As Atividades ao Vivo do Medellin estão desligadas nos Ajustes do iPhone." }
+        if !LivePrefs.enabled { return "Atividades ao vivo desligadas em Configurações → Atividades ao vivo." }
+        return lastError.map { "O iOS recusou o card ao vivo: \($0)" }
+    }
+    private static func request<A: ActivityAttributes>(_ attributes: A, _ state: A.ContentState) {
+        do { _ = try Activity<A>.request(attributes: attributes, content: ActivityContent(state: state, staleDate: nil), pushType: nil); lastError = nil }
+        catch { lastError = error.localizedDescription }
+    }
     static var running: Bool { !Activity<RunActivityAttributes>.activities.isEmpty || !Activity<WorkoutActivityAttributes>.activities.isEmpty }
 
     // MARK: Corrida
@@ -33,7 +46,7 @@ enum LivePrefs {
     static func startRun(_ state: RunActivityAttributes.ContentState, startedAt: Date) {
         guard available, LivePrefs.run else { return }
         if runActivity != nil { updateRun(state); return }
-        _ = try? Activity.request(attributes: RunActivityAttributes(startedAt: startedAt), content: ActivityContent(state: state, staleDate: nil), pushType: nil)
+        request(RunActivityAttributes(startedAt: startedAt), state)
     }
     static func updateRun(_ state: RunActivityAttributes.ContentState, alert: String? = nil) {
         guard let a = runActivity else { return }
@@ -48,7 +61,7 @@ enum LivePrefs {
     static func startWorkout(_ routine: String, _ state: WorkoutActivityAttributes.ContentState) {
         guard available, LivePrefs.workout else { return }
         if workoutActivity != nil { updateWorkout(state); return }
-        _ = try? Activity.request(attributes: WorkoutActivityAttributes(routine: routine), content: ActivityContent(state: state, staleDate: nil), pushType: nil)
+        request(WorkoutActivityAttributes(routine: routine), state)
     }
     static func updateWorkout(_ state: WorkoutActivityAttributes.ContentState, alert: String? = nil) {
         guard let a = workoutActivity else { return }
@@ -426,5 +439,25 @@ struct LiveActivitySettings: View {
                     .font(.caption).foregroundStyle(muted)
             }
         }.softBackground().tint(accent).navigationTitle("Atividades ao vivo")
+    }
+}
+
+/// Aviso curto quando o card da tela de bloqueio / Dynamic Island não pode aparecer.
+struct LiveBlockerNote: View {
+    var text: String
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "lock.iphone").foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Sem card na tela de bloqueio").font(.subheadline.bold())
+                Text(text).font(.caption).foregroundStyle(.secondary)
+                if !LiveSession.systemAllows {
+                    Button("Abrir Ajustes") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }.font(.caption.bold())
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }

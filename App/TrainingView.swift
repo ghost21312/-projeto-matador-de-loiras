@@ -333,6 +333,8 @@ struct ActiveWorkout: View {
     @State private var confirmDiscard = false
     @State private var confirmShort = false
     @State private var progressOf: ExerciseRef?
+    @State private var liveBlocker: String?
+    @Environment(\.scenePhase) private var scenePhase
     var workout: Workout? { store.db.training?.active }
     /// Treinos anteriores (para mostrar a carga da última vez).
     var history: [Workout] { store.db.training?.workouts ?? [] }
@@ -343,6 +345,7 @@ struct ActiveWorkout: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         header(workout)
+                        if let liveBlocker { LiveBlockerNote(text: liveBlocker) }
                         SpotifyMiniPlayer()
                         ForEach(workout.exercises.indices, id: \.self) { i in
                             if let g = workout.exercises[i].group, i == 0 || workout.exercises[i - 1].group != g {
@@ -380,11 +383,17 @@ struct ActiveWorkout: View {
                 }
                 .sensoryFeedback(.success, trigger: live.finishedSets)
                 .sheet(item: $progressOf) { ExerciseProgressView(ref: $0) }
-                .onAppear { live.begin() }
+                .onAppear { live.begin(); checkLive() }
+                .onChange(of: scenePhase) { _, phase in if phase == .active { live.push(); checkLive() } }
             } else {
                 ContentUnavailableView("Nenhum treino em andamento", systemImage: "dumbbell").toolbar { Button("Fechar") { onFinish(nil) } }
             }
         }
+    }
+
+    /// Dá um tempo para o iOS criar o card e mostra o motivo se ele não apareceu.
+    private func checkLive() {
+        Task { try? await Task.sleep(for: .seconds(1.5)); liveBlocker = LiveSession.workoutActivity == nil && LivePrefs.workout ? LiveSession.blocker : nil }
     }
 
     private func header(_ w: Workout) -> some View {

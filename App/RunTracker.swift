@@ -288,6 +288,7 @@ struct RunView: View {
                     }
                 }
                 if !social.live.isEmpty { groupPanel }
+                if tracker.state != .idle, LiveSession.runActivity == nil, LivePrefs.run, let why = LiveSession.blocker { LiveBlockerNote(text: why) }
                 SpotifyMiniPlayer()
                 if let problem = tracker.problem { Text(problem).font(.caption).foregroundStyle(Tone.rose.ink).multilineTextAlignment(.center) }
                 HStack(spacing: 12) {
