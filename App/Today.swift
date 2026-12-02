@@ -14,6 +14,7 @@ struct Today: View {
     @ObservedObject private var router=AppRouter.shared
     @AppStorage("mdl.eventsDone") private var eventsDone=""
     @AppStorage("mdl.calendarAsked") private var calendarAsked=false
+    @State private var removing:Habit?
     @State private var calendarTick=0
     /// Sem acesso ao Calendário (ex.: app instalado de novo), os compromissos do iPhone não aparecem: pede aqui.
     private var calendarCard: some View {
@@ -64,6 +65,11 @@ struct Today: View {
                     .frame(width:36,height:36).background(done ? Color.white.opacity(0.7):Tone.blue.fill,in:Circle()).frame(width:44,height:44)
             }.buttonStyle(PressScale()).accessibilityLabel(done ? "Desmarcar \(e.title)" : "Marcar \(e.title)")
         }.padding(.horizontal,14).padding(.vertical,12).cardSurface(done ? mint:.white,radius:22)
+        .contextMenu{
+            if store.db.slots.contains(where:{$0.id.uuidString==e.id}) {
+                Button("Excluir compromisso",systemImage:"trash",role:.destructive){ withAnimation{ store.save{ $0.slots.removeAll{ $0.id.uuidString==e.id } } } }
+            }
+        }
     }
     @ObservedObject private var tracker=RunTracker.shared
     var score:DailyScore.Result {
@@ -221,6 +227,7 @@ struct Today: View {
                     }
                     ForEach(Array(items.enumerated()),id:\.element.id) { index,h in
                         row(h,done:done)
+                            .contextMenu{ Button("Tirar da rotina",systemImage:"trash",role:.destructive){ removing=h } }
                             .matchedGeometryEffect(id:h.id,in:cards)
                             .modifier(Stagger(index:d.plan.firstIndex{$0.id==h.id} ?? 0))
                             .transition(.opacity.combined(with:.scale(scale:0.97)))
@@ -238,6 +245,9 @@ struct Today: View {
                 if Calendar.current.isDateInToday(date),let next=store.db.slots.filter({$0.applies(date) && $0.start > Calendar.current.component(.hour,from:.now)*60+Calendar.current.component(.minute,from:.now)}).min(by:{$0.start<$1.start}){NavigationLink(destination:Agenda()){HStack(spacing:14){IconBadge(symbol:"clock.fill",tone:.lilac);VStack(alignment:.leading,spacing:2){Text("A seguir").font(.caption).foregroundStyle(muted);Text(next.title).font(.headline).foregroundStyle(ink)};Spacer();Text(next.clock).font(.subheadline.monospacedDigit()).foregroundStyle(muted)}}.panel()}
             }.padding().animation(reduce ? nil : .spring(duration:0.35),value:updates.pending)
         }.background(paper).navigationTitle("Hoje").runLauncher($running).sheet(item:$reading){ReadingLogSheet(habit:$0,date:date)}
+        .confirmationDialog("Tirar \(removing?.name ?? "") da rotina?",isPresented:Binding(get:{removing != nil},set:{if !$0{removing=nil}}),titleVisibility:.visible){
+            Button("Tirar da rotina",role:.destructive){ if let h=removing { withAnimation{ store.save{ PersonalMigration.remove([h.name],from:&$0) } } } }
+        } message:{ Text("Sai de Hoje, da Agenda e do plano. O que você já registrou em outros dias continua no histórico.") }
         .sheet(isPresented:$reviewing){FeelingCheck(start:LifeAreas.felt(store.db))}
         .onChange(of:router.openReading){_,open in if open { router.openReading=false; reading=d.plan.first{FoodSearch.normalize($0.role).contains("leitura")} } }
         .onChange(of:router.openReview){_,open in if open { router.openReview=false; reviewing=true } }

@@ -103,6 +103,27 @@ enum PersonalMigration {
         refreshToday(&db)
     }
 
+    /// Tira atividades/hábitos da rotina (agenda, hábitos, respostas do plano e o dia de hoje). Dias passados ficam como estão.
+    static func remove(_ names: [String], from db: inout Database) {
+        let gone = Set(names.map(FoodSearch.normalize))
+        guard !gone.isEmpty else { return }
+        if var plan = db.lifePlan {
+            plan.activities.removeAll { gone.contains(FoodSearch.normalize($0.title)) }
+            plan.meals.removeAll { gone.contains(FoodSearch.normalize($0.title)) }
+            plan.habits.removeAll { gone.contains(FoodSearch.normalize($0.name)) }
+            db.lifePlan = plan
+        }
+        db.slots.removeAll { gone.contains(FoodSearch.normalize($0.title)) }
+        let ids = Set(db.habits.filter { gone.contains(FoodSearch.normalize($0.name)) }.map(\.id))
+        db.habits.removeAll { ids.contains($0.id) }
+        let key = Database.key(.now, .current)
+        if var day = db.days[key] {
+            day.plan.removeAll { ids.contains($0.id) }
+            day.entries.removeAll { ids.contains($0.habit) }
+            db.days[key] = day
+        }
+    }
+
     /// Plano de hoje = hábitos ativos do dia + os que já têm registro.
     static func refreshToday(_ db: inout Database) {
         let key = Database.key(.now, .current)

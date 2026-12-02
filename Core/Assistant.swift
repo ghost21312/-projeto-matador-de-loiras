@@ -69,6 +69,8 @@ struct AssistantProposal: Codable, Equatable {
     var habits: [HabitChoice]?
     var routines: [AssistantRoutine]?
     var days: Int?
+    /// type "remove": nomes de atividades/hábitos para tirar da rotina.
+    var remove: [String]?
 }
 
 struct AssistantReply: Decodable, Equatable {
@@ -110,6 +112,7 @@ enum Assistant {
     {"type":"routine","title":"resumo curto","blocks":[{"title":"Corrida","start":minutos desde 00:00,"duration":minutos,"days":[1=domingo … 7=sábado],"alarm":true|false,"emoji":"🏃"}],
      "habits":[{"name":"...","symbol":"SF Symbol","unit":"vez|copos|min|páginas","goal":número,"area":0-5,"days":[...],"limit":false}]}
     Compromisso de um dia só (corte no barbeiro, médico, reunião): use um block com "date":"aaaa-mm-dd" (calcule a partir de Hoje do contexto) e "days":[].
+    Remover/apagar/tirar algo da rotina (ex.: "apaga o teste"): mande {"type":"remove","title":"resumo","remove":["nome exato como está na agenda ou nos hábitos"]}. Nunca diga que removeu sem mandar essa proposta.
     Use blocks para coisas com horário; habits para metas sem horário (ex.: beber 8 copos de água). Faltou horário ou dias? Pergunte antes (sem proposal).
     Treino: peça para a pessoa descrever a divisão e cada dia (exercícios, séries, repetições, carga). Revise e PERGUNTE o que faltar
     (ex.: "não disse as séries do crucifixo: são 3x12 mesmo?"), sugerindo um padrão. Só quando estiver completo, mande
@@ -180,6 +183,9 @@ enum Assistant {
     /// Junta a proposta de rotina nas respostas do onboarding (substitui blocos com o mesmo nome).
     static func apply(_ p: AssistantProposal, to original: LifePlanAnswers) -> LifePlanAnswers {
         var a = original
+        let gone = Set((p.remove ?? []).map(FoodSearch.normalize))
+        a.activities.removeAll { gone.contains(FoodSearch.normalize($0.title)) }
+        a.habits.removeAll { gone.contains(FoodSearch.normalize($0.name)) }
         for b in p.blocks ?? [] where b.oneOffDate == nil {
             a.activities.removeAll { FoodSearch.normalize($0.title) == FoodSearch.normalize(b.title) }
             a.meals.removeAll { FoodSearch.normalize($0.title) == FoodSearch.normalize(b.title) }

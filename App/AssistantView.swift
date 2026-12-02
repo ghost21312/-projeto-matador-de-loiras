@@ -179,7 +179,7 @@ struct AssistantView: View {
         if ok { apply(p) }
         withAnimation(.spring(duration: 0.35)) {
             messages[i].decided = ok
-            messages.append(ChatMessage(mine: false, text: ok ? (p.extra != nil ? "Registrado! Os pontos extras já contam hoje e as áreas da vida foram atualizadas." : p.type == "workout" ? "Pronto! O treino já está na aba Treino." : "Pronto! Já está na sua Agenda e em Hoje.") : "Beleza, descartei. Quer ajustar alguma coisa?"))
+            messages.append(ChatMessage(mine: false, text: ok ? (p.type == "remove" ? "Pronto, tirei da sua rotina, da Agenda e de Hoje." : p.extra != nil ? "Registrado! Os pontos extras já contam hoje e as áreas da vida foram atualizadas." : p.type == "workout" ? "Pronto! O treino já está na aba Treino." : "Pronto! Já está na sua Agenda e em Hoje.") : "Beleza, descartei. Quer ajustar alguma coisa?"))
         }
     }
 
@@ -189,6 +189,10 @@ struct AssistantView: View {
             let date = e.start.flatMap { cal.date(bySettingHour: $0 / 60, minute: $0 % 60, second: 0, of: .now) }.map { min($0, .now) } ?? .now
             let item = ExtraActivity(date: date, title: e.title, emoji: e.emoji, minutes: e.minutes, intensity: e.intensity, kcal: e.kcal, points: e.points, effects: e.effects, why: e.why, sources: e.sources)
             store.save { $0.extras = ($0.extras ?? []) + [item] }
+            return
+        }
+        if p.type == "remove" {
+            store.save { PersonalMigration.remove(p.remove ?? [], from: &$0) }
             return
         }
         if p.type == "workout" {
@@ -242,8 +246,11 @@ struct ProposalCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                IconBadge(symbol: proposal.extra != nil ? "star.fill" : proposal.type == "workout" ? "dumbbell.fill" : "calendar.badge.plus", tone: proposal.type == "workout" ? .green : .lilac, size: 34)
-                Text(proposal.extra != nil ? "Atividade extra" : proposal.title ?? (proposal.type == "workout" ? "Treino personalizado" : "Novo na rotina")).font(.headline).foregroundStyle(ink)
+                IconBadge(symbol: proposal.type == "remove" ? "trash.fill" : proposal.extra != nil ? "star.fill" : proposal.type == "workout" ? "dumbbell.fill" : "calendar.badge.plus", tone: proposal.type == "remove" ? .rose : proposal.type == "workout" ? .green : .lilac, size: 34)
+                Text(proposal.type == "remove" ? "Tirar da rotina" : proposal.extra != nil ? "Atividade extra" : proposal.title ?? (proposal.type == "workout" ? "Treino personalizado" : "Novo na rotina")).font(.headline).foregroundStyle(ink)
+            }
+            ForEach(proposal.remove ?? [], id: \.self) { name in
+                Label(name, systemImage: "minus.circle.fill").font(.subheadline.weight(.semibold)).foregroundStyle(Tone.rose.ink)
             }
             if let e = proposal.extra {
                 HStack(spacing: 10) {
