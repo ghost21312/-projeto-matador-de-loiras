@@ -298,22 +298,7 @@ struct InviteCard: View {
                 if !i.place.isEmpty { Label(i.place, systemImage: "mappin.and.ellipse").font(.subheadline).foregroundStyle(ink) }
                 if let d = i.detail, !d.isEmpty { Label(d, systemImage: i.isGym ? "dumbbell.fill" : "point.topleft.down.to.point.bottomright.curvepath").font(.subheadline).foregroundStyle(ink) }
                 if let m = i.message, !m.isEmpty { Text("“\(m)”").font(.subheadline.italic()).foregroundStyle(muted) }
-                let me = GroupService.shared.userID
-                let others = social.sameActivity(i).flatMap { [$0.from_user, $0.to_user] }.filter { $0 != me }
-                if Set(others).count > 1 {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Quem vai").font(.subheadline.weight(.semibold)).foregroundStyle(muted)
-                        ForEach(Array(Set(others)).sorted(), id: \.self) { id in
-                            let inv = social.sameActivity(i).first { $0.from_user == id || $0.to_user == id }
-                            HStack(spacing: 10) {
-                                Avatar(member: social.profile(id), size: 30)
-                                Text(social.profile(id)?.name ?? "Amigo").font(.subheadline).foregroundStyle(ink)
-                                Spacer()
-                                Text(inv?.status == "accepted" ? "confirmado" : "pendente").font(.caption.weight(.semibold)).foregroundStyle(inv?.status == "accepted" ? accentInk : muted)
-                            }
-                        }
-                    }
-                }
+                WhoIsGoing(invite: i)
                 if i.status == "accepted" || (outgoing && i.status == "pending") {
                     Button { adding = true } label: { Label("Adicionar mais gente", systemImage: "person.badge.plus") }
                         .buttonStyle(SoftButtonStyle(prominent: false))
@@ -351,6 +336,33 @@ extension SocialStore {
     func sameActivity(_ i: RunInvite) -> [RunInvite] {
         let minute = Int((i.start ?? .distantPast).timeIntervalSince1970 / 60)
         return invites.filter { ($0.kind ?? "run") == (i.kind ?? "run") && Int(($0.start ?? .distantPast).timeIntervalSince1970 / 60) == minute && ["pending", "accepted"].contains($0.status) }
+    }
+}
+
+/// Lista "Quem vai" de uma corrida/treino em grupo.
+struct WhoIsGoing: View {
+    @ObservedObject var social = SocialStore.shared
+    var invite: RunInvite
+    var body: some View {
+        let me = GroupService.shared.userID
+        let same: [RunInvite] = social.sameActivity(invite)
+        let ids: [String] = Array(Set(same.flatMap { [$0.from_user, $0.to_user] }.filter { $0 != me })).sorted()
+        if ids.count > 1 {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Quem vai").font(.subheadline.weight(.semibold)).foregroundStyle(muted)
+                ForEach(ids, id: \.self) { id in row(id, same) }
+            }
+        }
+    }
+    private func row(_ id: String, _ same: [RunInvite]) -> some View {
+        let confirmed: Bool = same.first { $0.from_user == id || $0.to_user == id }?.status == "accepted"
+        let person: MemberProfile? = social.profile(id)
+        return HStack(spacing: 10) {
+            Avatar(member: person, size: 30)
+            Text(person?.name ?? "Amigo").font(.subheadline).foregroundStyle(ink)
+            Spacer()
+            Text(confirmed ? "confirmado" : "pendente").font(.caption.weight(.semibold)).foregroundStyle(confirmed ? accentInk : muted)
+        }
     }
 }
 
