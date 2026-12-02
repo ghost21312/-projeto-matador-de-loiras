@@ -60,7 +60,7 @@ struct DiscoverView: View {
                     Avatar(member: p, size: 48)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(p.name).font(.subheadline.weight(.semibold)).foregroundStyle(ink)
-                        Text([p.city, "⭐ \(social.stars[p.id] ?? 0)", "\(social.followers[p.id] ?? 0) seguidores"].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                        Text([p.handle.map { "@" + $0 }, p.city, "⭐ \(social.stars[p.id] ?? 0)", "\(social.followers[p.id] ?? 0) seguidores"].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                             .font(.caption).foregroundStyle(muted).lineLimit(1)
                     }
                     Spacer()

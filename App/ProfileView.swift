@@ -79,6 +79,10 @@ struct ProfileView: View {
     @State private var bannerItem: PhotosPickerItem?
     @State private var bio = ""
     @State private var editingBio = false
+    @State private var editing = false
+    @State private var draftName = ""
+    @State private var draftHandle = ""
+    @State private var draftNote = ""
     @State private var uploading = false
     @State private var cropping: CropRequest?
     @State private var pickingAvatar = false
@@ -102,18 +106,9 @@ struct ProfileView: View {
                             Button { inviteKind = "run" } label: { Label("Chamar para correr", systemImage: "figure.run") }.buttonStyle(SoftButtonStyle(prominent: false))
                             Button { inviteKind = "gym" } label: { Label("Chamar para treinar", systemImage: "dumbbell.fill") }.buttonStyle(SoftButtonStyle(prominent: false))
                         }.padding(.horizontal, 16)
-                        HStack(spacing: 10) {
-                            Button(social.following.contains(memberID) ? "Seguindo" : "Seguir") { Task { await social.toggleFollow(memberID) } }
-                                .buttonStyle(SoftButtonStyle(prominent: !social.following.contains(memberID)))
-                            Button { Task { await social.star(memberID) } } label: {
-                                Label(social.starredToday.contains(memberID) ? "Estrela dada" : "Dar estrela", systemImage: social.starredToday.contains(memberID) ? "star.fill" : "star")
-                            }.buttonStyle(SoftButtonStyle(prominent: false)).disabled(social.starredToday.contains(memberID))
-                        }.padding(.horizontal, 16)
+                        Button(social.following.contains(memberID) ? "Seguindo" : "Seguir") { Task { await social.toggleFollow(memberID) } }
+                            .buttonStyle(SoftButtonStyle(prominent: !social.following.contains(memberID))).padding(.horizontal, 16)
                     }
-                    HStack(spacing: 0) {
-                        stat("\(social.stars[memberID] ?? 0)", "estrelas")
-                        stat("\(social.followers[memberID] ?? 0)", "seguidores")
-                    }.panel().padding(.horizontal, 16)
                     HStack(spacing: 0) {
                         stat("\(today?.points ?? 0)", "pts hoje")
                         stat("\(week)", "na semana")
@@ -171,6 +166,7 @@ struct ProfileView: View {
             }
             .onChange(of: avatarItem) { _, item in upload(item, kind: "avatar") }
             .onChange(of: bannerItem) { _, item in upload(item, kind: "banner") }
+            .sheet(isPresented: $editing) { editSheet }
             .alert("Sua bio", isPresented: $editingBio) {
                 TextField("Até 160 caracteres", text: $bio)
                 Button("Salvar") { Task { await service.run { try await service.saveBio(bio) } } }
@@ -181,47 +177,109 @@ struct ProfileView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ZStack(alignment: .bottomTrailing) {
-                Color.clear.frame(height: 200)
-                    .overlay { RemoteMedia(path: member?.banner_path, placeholder: Color(hex: member?.color ?? "#4ABF6B").opacity(0.35)) }
+            // Banner grande (imagem ou GIF) que se dissolve no fundo da página.
+            ZStack(alignment: .top) {
+                Color.clear.frame(height: 290)
+                    .overlay { RemoteMedia(path: member?.banner_path, placeholder: Color(hex: member?.color ?? "#76B957").opacity(0.35)) }
                     .clipped()
-                if isMe {
-                    Menu {
-                        Button("Escolher da galeria", systemImage: "photo") { pickingBanner = true }
-                        Button("Escolher de Arquivos (imagem ou GIF)", systemImage: "folder") { importing = "banner" }
-                        if member?.banner_path != nil { Button("Ajustar enquadramento", systemImage: "crop") { adjust("banner") } }
-                    } label: {
-                        Label("Banner", systemImage: "photo").font(.caption.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 7).background(.ultraThinMaterial, in: Capsule())
-                    }.padding(12)
-                }
-            }
-            HStack(alignment: .bottom) {
-                ZStack(alignment: .bottomTrailing) {
-                    Avatar(member: member, size: 96)
+                    .overlay(alignment: .bottom) { LinearGradient(colors: [.clear, paper.opacity(0.85), paper], startPoint: .top, endPoint: .bottom).frame(height: 130) }
+                HStack {
+                    if isMe {
+                        Button { startEditing() } label: { circleIcon("pencil") }.accessibilityLabel("Editar perfil")
+                    }
+                    Spacer()
                     if isMe {
                         Menu {
-                            Button("Escolher da galeria", systemImage: "photo") { pickingAvatar = true }
-                            Button("Escolher de Arquivos (imagem ou GIF)", systemImage: "folder") { importing = "avatar" }
+                            Button("Banner da galeria", systemImage: "photo") { pickingBanner = true }
+                            Button("Banner de Arquivos (imagem ou GIF)", systemImage: "folder") { importing = "banner" }
+                            if member?.banner_path != nil { Button("Ajustar enquadramento do banner", systemImage: "crop") { adjust("banner") } }
+                        } label: { circleIcon("photo.on.rectangle") }.accessibilityLabel("Trocar banner")
+                    } else {
+                        Button { Task { await social.star(memberID) } } label: { circleIcon(social.starredToday.contains(memberID) ? "star.fill" : "star") }
+                            .disabled(social.starredToday.contains(memberID)).accessibilityLabel("Dar estrela")
+                        Button { Task { await social.toggleFollow(memberID) } } label: { circleIcon(social.following.contains(memberID) ? "person.fill.checkmark" : "person.badge.plus") }
+                            .accessibilityLabel(social.following.contains(memberID) ? "Deixar de seguir" : "Seguir")
+                    }
+                }.padding(.horizontal, 16).padding(.top, 64)
+            }
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(member?.name ?? "").font(.system(size: 32, weight: .heavy, design: .rounded)).foregroundStyle(ink).lineLimit(2).minimumScaleFactor(0.6)
+                    if let h = member?.handle, !h.isEmpty { Text("@" + h).font(.subheadline.weight(.medium)).foregroundStyle(muted) }
+                    else if isMe { Button("Criar sua @tag") { startEditing() }.font(.subheadline) }
+                    HStack(spacing: 22) {
+                        count(social.followingCount[memberID] ?? 0, "Seguindo")
+                        count(social.followers[memberID] ?? 0, "Seguidores")
+                        count(social.stars[memberID] ?? 0, "Estrelas")
+                    }.padding(.top, 10)
+                }
+                Spacer(minLength: 0)
+                ZStack(alignment: .bottomTrailing) {
+                    Avatar(member: member, size: 108)
+                    if isMe {
+                        Menu {
+                            Button("Foto da galeria", systemImage: "photo") { pickingAvatar = true }
+                            Button("Foto de Arquivos (imagem ou GIF)", systemImage: "folder") { importing = "avatar" }
                             if member?.avatar_path != nil { Button("Ajustar enquadramento", systemImage: "crop") { adjust("avatar") } }
                         } label: {
-                            Image(systemName: "camera.fill").font(.caption).foregroundStyle(.white).frame(width: 30, height: 30).background(accent, in: Circle())
+                            Image(systemName: "plus").font(.subheadline.bold()).foregroundStyle(.white).frame(width: 30, height: 30).background(accent, in: Circle())
+                                .overlay(Circle().stroke(paper, lineWidth: 3))
                         }.accessibilityLabel("Trocar foto")
                     }
                 }
-                Spacer()
-                if uploading || service.busy { ProgressView().padding(.bottom, 10) }
-            }.padding(.horizontal, 20).offset(y: -48).padding(.bottom, -48)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(member?.name ?? "").font(.title2.bold()).foregroundStyle(ink)
-                if let b = member?.bio, !b.isEmpty { Text(b).font(.subheadline).foregroundStyle(muted) }
+                .overlay(alignment: .top) {
+                    if let n = member?.note, !n.isEmpty {
+                        Text(n).font(.caption.weight(.semibold)).foregroundStyle(ink).lineLimit(1)
+                            .padding(.horizontal, 10).padding(.vertical, 6).background(.white, in: Capsule()).shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+                            .fixedSize().offset(y: -26)
+                    }
+                }
+                .offset(y: -40).padding(.bottom, -40)
+            }.padding(.horizontal, 20).padding(.top, -70)
+            VStack(alignment: .leading, spacing: 6) {
+                if let b = member?.bio, !b.isEmpty { Text(b).font(.subheadline).foregroundStyle(ink).fixedSize(horizontal: false, vertical: true) }
+                else if isMe { Button("Adicionar bio") { startEditing() }.font(.subheadline) }
                 if let c = member?.city, !c.isEmpty { Label(c, systemImage: "mappin.and.ellipse").font(.caption).foregroundStyle(muted) }
-                if isMe { Button(member?.bio?.isEmpty == false ? "Editar bio" : "Adicionar bio") { bio = member?.bio ?? ""; editingBio = true }.font(.subheadline) }
+                if uploading || service.busy { ProgressView() }
                 if let problem = service.problem { Text(problem).font(.caption).foregroundStyle(Tone.rose.ink) }
-                Text("Foto e banner aceitam imagem ou GIF.").font(.caption2).foregroundStyle(muted).opacity(isMe ? 1 : 0)
-            }.padding(.horizontal, 20).padding(.top, 8)
+            }.padding(.horizontal, 20).padding(.top, 12)
         }
     }
-
+    private func circleIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+            .frame(width: 42, height: 42).background(.black.opacity(0.35), in: Circle()).background(.ultraThinMaterial, in: Circle())
+    }
+    private func count(_ n: Int, _ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("\(n)").font(.system(.title3, design: .rounded).bold()).foregroundStyle(ink).contentTransition(.numericText())
+            Text(title).font(.caption).foregroundStyle(muted)
+        }
+    }
+    private func startEditing() {
+        draftName = member?.name ?? ""; draftHandle = member?.handle ?? ""; bio = member?.bio ?? ""; draftNote = member?.note ?? ""; editing = true
+    }
+    private var editSheet: some View {
+        NavigationStack {
+            Form {
+                Section("Nome") { TextField("Como aparece no perfil (aceita emoji e outros alfabetos)", text: $draftName) }
+                Section {
+                    HStack(spacing: 2) { Text("@").foregroundStyle(muted); TextField("sua.tag", text: $draftHandle).textInputAutocapitalization(.never).autocorrectionDisabled() }
+                } header: { Text("@tag") } footer: { Text("3 a 24 letras, números, ponto ou _. Única no Medellin; é como os amigos te acham na busca.") }
+                Section { TextField("Fale de você", text: $bio, axis: .vertical).lineLimit(3...6) } header: { Text("Bio") } footer: { Text("\(bio.count)/160") }
+                Section { TextField("Ex.: Bora treinar?", text: $draftNote) } header: { Text("Recado (balão na foto)") } footer: { Text("\(draftNote.count)/40") }
+            }
+            .softBackground().navigationTitle("Editar perfil").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { editing = false } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Salvar") {
+                        let n = draftName, h = draftHandle, b = bio, t = draftNote
+                        Task { await service.run { try await service.saveProfileCard(name: n.isEmpty ? (member?.name ?? "") : n, handle: h, bio: b, note: t) }; if service.problem == nil { editing = false } }
+                    }.fontWeight(.semibold).disabled(draftName.trimmingCharacters(in: .whitespaces).isEmpty || bio.count > 160 || draftNote.count > 40)
+                }
+            }
+        }
+    }
     private func stat(_ value: String, _ title: String) -> some View {
         VStack(spacing: 2) { Text(value).font(.system(.title3, design: .rounded).bold()).foregroundStyle(ink); Text(title).font(.caption).foregroundStyle(muted) }.frame(maxWidth: .infinity)
     }

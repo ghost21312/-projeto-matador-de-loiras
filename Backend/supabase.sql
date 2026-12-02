@@ -313,3 +313,7 @@ create table if not exists public.push_devices (
 alter table public.push_devices enable row level security;
 drop policy if exists "meus aparelhos" on public.push_devices;
 create policy "meus aparelhos" on public.push_devices for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+-- 1.0.16: perfil estilo rede social: @tag única e recado curto.
+alter table public.profiles add column if not exists handle text check (handle is null or handle ~ '^[a-z0-9._]{3,24}$');
+alter table public.profiles add column if not exists note text check (note is null or char_length(note) <= 40);
+create unique index if not exists profiles_handle_unique on public.profiles (handle) where handle is not null;

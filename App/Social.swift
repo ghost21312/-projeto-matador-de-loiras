@@ -54,14 +54,15 @@ extension ISO8601DateFormatter {
 
     func profile(_ id: String) -> MemberProfile? { service.members.first { $0.id == id } ?? known[id] }
     private func remember(_ list: [MemberProfile]) { for p in list { known[p.id] = p } }
-    static let fields = "id,name,color,avatar_path,banner_path,bio,city,interests"
+    static let fields = "id,name,color,avatar_path,banner_path,bio,city,interests,handle,note"
+    @Published var followingCount: [String: Int] = [:]
 
     // MARK: Perfis
     func search(_ text: String) async {
         let q = text.trimmingCharacters(in: .whitespaces)
         guard q.count >= 2, let safe = q.replacingOccurrences(of: "*", with: "").addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { results = []; return }
         do {
-            let list = try await service.rest("profiles?select=\(Self.fields)&name=ilike.*\(safe)*&limit=30", [MemberProfile].self)
+            let list = try await service.rest("profiles?select=\(Self.fields)&or=(name.ilike.*\(safe)*,handle.ilike.*\(safe.replacingOccurrences(of: "%40", with: ""))*)&limit=30", [MemberProfile].self)
             remember(list); results = list.filter { $0.id != service.userID }
             await loadCounts(results.map(\.id))
         } catch { problem = error.localizedDescription }
@@ -109,6 +110,10 @@ extension ISO8601DateFormatter {
         }
         if let f = try? await service.rest("follows?select=followee&followee=in.(\(list))", [F].self) {
             for id in ids { followers[id] = f.filter { $0.followee == id }.count }
+        }
+        struct G: Decodable { var follower: String }
+        if let g = try? await service.rest("follows?select=follower&follower=in.(\(list))", [G].self) {
+            for id in ids { followingCount[id] = g.filter { $0.follower == id }.count }
         }
     }
     func toggleFollow(_ id: String) async {

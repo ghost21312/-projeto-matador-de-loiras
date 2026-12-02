@@ -3,7 +3,7 @@ import UIKit
 
 struct GroupInfo: Codable, Equatable { var id: String; var code: String; var name: String }
 struct MemberProfile: Codable, Equatable, Identifiable, Hashable { var id: String; var name: String; var color: String
-    var city: String? = nil; var interests: [String]? = nil
+    var city: String? = nil; var interests: [String]? = nil; var handle: String? = nil; var note: String? = nil
     var avatar_path: String?; var banner_path: String?; var bio: String? }
 struct DailyStatus: Codable, Equatable { var user_id: String; var day: String; var points: Int; var done: [String]; var workout: String? }
 struct ScoreRow: Codable, Equatable { var user_id: String; var day: String; var points: Int; var possible: Int }
@@ -166,7 +166,7 @@ struct SharedPlan: Codable, Equatable, Identifiable {
         guard configured, let group else { return }
         let ids: [[String: String]] = try await rest("members?select=user_id&group_id=eq.\(group.id)", [[String: String]].self)
         let list = ids.compactMap { $0["user_id"] }.joined(separator: ",")
-        let profiles = list.isEmpty ? [] : try await rest("profiles?select=id,name,color,avatar_path,banner_path,bio&id=in.(\(list))", [MemberProfile].self)
+        let profiles = list.isEmpty ? [] : try await rest("profiles?select=id,name,color,avatar_path,banner_path,bio,handle,note&id=in.(\(list))", [MemberProfile].self)
         let year = Calendar.current.date(byAdding: .day, value: -370, to: .now) ?? .now
         let since = Database.key(year, .current)
         let rows = try await rest("scores?select=user_id,day,points,possible&group_id=eq.\(group.id)&day=gte.\(since)&order=day.asc", [ScoreRow].self)
@@ -264,6 +264,16 @@ struct SharedPlan: Codable, Equatable, Identifiable {
         fields[kind == "banner" ? "banner_path" : "avatar_path"] = path
         _ = try await raw("rest/v1/profiles", method: "POST", json: fields, headers: ["Prefer": "resolution=merge-duplicates,return=minimal"])
         if let old = kind == "banner" ? me.banner_path : me.avatar_path { _ = try? await raw("storage/v1/object/feed/" + old, method: "DELETE") }
+        try await refresh()
+    }
+    /// Nome personalizado, @tag, bio e recado do perfil.
+    func saveProfileCard(name: String, handle: String, bio: String, note: String) async throws {
+        guard let userID, let me else { return }
+        let tag = handle.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "." || $0 == "_" }
+        var body: [String: Any] = ["id": userID, "name": String(name.prefix(40)), "color": me.color, "bio": String(bio.prefix(160)), "note": String(note.prefix(40))]
+        body["handle"] = tag.count >= 3 ? String(tag.prefix(24)) : NSNull()
+        do { _ = try await raw("rest/v1/profiles", method: "POST", json: body, headers: ["Prefer": "resolution=merge-duplicates,return=minimal"]) }
+        catch Failure.server(409, _) { throw Failure.server(409, "Essa @tag já é de outra pessoa.") }
         try await refresh()
     }
     func saveBio(_ bio: String) async throws {
