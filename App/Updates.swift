@@ -23,7 +23,8 @@ struct UpdateManifest: Codable, Equatable {
               let items = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return false }
         return items.contains { $0.hasSuffix(".appex") }
     }()
-    static var sideInstalled: Bool { hasExtension }
+    /// SideInstaller assina com perfil embutido (embedded.mobileprovision); o Scarlet não deixa perfil.
+    static let sideInstalled: Bool = hasExtension || Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") != nil
     var full: URL { ipaSide ?? ipaFull ?? ipaLive ?? ipa }
     var plain: URL { ipaPlain ?? ipa }
     var page: URL?
@@ -31,7 +32,7 @@ struct UpdateManifest: Codable, Equatable {
     /// Padrão: a versão simples (instala com o Scarlet). A completa (tela de bloqueio ao vivo) só quando a pessoa ativa
     /// em Configurações → Atividades ao vivo, e volta sozinha para a simples se a instalação da completa não pegar.
     var download: URL {
-        Self.hasExtension ? full : plain
+        Self.sideInstalled ? full : plain
     }
     var notes: [String]
     var mandatory: Bool
@@ -220,24 +221,23 @@ struct UpdateOverlay: View {
                 switch updates.phase {
                 case .idle:
                     if updates.failedBefore(update) {
-                        Label(UpdateManifest.hasExtension ? "A última instalação não pegou. Tente de novo pelo SideInstaller." : "A última instalação não pegou. Toque em Atualizar com Scarlet: ele instala o pacote certo sozinho.", systemImage: "exclamationmark.triangle.fill")
+                        Label(UpdateManifest.sideInstalled ? "A última instalação não pegou. Tente de novo pelo SideInstaller." : "A última instalação não pegou. Toque em Atualizar com Scarlet: ele instala o pacote certo sozinho.", systemImage: "exclamationmark.triangle.fill")
                             .font(.caption).foregroundStyle(Tone.rose.ink)
                     }
-                    if UpdateManifest.hasExtension {
+                    // Cada pacote tem o seu botão: o completo atualiza pelo SideInstaller, o básico pelo Scarlet.
+                    if UpdateManifest.sideInstalled {
                         Button { updates.openInSideInstaller(update) } label: { Label("Atualizar com SideInstaller", systemImage: "square.stack.3d.up") }
                             .buttonStyle(SoftButtonStyle())
-                        Button { updates.openInScarlet(update) } label: { Label("Atualizar com Scarlet", systemImage: "arrow.down.app") }
-                            .buttonStyle(SoftButtonStyle(prominent: false))
                     } else {
                         Button { updates.openInScarlet(update) } label: { Label("Atualizar com Scarlet", systemImage: "arrow.down.app") }
                             .buttonStyle(SoftButtonStyle())
-                        Button { updates.openInSideInstaller(update) } label: { Label("Atualizar com SideInstaller", systemImage: "square.stack.3d.up") }
-                            .buttonStyle(SoftButtonStyle(prominent: false))
                     }
-                    Text("Um toque: o app abre o \(UpdateManifest.hasExtension ? "SideInstaller" : "Scarlet"), que baixa e instala sozinho. Seus dados continuam.")
+                    Text("Um toque: o app abre o \(UpdateManifest.sideInstalled ? "SideInstaller" : "Scarlet"), que baixa e instala sozinho. Seus dados continuam.")
                         .font(.caption).foregroundStyle(muted)
-                    Button("Salvar IPA em Arquivos") { updates.install(update) }
-                        .font(.subheadline).frame(maxWidth: .infinity).foregroundStyle(accentInk)
+                    if updates.failedBefore(update) {
+                        Button("Salvar IPA em Arquivos") { updates.install(update) }
+                            .font(.subheadline).frame(maxWidth: .infinity).foregroundStyle(accentInk)
+                    }
                 case .downloading:
                     VStack(alignment: .leading, spacing: 8) {
                         ProgressView(value: updates.progress).tint(accent).scaleEffect(x: 1, y: 2.2, anchor: .center).padding(.vertical, 4)
