@@ -66,3 +66,22 @@ final class DailyScoreTests: XCTestCase {
         XCTAssertEqual(DailyScore.winners(["arthur": 0]), [])
     }
 }
+
+final class CompetitionScoreTests: XCTestCase {
+    func testSmallPlanCannotReachHundredAndCareWeighsLess() {
+        let wake = Habit(name: "Acordar", symbol: "", unit: "registro", goal: 1, area: 3)
+        let skin = Habit(name: "Cuidados com a pele", symbol: "", unit: "vez", goal: 1, area: 1)
+        let run = Habit(name: "Corrida", symbol: "", unit: "feito", goal: 1, area: 1)
+        let t = Date(timeIntervalSince1970: 1_796_000_000)
+        func e(_ h: Habit) -> Entry { Entry(habit: h.id, time: t, loggedAt: t) }
+        // Plano pequeno (3 metas): fez tudo, mas o mínimo de 20 pesos limita.
+        let small = Day(plan: [wake, skin, run], entries: [e(wake), e(skin), e(run)])
+        XCTAssertEqual(DailyScore.score(day: small, date: t, slots: [], rules: .competition).points, 28) // (2+0,5+3)/20
+        // Acordar + corrida vale mais que acordar + pele.
+        let a = DailyScore.score(day: Day(plan: [wake, skin, run], entries: [e(wake), e(run)]), date: t, slots: [], rules: .competition).points
+        let b = DailyScore.score(day: Day(plan: [wake, skin, run], entries: [e(wake), e(skin)]), date: t, slots: [], rules: .competition).points
+        XCTAssertGreaterThan(a, b)
+        XCTAssertEqual(DailyScore.categoryWeight(skin), 0.5)
+        XCTAssertEqual(DailyScore.categoryWeight(run), 3)
+    }
+}

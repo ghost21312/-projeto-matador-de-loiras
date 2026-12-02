@@ -10,7 +10,7 @@ struct Today: View {
     @State private var blocked:Habit?
     @State private var running=false
     @ObservedObject private var tracker=RunTracker.shared
-    var score:DailyScore.Result { DailyScore.score(day:d,date:date,slots:store.db.slots) }
+    var score:DailyScore.Result { DailyScore.score(day:d,date:date,slots:store.db.slots,rules:.competition) }
     @Namespace private var cards
     func tone(_ h:Habit)->Tone {
         switch h.role{
@@ -44,6 +44,13 @@ struct Today: View {
             return today.first{ let t=FoodSearch.normalize($0.title); return t.contains("academia") || t.contains("treino") || t.contains("musculacao") }
         }
         return nil
+    }
+    /// Quanto o hábito vale no dia (regras da competição).
+    func worth(_ h:Habit)->Int {
+        let rules=ScoreRules.competition
+        let total=max(rules.minPlanWeight,d.scored.reduce(0.0){$0+max(0,$1.weight)*DailyScore.categoryWeight($1)})
+        guard total>0 else { return 0 }
+        return Int((100*max(0,h.weight)*DailyScore.categoryWeight(h)/total).rounded())
     }
     /// Ordem do dia: pelo horário na agenda; sem horário no meio; Sono por último.
     func sortKey(_ h:Habit)->Int {
@@ -85,6 +92,7 @@ struct Today: View {
                     if let slot=relatedSlot(h){Text(slot.clock).monospacedDigit();Text("·")}
                     Text("\(d.count(h))/\(d.target(h)) \(h.unit)").contentTransition(.numericText())
                 }.font(.subheadline).foregroundStyle(muted)
+                if !h.limit { Text("vale \(worth(h)) pts").font(.caption2.weight(.semibold)).foregroundStyle(accentInk.opacity(0.8)) }
                 if h.role=="Água" || h.limit{
                     let records=d.entries.filter{$0.habit==h.id}
                     let volume=records.reduce(0){$0+($1.volumeML ?? (h.limit ? store.db.profile.coffee:store.db.profile.glass))}

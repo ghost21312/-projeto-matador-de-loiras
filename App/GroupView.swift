@@ -38,7 +38,7 @@ struct GroupView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) { IconBadge(symbol: "trophy.fill", tone: .sand, size: 44); Text("Ranking com amigos").font(.headline).foregroundStyle(ink) }
             Text("O ranking e o feed precisam do servidor do grupo. Quando ele estiver ativo, este espaço liga sozinho, sem instalar nada.").font(.subheadline).foregroundStyle(muted)
-            LabeledContent("Seus pontos hoje") { Text("\(DailyScore.score(day: store.db.day(.now), date: .now, slots: store.db.slots).points) pts").bold() }
+            LabeledContent("Seus pontos hoje") { Text("\(DailyScore.score(day: store.db.day(.now), date: .now, slots: store.db.slots, rules: .competition).points) pts").bold() }
         }.panel()
     }
 

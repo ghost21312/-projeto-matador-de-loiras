@@ -119,3 +119,9 @@ corpo, notas de 0 a 10 das áreas da vida (são autoavaliação e virariam incen
   [Tom's Guide](https://www.tomsguide.com/news/apple-watch-activity-challenge-flaw)).
 - Desafios do Habitify: [blog](https://habitify.me/blog/join-a-habitify-challenge).
 - Supabase, pausa do plano grátis: [docs](https://supabase.com/docs/guides/platform/free-project-pausing).
+
+## Regras v2 (1.0.10)
+- Cada meta tem peso pelo tipo: treino/corrida/abdômen 3; acordar, sono, alimentação, trabalho e estudo 2; água 1,5; autocuidado (pele, cabelo, higiene) 0,5; outras 1 (vezes o peso escolhido no hábito).
+- Plano mínimo de 20 pesos: quem tem poucas metas não chega a 100 marcando duas coisas.
+- Cada card em Hoje mostra quanto vale ("vale N pts").
+- Os pontos de hoje e dos dois dias anteriores são recalculados e reenviados ao grupo ao abrir a versão nova.

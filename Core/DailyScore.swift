@@ -16,6 +16,13 @@ struct ScoreRules: Codable, Equatable {
     var nextDayDeadlineHours = 12
     /// Modo reduzido limita o dia (evita usar metas pela metade para empatar com quem fez o plano cheio).
     var reducedCap = 70
+    /// Plano mínimo (em pesos): quem tem poucas metas não chega a 100 marcando duas coisas.
+    var minPlanWeight = 0.0
+    /// Peso pelo tipo de meta (treino vale mais que autocuidado).
+    var categoryWeights = false
+
+    /// Regras da competição do grupo (v2, desde a 1.0.10).
+    static let competition = ScoreRules(version: 2, minPlanWeight: 20, categoryWeights: true)
 }
 
 enum Punctuality: Equatable { case onTime, late, blocked }
@@ -59,7 +66,7 @@ enum DailyScore {
         var lines: [Line] = []
         var earned = 0.0, total = 0.0
         for habit in day.scored.sorted(by: { $0.id.uuidString < $1.id.uuidString }) {
-            let weight = max(0, habit.weight)
+            let weight = max(0, habit.weight) * (rules.categoryWeights ? categoryWeight(habit) : 1)
             guard weight > 0 else { continue }
             let entries = day.entries.filter { $0.habit == habit.id }
                 .filter { ($0.loggedAt ?? $0.time) <= deadline }
@@ -79,9 +86,21 @@ enum DailyScore {
             total += weight
         }
         guard total > 0 else { return Result(points: 0, possible: 0, lines: lines) }
+        total = max(total, rules.minPlanWeight)
         let cap = day.reduced ? min(rules.reducedCap, rules.maxPerDay) : rules.maxPerDay
         let points = Int((Double(rules.maxPerDay) * earned / total).rounded(.toNearestOrAwayFromZero))
         return Result(points: min(points, cap), possible: cap, lines: lines)
+    }
+
+    /// Peso pelo tipo: treino/corrida 3; acordar, sono, alimentação, trabalho e estudo 2; água 1,5; autocuidado 0,5; resto 1.
+    static func categoryWeight(_ h: Habit) -> Double {
+        let n = FoodSearch.normalize(h.role + " " + h.name)
+        func any(_ keys: [String]) -> Bool { keys.contains { n.contains($0) } }
+        if any(["academia", "treino", "muscula", "corrid", "correr", "esporte", "futebol", "natacao", "abdom", "cardio", "caminhad", "bike", "pedal"]) { return 3 }
+        if any(["pele", "skincare", "cabelo", "unha", "bigode", "barba", "higiene", "protetor", "roupa", "calcado", "perfume", "hidrata"]) { return 0.5 }
+        if any(["acordar", "sono", "dormir", "aliment", "refei", "trabalh", "estud", "projeto", "leitura", "ler ", "curso", "faculdade", "escola"]) { return 2 }
+        if n.contains("agua") { return 1.5 }
+        return 1
     }
 
     /// Semana de domingo a sábado que contém `date`.
