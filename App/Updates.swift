@@ -128,6 +128,13 @@ struct RemoteConfig: Codable, Equatable {
         task.resume()
     }
     /// Tenta o atalho do Scarlet; o caminho garantido é o menu Compartilhar com o arquivo baixado.
+    /// Um toque: o SideInstaller baixa e instala a versão completa (link oficial do app: sideinstaller://install?url=…).
+    func openInSideInstaller(_ update: UpdateManifest) {
+        let link = update.download.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? update.download.absoluteString
+        guard let url = URL(string: "sideinstaller://install?url=" + link) else { return }
+        UserDefaults.standard.set(update.build, forKey: "mdl.update.triedBuild")
+        UIApplication.shared.open(url)
+    }
     func openInScarlet(_ update: UpdateManifest, plain: Bool = false) {
         let d = UserDefaults.standard
         if plain { d.set(true, forKey: "mdl.update.liveFailed") }
@@ -199,9 +206,11 @@ struct UpdateOverlay: View {
                 switch updates.phase {
                 case .idle:
                     if UpdateManifest.sideInstalled {
-                        Button { updates.install(update) } label: { Label("Baixar atualização", systemImage: "arrow.down.circle.fill") }
+                        Button { updates.openInSideInstaller(update) } label: { Label("Atualizar pelo SideInstaller", systemImage: "arrow.down.app.fill") }
                             .buttonStyle(SoftButtonStyle())
-                        Text("Depois de baixar, toque em Outras opções e escolha o SideInstaller (ou salve em Arquivos e importe nele). Seus dados continuam.").font(.caption).foregroundStyle(muted)
+                        Text("Abre o SideInstaller já instalando a versão nova (ligue o LocalDevVPN se ele pedir). Seus dados continuam.").font(.caption).foregroundStyle(muted)
+                        Button("Não abriu? Baixar e abrir no SideInstaller") { updates.install(update) }
+                            .font(.subheadline).frame(maxWidth: .infinity).foregroundStyle(accentInk)
                     } else {
                     Button { updates.openInScarlet(update) } label: { Label("Atualizar pelo Scarlet", systemImage: "arrow.down.app.fill") }
                         .buttonStyle(SoftButtonStyle())
