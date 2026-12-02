@@ -288,6 +288,7 @@ struct RunView: View {
                     }
                 }
                 if !social.live.isEmpty { groupPanel }
+                SpotifyMiniPlayer()
                 if let problem = tracker.problem { Text(problem).font(.caption).foregroundStyle(Tone.rose.ink).multilineTextAlignment(.center) }
                 HStack(spacing: 12) {
                     switch tracker.state {
@@ -346,6 +347,7 @@ struct RunView: View {
 
 /// Resumo da corrida: mapa do percurso, métricas e parciais por km.
 struct RunSummary: View {
+    @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
     var run: RunRecord
     @State private var shareImage: SharedImage?
@@ -380,6 +382,9 @@ struct RunSummary: View {
                                 }
                             }
                         }.panel()
+                    }
+                    SoundtrackSection(start: run.start, end: run.end, saved: store.db.runs?.first { $0.id == run.id }?.tracks ?? run.tracks) { list in
+                        store.save { db in if let i = db.runs?.firstIndex(where: { $0.id == run.id }) { db.runs?[i].tracks = list } }
                     }
                     Button { Task { shareImage = await RunShareImage.make(run) } } label: {
                         Label("Compartilhar imagem do percurso", systemImage: "square.and.arrow.up")

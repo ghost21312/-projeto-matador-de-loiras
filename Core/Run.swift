@@ -21,6 +21,8 @@ struct RunRecord: Codable, Identifiable, Equatable {
     var splits: [Double]
     var elevationGain: Double
     var kcal: Int?
+    /// Músicas tocadas durante a corrida (Spotify).
+    var tracks: [MusicTrack]? = nil
     var paceSecondsPerKm: Double? { distance >= 50 ? duration / (distance / 1000) : nil }
 }
 
@@ -86,5 +88,24 @@ enum RunMath {
         let d = distance(points), gain = elevationGain(points)
         return RunRecord(start: start, end: end, duration: duration, distance: d, points: points, splits: splits(points),
                          elevationGain: gain, kcal: calories(distance: d, duration: duration, elevationGain: gain, weightKg: weightKg))
+    }
+}
+
+/// Música tocada durante uma corrida ou treino.
+struct MusicTrack: Codable, Equatable, Hashable {
+    var title: String
+    var artist: String
+    var artistID: String?
+    var image: String?
+    var url: String?
+    var playedAt: Date
+    var genres: [String]?
+}
+enum MusicStats {
+    /// Mais tocada (repetições), artista mais ouvido e estilo mais ouvido.
+    static func top(_ tracks: [MusicTrack]) -> (track: MusicTrack?, artist: String?, genre: String?) {
+        func most<T: Hashable>(_ items: [T]) -> T? { Dictionary(items.map { ($0, 1) }, uniquingKeysWith: +).max { $0.value < $1.value }?.key }
+        let key = most(tracks.map { "\($0.title)|\($0.artist)" })
+        return (tracks.first { "\($0.title)|\($0.artist)" == key }, most(tracks.map(\.artist)), most(tracks.flatMap { $0.genres ?? [] }))
     }
 }

@@ -93,6 +93,8 @@ struct Workout: Codable, Equatable, Identifiable {
     var exercises: [WorkoutExercise]
     var vigorous = false
     var kcal: Int?
+    /// Músicas tocadas durante o treino (Spotify).
+    var tracks: [MusicTrack]? = nil
     var doneSets: Int { exercises.flatMap(\.sets).filter(\.done).count }
     /// Volume = soma de carga × repetições das séries feitas (kg).
     var volume: Double { exercises.flatMap(\.sets).filter(\.done).reduce(0) { $0 + ($1.weight ?? 0) * Double($1.reps) } }

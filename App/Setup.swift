@@ -115,7 +115,9 @@ struct Settings: View {
                 if #available(iOS 26.0,*){NavigationLink{Alarms()}label:{Label("Alarmes",systemImage:"alarm")}}
                 #endif
                 NavigationLink{AISettings()}label:{Label("Inteligência artificial",systemImage:"sparkle")}
-                NavigationLink{BackupView()}label:{Label("Backup e restauração",systemImage:"externaldrive")}
+                NavigationLink{CloudAccountView()}label:{LabeledContent{Text(CloudAccount.shared.signedIn ? "@"+CloudAccount.shared.username : "Criar")}label:{Label("Conta e backup na nuvem",systemImage:"person.crop.circle.badge.checkmark")}}
+                NavigationLink{IntegrationsView()}label:{Label("Integrações",systemImage:"square.grid.2x2")}
+                NavigationLink{BackupView()}label:{Label("Backup em arquivo",systemImage:"externaldrive")}
                 Button{redo=true}label:{Label("Refazer configuração inicial",systemImage:"arrow.counterclockwise")}
                 if FileManager.default.fileExists(atPath:store.url.path) { ShareLink(item:store.url){Label("Exportar dados pessoais",systemImage:"square.and.arrow.up")} }
             }

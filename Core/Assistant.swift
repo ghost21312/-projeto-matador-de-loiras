@@ -12,7 +12,16 @@ struct AssistantBlock: Codable, Equatable {
     /// Compromisso de um dia só (barbeiro, médico…): "aaaa-mm-dd". Sem data = repete nos dias de `days`.
     var date: String?
     var oneOffDate: Date? {
-        guard let date else { return nil }
+        guard let date else {
+            // A IA às vezes esquece a data: corte, médico, dentista… com até 1 dia na semana é compromisso único.
+            let t = title.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+            let words = ["cabelo", "corte", "barbeir", "medic", "dentist", "consulta", "exame", "reuniao", "entrevista"]
+            guard days.count <= 1, words.contains(where: { t.contains($0) }) else { return nil }
+            let cal = Calendar(identifier: .gregorian)
+            let today = cal.startOfDay(for: Date())
+            return (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: today) }
+                .first { days.isEmpty || days.contains(cal.component(.weekday, from: $0)) }
+        }
         let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
         return f.date(from: date)
     }

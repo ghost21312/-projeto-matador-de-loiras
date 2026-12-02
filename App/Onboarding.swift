@@ -8,6 +8,7 @@ struct Onboarding: View {
     @Environment(\.dismiss) var dismiss
     var redoing = false
     @State private var restoring = false
+    @State private var cloud = false
     @StateObject private var permissions = PermissionCenter()
 
     enum Step: Hashable {
@@ -182,6 +183,11 @@ struct Onboarding: View {
                 .padding(18).background(.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous)).shadow(color: .black.opacity(0.05), radius: 10, y: 4)
                 .onSubmit { if canContinue { go(1) } }.accessibilityIdentifier("nome")
             if !redoing {
+                Button { cloud = true } label: {
+                    Label("Já tenho conta: entrar e restaurar", systemImage: "person.crop.circle.badge.checkmark").font(.headline)
+                        .frame(maxWidth: .infinity).padding(14).background(mint, in: RoundedRectangle(cornerRadius: 18, style: .continuous)).foregroundStyle(accentInk)
+                }.padding(.top, 10)
+                .sheet(isPresented: $cloud) { NavigationStack { CloudAccountView().toolbar { Button("Fechar") { cloud = false } } }.environmentObject(store) }
                 Button { restoring = true } label: {
                     Label("Já usava o Medellin? Receber transferência", systemImage: "arrow.counterclockwise.circle").font(.subheadline.weight(.semibold))
                 }.padding(.top, 6)

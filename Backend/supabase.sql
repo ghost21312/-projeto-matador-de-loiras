@@ -416,3 +416,15 @@ begin
   ) then raise exception 'Alteração de convite inválida'; end if;
   return new;
 end $$;
+
+-- 1.0.20: backup na nuvem por conta (cada pessoa só lê e grava a própria pasta).
+insert into storage.buckets (id, name, public, file_size_limit) values ('backups', 'backups', false, 209715200)
+on conflict (id) do update set public = false, file_size_limit = 209715200;
+drop policy if exists "backup proprio ler" on storage.objects;
+create policy "backup proprio ler" on storage.objects for select to authenticated using (bucket_id = 'backups' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "backup proprio gravar" on storage.objects;
+create policy "backup proprio gravar" on storage.objects for insert to authenticated with check (bucket_id = 'backups' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "backup proprio trocar" on storage.objects;
+create policy "backup proprio trocar" on storage.objects for update to authenticated using (bucket_id = 'backups' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "backup proprio apagar" on storage.objects;
+create policy "backup proprio apagar" on storage.objects for delete to authenticated using (bucket_id = 'backups' and (storage.foldername(name))[1] = auth.uid()::text);

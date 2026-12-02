@@ -140,7 +140,7 @@ enum FullTransferIO {
         for rel in fm.subpaths(atPath: root.path) ?? [] {
             var isDir: ObjCBool = false
             let url = root.appending(path: rel)
-            guard fm.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue, !rel.hasPrefix("tmp"), let data = try? Data(contentsOf: url) else { continue }
+            guard fm.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue, !rel.hasPrefix("tmp"), !rel.hasPrefix("copias"), let data = try? Data(contentsOf: url) else { continue }
             files[rel] = data
         }
         let domain = UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "") ?? [:]
@@ -153,7 +153,8 @@ enum FullTransferIO {
         return url
     }
     /// Substitui tudo desta instalação pelo conteúdo da transferência.
-    @MainActor static func restore(_ data: Data) throws -> Int {
+    @MainActor static func restore(_ data: Data, keepSession: Bool = false) throws -> Int {
+        let session = (GroupService.shared.refreshToken, GroupService.shared.userID)
         var archive: FullTransfer
         do { archive = try PropertyListDecoder().decode(FullTransfer.self, from: data) }
         catch { throw Failure("Esse não é um arquivo de transferência do Medellin (\(data.count / 1024) KB). Escolha o arquivo Medellin-transferencia-….medellin.") }
@@ -182,6 +183,7 @@ enum FullTransferIO {
             UserDefaults.standard.setPersistentDomain(merged, forName: id)
         }
         for (account, value) in archive.keychain { _ = Credential.set(value, account) }
+        if keepSession { GroupService.shared.keepSession(refresh: session.0, user: session.1) }
         Store.shared.reloadFromDisk()
         GroupService.shared.adoptRestoredSession()
         return archive.files.count

@@ -342,6 +342,7 @@ struct ActiveWorkout: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         header(workout)
+                        SpotifyMiniPlayer()
                         ForEach(workout.exercises.indices, id: \.self) { i in
                             if let g = workout.exercises[i].group, i == 0 || workout.exercises[i - 1].group != g {
                                 Text(g).font(.title3.bold()).foregroundStyle(ink).padding(.top, i == 0 ? 0 : 8)
@@ -510,6 +511,9 @@ struct WorkoutSummary: View {
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).panel()
                     MuscleMap(volume: TrainingMath.muscleVolume([workout], from: .distantPast, to: .distantFuture)).panel()
+                    SoundtrackSection(start: workout.start, end: workout.end ?? .now, saved: store.db.training?.workouts.first { $0.id == workout.id }?.tracks ?? workout.tracks) { list in
+                        store.save { db in if let i = db.training?.workouts.firstIndex(where: { $0.id == workout.id }) { db.training?.workouts[i].tracks = list } }
+                    }
                 }.padding()
             }
             .background(paper)

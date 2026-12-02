@@ -48,6 +48,8 @@ struct RemoteConfig: Codable, Equatable {
     var supabaseKey: String?
     /// IA pelo servidor do grupo (a chave do Gemini fica no Supabase).
     var aiProxy: Bool?
+    /// Client ID público do app Spotify (login PKCE, sem segredo).
+    var spotifyClientID: String?
 }
 
 @MainActor final class UpdateCenter: ObservableObject {

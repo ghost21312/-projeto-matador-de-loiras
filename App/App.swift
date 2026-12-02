@@ -146,6 +146,7 @@ import BackgroundTasks
                         await social.publish(city:UserDefaults.standard.string(forKey:"mdl.city"),interests:store.db.habits.filter(\.enabled).map(\.name))
                     }
                 case .background:
+                    CloudAccount.shared.autoBackup()
                     if store.db.notify?.faceLock == true { appLocked = true }
                     MDLApp.scheduleRefresh()
                 default: break

@@ -55,6 +55,7 @@ struct SharedPlan: Codable, Equatable, Identifiable {
         if base != parsed || key != k { access = nil }
         base = parsed; key = k; configured = true
         UserDefaults.standard.set(config.aiProxy == true, forKey: "mdl.ai.proxy")
+        if let spotify = config.spotifyClientID { UserDefaults.standard.set(spotify, forKey: "mdl.spotify.remoteClient") }
         if group == nil, let data = UserDefaults.standard.data(forKey: "mdl.group.info") { group = try? JSONDecoder().decode(GroupInfo.self, from: data) }
     }
 
@@ -84,6 +85,22 @@ struct SharedPlan: Codable, Equatable, Identifiable {
             let data = try await raw("auth/v1/signup", method: "POST", json: ["data": [String: String]()], auth: false)
             return try storeSession(data)
         }
+    }
+    /// Entra numa conta com usuário e senha (mesmo id em qualquer instalação).
+    func signIn(email: String, password: String) async throws {
+        do {
+            let data = try await raw("auth/v1/token?grant_type=password", method: "POST", json: ["email": email, "password": password], auth: false)
+            _ = try storeSession(data)
+        } catch Failure.server(let code, _) where code == 400 {
+            throw Failure.server(400, "Usuário ou senha incorretos.")
+        }
+    }
+    /// Sessão atual (para não ser trocada por uma antiga ao restaurar um backup).
+    var refreshToken: String { Credential.get("sb.refresh") }
+    func keepSession(refresh: String, user: String?) {
+        if !refresh.isEmpty { _ = Credential.set(refresh, "sb.refresh") }
+        if let user { userID = user; UserDefaults.standard.set(user, forKey: "mdl.group.user") }
+        access = nil
     }
     private func storeSession(_ data: Data) throws -> String {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
