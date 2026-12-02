@@ -330,3 +330,79 @@ end $$;
 drop trigger if exists validate_invite_transition on public.run_invites;
 create trigger validate_invite_transition before update on public.run_invites
 for each row execute function public.validate_invite_transition();
+
+-- Pareamento de um Web Push com a conta anônima já autenticada no app.
+create table if not exists public.push_pair_codes (
+  code uuid primary key default gen_random_uuid(),
+  user_id uuid not null unique default auth.uid() references auth.users on delete cascade,
+  expires_at timestamptz not null default now() + interval '10 minutes'
+);
+alter table public.push_pair_codes enable row level security;
+create or replace function public.create_push_pair_code() returns uuid
+language plpgsql security definer set search_path = public as $$
+declare result uuid;
+begin
+  if auth.uid() is null then raise exception 'Autenticação necessária'; end if;
+  insert into push_pair_codes(user_id) values(auth.uid())
+    on conflict(user_id) do update set code=gen_random_uuid(), expires_at=now()+interval '10 minutes'
+    returning code into result;
+  return result;
+end $$;
+revoke all on function public.create_push_pair_code() from public;
+grant execute on function public.create_push_pair_code() to authenticated;
+
+create table if not exists public.web_push_devices (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users on delete cascade,
+  endpoint text not null unique,
+  subscription jsonb not null
+);
+alter table public.web_push_devices enable row level security;
+create or replace function public.claim_web_push(code_input uuid, device jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare owner_id uuid;
+begin
+  delete from push_pair_codes where code=code_input and expires_at>now() returning user_id into owner_id;
+  if owner_id is null then raise exception 'Código inválido ou expirado'; end if;
+  insert into web_push_devices(user_id,endpoint,subscription) values(owner_id,device->>'endpoint',device)
+    on conflict(endpoint) do update set user_id=excluded.user_id, subscription=excluded.subscription;
+end $$;
+revoke all on function public.claim_web_push(uuid,jsonb) from public, anon, authenticated;
+grant execute on function public.claim_web_push(uuid,jsonb) to service_role;
+
+create extension if not exists pg_net;
+create or replace function public.send_social_event() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare secret text;
+begin
+  select decrypted_secret into secret from vault.decrypted_secrets where name='social_push_secret';
+  if secret is not null then
+    perform net.http_post(
+      url:='https://owlcyhopdifljtlybucw.supabase.co/functions/v1/social-push',
+      headers:=jsonb_build_object('Content-Type','application/json','x-event-secret',secret),
+      body:=jsonb_build_object('table',tg_table_name,'type',tg_op,'record',to_jsonb(new),'old_record',to_jsonb(old))
+    );
+  end if;
+  return new;
+end $$;
+revoke all on function public.send_social_event() from public;
+drop trigger if exists social_event on public.run_invites;
+create trigger social_event after insert or update of status on public.run_invites for each row execute function public.send_social_event();
+drop trigger if exists social_event on public.follows;
+create trigger social_event after insert on public.follows for each row execute function public.send_social_event();
+drop trigger if exists social_event on public.stars;
+create trigger social_event after insert on public.stars for each row execute function public.send_social_event();
+
+-- Evita repetição concorrente sem modificar os convites já existentes.
+create or replace function public.prevent_duplicate_invite() returns trigger language plpgsql set search_path = public as $$
+begin
+  perform pg_advisory_xact_lock(hashtextextended(new.from_user::text || new.to_user::text, 0));
+  if exists(select 1 from run_invites where from_user=new.from_user and to_user=new.to_user
+      and kind=new.kind and date_trunc('minute',start_at)=date_trunc('minute',new.start_at)
+      and status in ('pending','accepted')) then
+    raise exception 'Já existe um convite para essa pessoa nesse horário.';
+  end if;
+  return new;
+end $$;
+drop trigger if exists prevent_duplicate_invite on public.run_invites;
+create trigger prevent_duplicate_invite before insert on public.run_invites for each row execute function public.prevent_duplicate_invite();

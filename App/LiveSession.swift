@@ -388,18 +388,12 @@ struct LiveActivitySettings: View {
                 LabeledContent("Extensão no app") { Text(LiveSession.extensionInstalled ? "Instalada" : "Não instalada").foregroundStyle(LiveSession.extensionInstalled ? accentInk : Tone.rose.ink) }
                 LabeledContent("Permitido pelo iPhone") { Text(LiveSession.systemAllows ? "Sim" : "Não").foregroundStyle(LiveSession.systemAllows ? accentInk : Tone.rose.ink) }
                 if !LiveSession.extensionInstalled {
-                    Text("Esta instalação não tem a tela de bloqueio ao vivo. Na próxima atualização, use “Atualizar pelo Scarlet” (versão completa).").font(.caption).foregroundStyle(muted)
+                    Text("Esta instalação não tem a tela de bloqueio ao vivo. Na próxima atualização, use “Atualizar com SideInstaller” para instalar a versão completa.").font(.caption).foregroundStyle(muted)
                 } else if !LiveSession.systemAllows {
                     Text("Ative em Ajustes → Medellin → Atividades ao Vivo.").font(.caption).foregroundStyle(muted)
                     Button("Abrir Ajustes") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
                 }
             } header: { Text("Status") }
-            Section {
-                Toggle("Baixar a versão completa nas atualizações", isOn: Binding(get: { UserDefaults.standard.bool(forKey: "mdl.update.live") },
-                                                                                  set: { UserDefaults.standard.set($0, forKey: "mdl.update.live"); UserDefaults.standard.set(false, forKey: "mdl.update.liveFailed") }))
-                Text("Experimental: a versão completa traz a tela de bloqueio ao vivo, mas o Scarlet pode não instalar (o app continua na versão anterior). Se isso acontecer, o Medellin volta sozinho para a versão simples.")
-                    .font(.caption).foregroundStyle(muted)
-            } header: { Text("Versão do app") }
             Section("No Medellin") {
                 Toggle("Ativar atividades ao vivo", isOn: $enabled)
                 Toggle("Corrida na tela de bloqueio", isOn: $run).disabled(!enabled)

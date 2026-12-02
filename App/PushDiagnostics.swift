@@ -112,8 +112,30 @@ struct PushDiagnosticsView: View {
     @State private var provision = ProvisionInfo.load()
     @State private var settings: UNNotificationSettings?
     @State private var target: String?
+    @State private var pairingCode: String?
+    @State private var pairMessage: String?
     var body: some View {
         List {
+            Section("Notificações pelo site") {
+                Text("Adicione o site do Medellin à Tela de Início pelo Safari. Abra o ícone, cole o código e permita os avisos.")
+                Link("Abrir site do Medellin", destination: URL(string: "https://medellin-iphone.vercel.app/")!)
+                Button("Gerar código de pareamento") {
+                    Task {
+                        do {
+                            let data = try await GroupService.shared.raw("rest/v1/rpc/create_push_pair_code", method: "POST", json: [String: String]())
+                            pairingCode = try JSONDecoder().decode(String.self, from: data)
+                            pairMessage = nil
+                        } catch {
+                            pairingCode = nil
+                            pairMessage = "O servidor ainda não disponibilizou o pareamento para esta conta."
+                        }
+                    }
+                }
+                if let pairingCode {
+                    Button("Copiar código · válido por 10 min") { UIPasteboard.general.string = pairingCode }
+                }
+                if let pairMessage { Text(pairMessage).font(.caption) }
+            }
             Section("1. Assinatura do app") {
                 if !provision.found {
                     Text("Sem perfil embutido no app (embedded.mobileprovision). Sem ele o iOS não libera push remoto.").foregroundStyle(Tone.rose.ink)

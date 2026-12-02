@@ -21,10 +21,7 @@ struct UpdateManifest: Codable, Equatable {
     /// Padrão: a versão simples (instala com o Scarlet). A completa (tela de bloqueio ao vivo) só quando a pessoa ativa
     /// em Configurações → Atividades ao vivo, e volta sozinha para a simples se a instalação da completa não pegar.
     var download: URL {
-        if Self.sideInstalled { return ipaFull ?? ipaLive ?? ipa }
-        let d = UserDefaults.standard
-        let wantsLive = d.bool(forKey: "mdl.update.live") && !d.bool(forKey: "mdl.update.liveFailed")
-        return wantsLive ? (ipaLive ?? ipaPlain ?? ipa) : (ipaPlain ?? ipa)
+        Self.sideInstalled ? (ipaFull ?? ipaLive ?? ipa) : (ipaPlain ?? ipa)
     }
     var notes: [String]
     var mandatory: Bool
@@ -58,9 +55,6 @@ struct RemoteConfig: Codable, Equatable {
     /// Atualização maior que o build instalado e não adiada pelo usuário (obrigatórias nunca são adiadas).
     var pending: UpdateManifest? {
         guard let latest, latest.build > installedBuild else { return nil }
-        // Tentou a completa e o app continua no build antigo: usa a simples dali em diante (evita o loop).
-        let d = UserDefaults.standard
-        if d.integer(forKey: "mdl.update.triedBuild") >= latest.build, d.bool(forKey: "mdl.update.triedLive") { d.set(true, forKey: "mdl.update.liveFailed") }
         return latest.mandatory || latest.build > skipped ? latest : nil
     }
     var available: Bool { (latest?.build ?? 0) > installedBuild }
@@ -136,12 +130,7 @@ struct RemoteConfig: Codable, Equatable {
         UserDefaults.standard.set(update.build, forKey: "mdl.update.triedBuild")
         UIApplication.shared.open(url)
     }
-    func openInScarlet(_ update: UpdateManifest, plain: Bool = false) {
-        let d = UserDefaults.standard
-        if plain { d.set(true, forKey: "mdl.update.liveFailed") }
-        // Lembra a tentativa: se o app abrir de novo com o build antigo, a versão completa não instalou.
-        d.set(update.build, forKey: "mdl.update.triedBuild")
-        d.set(update.download == update.ipaLive && update.ipaLive != update.ipaPlain, forKey: "mdl.update.triedLive")
+    func openInScarlet(_ update: UpdateManifest) {
         guard let scarlet = URL(string: "scarlet://install=" + (update.ipaPlain ?? update.ipa).absoluteString) else { return }
         UIApplication.shared.open(scarlet)
     }

@@ -3,20 +3,8 @@
 const URL_BASE = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const KEY_ID = Deno.env.get("APNS_KEY_ID") ?? "", TEAM = Deno.env.get("APNS_TEAM_ID") ?? "", P8 = Deno.env.get("APNS_P8") ?? "";
+import { jwt, KEY_ID, TEAM, P8 } from "../_shared/apns.ts";
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { "Content-Type": "application/json" } });
-const b64url = (buf: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-
-async function jwt(): Promise<string> {
-  const pem = P8.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
-  const der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0));
-  const key = await crypto.subtle.importKey("pkcs8", der, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
-  const head = b64url(new TextEncoder().encode(JSON.stringify({ alg: "ES256", kid: KEY_ID })));
-  const body = b64url(new TextEncoder().encode(JSON.stringify({ iss: TEAM, iat: Math.floor(Date.now() / 1000) })));
-  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(`${head}.${body}`));
-  return `${head}.${body}.${b64url(sig)}`;
-}
-
 Deno.serve(async (req) => {
   const auth = req.headers.get("Authorization") ?? "";
   const who = await fetch(`${URL_BASE}/auth/v1/user`, { headers: { apikey: ANON, Authorization: auth } });

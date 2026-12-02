@@ -47,19 +47,18 @@ enum NotificationPlanner {
             for slot in db.slots where slot.remind && slot.applies(day,calendar:calendar) {
                 let lead=slot.leadMinutes ?? prefs.leadMinutes
                 guard let start=calendar.date(byAdding:.minute,value:slot.start,to:day) else{continue}
-                let fire=start.addingTimeInterval(-Double(lead)*60)
-                guard fire>now else{continue}
                 let linked = habit(for:slot.title,in:db)
                 let kind = NotificationTemplates.kind(slot.title)
                 guard NotificationTemplates.allowed(kind) else{continue}
                 // Já feito hoje: não avisa (nem "pendente").
                 if offset==0, let h=linked, db.day(day,calendar:calendar).count(h)>=db.day(day,calendar:calendar).target(h) {continue}
-                let t = NotificationTemplates.slot(slot, lead:lead, db:db, day:day)
-                rows.append(Pending(id:prefix+slot.id.uuidString+"."+Database.key(day,calendar),date:fire,title:t.title,body:t.body,slot:slot,route:t.route))
-                // Aviso no horário exato para o que vale pontos (ex.: acordar).
-                if lead>0, linked != nil, start>now {
-                    let n = NotificationTemplates.slot(slot, lead:0, db:db, day:day)
-                    rows.append(Pending(id:prefix+slot.id.uuidString+"."+Database.key(day,calendar)+".now",date:start,title:n.title,body:n.body,slot:slot,route:n.route))
+                let leads = Set([lead, 10, 5, 0])
+                for minutes in leads where minutes >= 0 {
+                    let fire = start.addingTimeInterval(-Double(minutes) * 60)
+                    guard fire > now else { continue }
+                    let content = NotificationTemplates.slot(slot, lead: minutes, db: db, day: day)
+                    let id = prefix + slot.id.uuidString + "." + Database.key(day, calendar) + ".m" + String(minutes)
+                    rows.append(Pending(id:id, date:fire, title:content.title, body:content.body, slot:slot, route:content.route))
                 }
             }
         }
