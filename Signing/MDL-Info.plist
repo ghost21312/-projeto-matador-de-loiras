@@ -9,6 +9,17 @@
 		<string>location</string>
 		<string>fetch</string>
 	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>br.personal.mdl</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>mdl</string>
+			</array>
+		</dict>
+	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>mdl.refresh</string>

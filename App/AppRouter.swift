@@ -7,11 +7,12 @@ import SwiftUI
     @Published var tab: Tab = .hoje
     @Published var invite: String?
     @Published var openRun = false
+    @Published var openWorkout = false
     func open(_ route: String) {
         if route.hasPrefix("invite:") { tab = .hoje; invite = String(route.dropFirst(7)); return }
         switch route {
         case "run": tab = .treino; openRun = true
-        case "treino", "descanso": tab = .treino
+        case "treino", "descanso": tab = .treino; openWorkout = true
         case "agenda": tab = .agenda
         case "grupo", "feed": tab = .grupo
         case "nutricao": tab = .nutricao

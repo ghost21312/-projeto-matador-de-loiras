@@ -66,6 +66,7 @@ struct TrainingHome: View {
         .runLauncher($running)
         .sheet(isPresented: $groupRun) { GroupRunSheet() }
         .onChange(of: router.openRun) { _, open in if open { running = true; router.openRun = false } }
+        .onChange(of: router.openWorkout) { _, open in if open { if data.active != nil { live = true }; router.openWorkout = false } }
         .onAppear { if router.openRun { running = true; router.openRun = false } }
         .confirmationDialog("Excluir este treino do histórico?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             Button("Excluir treino", role: .destructive) { if let w = deleting { delete(w) }; deleting = nil }
@@ -324,11 +325,11 @@ struct RoutineEditor: View {
 struct ActiveWorkout: View {
     @EnvironmentObject var store: Store
     var onFinish: (Workout?) -> Void
-    @State private var restEnd: Date?
-    @State private var restTotal = 90
+    @ObservedObject private var live = WorkoutLive.shared
+    private var restEnd: Date? { live.restPaused == nil ? live.restEnd : Date.now.addingTimeInterval(live.restPaused ?? 0) }
+    private var restTotal: Double { live.restTotal }
     @State private var adding = false
     @State private var confirmDiscard = false
-    @State private var finishedSets = 0
     @State private var confirmShort = false
     @State private var progressOf: ExerciseRef?
     var workout: Workout? { store.db.training?.active }
@@ -353,7 +354,7 @@ struct ActiveWorkout: View {
                 }
                 .background(paper)
                 .safeAreaInset(edge: .bottom) { if let restEnd { restBar(restEnd).transition(.move(edge: .bottom).combined(with: .opacity)) } }
-                .animation(.spring(duration: 0.35), value: restEnd)
+                .animation(.spring(duration: 0.35), value: live.restEnd)
                 .navigationTitle(workout.routine).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Minimizar") { onFinish(nil) } }
@@ -369,15 +370,15 @@ struct ActiveWorkout: View {
                     }
                 }
                 .confirmationDialog(workout.doneSets == 0 ? "Nenhuma série marcada. Descartar este treino?" : "Treino com menos de 1 minuto. Descartar?", isPresented: $confirmShort, titleVisibility: .visible) {
-                    Button("Descartar treino", role: .destructive) { setRest(nil); LiveSession.end(); store.save { $0.training?.active = nil }; onFinish(nil) }
+                    Button("Descartar treino", role: .destructive) { live.stop(); store.save { $0.training?.active = nil }; onFinish(nil) }
                     Button("Salvar mesmo assim") { finish() }
                 }
                 .confirmationDialog("Descartar este treino?", isPresented: $confirmDiscard, titleVisibility: .visible) {
-                    Button("Descartar", role: .destructive) { setRest(nil); LiveSession.end(); store.save { $0.training?.active = nil }; onFinish(nil) }
+                    Button("Descartar", role: .destructive) { live.stop(); store.save { $0.training?.active = nil }; onFinish(nil) }
                 }
-                .sensoryFeedback(.success, trigger: finishedSets)
+                .sensoryFeedback(.success, trigger: live.finishedSets)
                 .sheet(item: $progressOf) { ExerciseProgressView(ref: $0) }
-                .onAppear { if !LiveSession.running { LiveSession.start(kind: "treino", title: workout.routine, state: liveState(workout)) } }
+                .onAppear { live.begin() }
             } else {
                 ContentUnavailableView("Nenhum treino em andamento", systemImage: "dumbbell").toolbar { Button("Fechar") { onFinish(nil) } }
             }
@@ -451,16 +452,17 @@ struct ActiveWorkout: View {
             HStack {
                 Text("Descanso").font(.subheadline.weight(.semibold)).foregroundStyle(ink)
                 Spacer()
-                Text(timerInterval: Date.now...max(end, Date.now), countsDown: true).font(.title3.monospacedDigit().bold()).foregroundStyle(ink)
+                if let left = live.restPaused { Text(RunMath.clock(left)).font(.title3.monospacedDigit().bold()).foregroundStyle(muted) }
+                else { Text(timerInterval: Date.now...max(end, Date.now), countsDown: true).font(.title3.monospacedDigit().bold()).foregroundStyle(ink) }
             }
             TimelineView(.periodic(from: .now, by: 0.5)) { ctx in
-                ProgressView(value: max(0, min(1, end.timeIntervalSince(ctx.date) / Double(max(1, restTotal))))).tint(accent)
-                    .onChange(of: ctx.date >= end) { _, over in if over { setRest(nil) } }
+                ProgressView(value: max(0, min(1, (live.restPaused ?? end.timeIntervalSince(ctx.date)) / max(1, restTotal)))).tint(accent)
             }
             HStack(spacing: 10) {
-                Button("−15 s") { setRest(end.addingTimeInterval(-15)) }
-                Button("+15 s") { setRest(end.addingTimeInterval(15)) }
-                Button("Pular") { setRest(nil) }.fontWeight(.semibold)
+                Button("−15 s") { live.adjustRest(-15) }
+                Button("+15 s") { live.adjustRest(15) }
+                Button { live.restPaused == nil ? live.pauseRest() : live.resumeRest() } label: { Image(systemName: live.restPaused == nil ? "pause.fill" : "play.fill") }
+                Button("Pular") { live.skipRest() }.fontWeight(.semibold)
             }.font(.subheadline).buttonStyle(.bordered).tint(accentInk)
         }.panel().padding(.horizontal).padding(.bottom, 6)
     }
@@ -472,59 +474,11 @@ struct ActiveWorkout: View {
         guard let v else { return "–" }
         return v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v).replacingOccurrences(of: ".", with: ",")
     }
-    /// Estado do card ao vivo: próximo exercício/série e séries feitas.
-    private func liveState(_ w: Workout, restEnd: Date? = nil, restTotal: Int? = nil) -> LiveSessionAttributes.ContentState {
-        var headline = "Treino concluído? Toque em Finalizar"
-        for ex in w.exercises { if let k = ex.sets.firstIndex(where: { !$0.done }) { headline = "\(ex.name) · série \(k + 1) de \(ex.sets.count)"; break } }
-        return .init(clockStart: w.start, pausedElapsed: nil, restEnd: restEnd, restTotal: restTotal.map(Double.init),
-                     headline: headline, detail: "\(w.doneSets) séries feitas · \(Int(w.volume)) kg de volume")
-    }
-    private func toggle(_ i: Int, _ j: Int, ghost: Double?) {
-        var nowDone = false, rest = 90
-        update { w in
-            w.exercises[i].sets[j].done.toggle()
-            nowDone = w.exercises[i].sets[j].done
-            // Marcou sem digitar: vale a carga fantasma (a da série anterior ou da última vez).
-            if nowDone && w.exercises[i].sets[j].weight == nil { w.exercises[i].sets[j].weight = ghost }
-            w.exercises[i].sets[j].doneAt = nowDone ? .now : nil
-            rest = w.exercises[i].rest
-        }
-        if nowDone { finishedSets += 1; restTotal = rest; setRest(Date.now.addingTimeInterval(Double(rest))) }
-    }
-    /// Timer de descanso com notificação para tocar mesmo com a tela bloqueada.
-    private func setRest(_ end: Date?) {
-        restEnd = end
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: ["mdl.rest"])
-        if let w = workout { LiveSession.update(liveState(w, restEnd: end, restTotal: end.map { _ in restTotal })) }
-        guard let end, end > .now else { return }
-        let content = UNMutableNotificationContent()
-        content.title = "Descanso terminou"; content.body = "Próxima série."; content.sound = .default
-        center.add(UNNotificationRequest(identifier: "mdl.rest", content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: end.timeIntervalSinceNow, repeats: false)))
-    }
+    private func toggle(_ i: Int, _ j: Int, ghost: Double?) { live.toggle(i, j, ghost: ghost) }
+    private func setRest(_ end: Date?) { live.setRest(end) }
     private func finish() {
-        guard var w = workout else { return }
-        setRest(nil)
-        LiveSession.end()
-        w.end = .now
-        w.exercises = w.exercises.map { var e = $0; e.sets = e.sets.filter(\.done); return e }.filter { !$0.sets.isEmpty }
-        let kg = Double(store.db.profile.weight.replacingOccurrences(of: ",", with: "."))
-        w.kcal = TrainingMath.calories(weightKg: kg, start: w.start, end: w.end ?? .now, vigorous: w.vigorous)
-        let finished = w
-        store.save { db in
-            db.training?.active = nil
-            db.training?.workouts.append(finished)
-            // Marca o hábito de treino do dia, se existir.
-            if let habit = db.habits.first(where: { $0.enabled && ["academia", "treino", "musculação"].contains($0.role.lowercased()) }) {
-                let key = Database.key(.now, .current)
-                var day = db.day(.now)
-                if day.plan.contains(where: { $0.id == habit.id }) && day.count(habit) < day.target(habit) {
-                    day.entries.append(Entry(habit: habit.id, time: .now, loggedAt: .now))
-                    db.days[key] = day
-                }
-            }
-        }
-        onFinish(finished)
+        // Mesmo caminho da tela de bloqueio: salva uma vez só e encerra o card ao vivo.
+        if let finished = live.finish() { onFinish(finished) } else { onFinish(nil) }
     }
 }
 

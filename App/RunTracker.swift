@@ -67,16 +67,30 @@ import MapKit
         return fix.horizontalAccuracy <= 12 ? "GPS pronto" : (fix.horizontalAccuracy <= 30 ? "GPS ok" : "GPS fraco")
     }
 
-    private func liveState(_ now: Date = .now) -> LiveSessionAttributes.ContentState {
+    /// Último resumo salvo pela tela de bloqueio (o app mostra ao abrir).
+    static var lastFinished: RunRecord?
+    private var mapFile: String?
+    private var lastMap = Date.distantPast
+    private var lastMapDistance = 0.0
+    private func liveState(_ now: Date = .now) -> RunActivityAttributes.ContentState {
         let elapsed = self.elapsed(at: now)
-        let km = String(format: "%.2f km", distance / 1000).replacingOccurrences(of: ".", with: ",")
         let avg = distance > 50 ? elapsed / (distance / 1000) : nil
-        return .init(clockStart: now.addingTimeInterval(-elapsed), pausedElapsed: state == .paused ? elapsed : nil, restEnd: nil, restTotal: nil,
-                     headline: km, detail: "Ritmo \(RunMath.pace(currentPace)) /km · média \(RunMath.pace(avg)) /km")
+        let kg = Double(Store.shared.db.profile.weight.replacingOccurrences(of: ",", with: "."))
+        let kcal = RunMath.calories(distance: distance, duration: elapsed, elevationGain: RunMath.elevationGain(points), weightKg: kg)
+        let r = LiveImages.reducedRoute(points)
+        return .init(clockStart: now.addingTimeInterval(-elapsed), pausedElapsed: state == .paused ? elapsed : nil, distance: distance, pace: avg,
+                     kcal: kcal, route: r.route, routeAspect: r.aspect, mapFile: mapFile, showRoute: LivePrefs.route, showKcal: LivePrefs.kcal)
     }
     private func pushLive(alert: String? = nil) {
         lastLive = .now
-        LiveSession.update(liveState(), alert: alert)
+        if LiveSession.runActivity == nil, state != .idle, let start { LiveSession.startRun(liveState(), startedAt: start) }
+        else { LiveSession.updateRun(liveState(), alert: alert) }
+        // Mapa de verdade (com App Group): no máximo a cada 60 s ou 150 m.
+        if LiveFiles.folder != nil, Date.now.timeIntervalSince(lastMap) > 60 || distance - lastMapDistance > 150 {
+            lastMap = .now; lastMapDistance = distance
+            let pts = points
+            Task { if let name = await LiveImages.routeSnapshot(pts) { self.mapFile = name; LiveSession.updateRun(self.liveState()) } }
+        }
         // Amigos veem sua posição e rastro em tempo real.
         if let start { let d = distance, e = elapsed(), p = state == .paused, pts = points
             Task { await SocialStore.shared.upload(start: start, distance: d, elapsed: e, paused: p, points: pts) } }
@@ -88,7 +102,7 @@ import MapKit
         announcedKm = km
         let split = RunMath.splits(points).last.map { RunMath.pace($0) } ?? "–:––"
         let text = "\(km) km · \(RunMath.clock(elapsed())) · último km em \(split)"
-        if LiveSession.running { pushLive(alert: text) } else { LiveSession.notify("mdl.run.km", title: "Corrida", body: text, sound: true) }
+        if LiveSession.runActivity != nil { pushLive(alert: text) } else { LiveSession.notify("mdl.run.km", title: "Corrida", body: text, sound: true) }
     }
 
     func begin() {
@@ -107,7 +121,8 @@ import MapKit
         manager.showsBackgroundLocationIndicator = true
         manager.startUpdatingLocation()
         saveDraft()
-        LiveSession.start(kind: "corrida", title: "Corrida", state: liveState())
+        mapFile = nil; lastMap = .distantPast; lastMapDistance = 0
+        if let start { LiveSession.startRun(liveState(), startedAt: start) }
     }
     func pause() {
         guard state == .running else { return }
@@ -122,7 +137,7 @@ import MapKit
         manager.showsBackgroundLocationIndicator = true
         manager.startUpdatingLocation()
         saveDraft()
-        if LiveSession.running { pushLive() } else { LiveSession.start(kind: "corrida", title: "Corrida", state: liveState()) }
+        pushLive()
     }
     /// Encerra e devolve o registro (nil se for curto demais).
     func finish(weightKg: Double?) -> RunRecord? {
@@ -135,7 +150,7 @@ import MapKit
     }
     func discard() { manager.stopUpdatingLocation(); manager.allowsBackgroundLocationUpdates = false; reset() }
     private func reset() {
-        LiveSession.end()
+        LiveSession.endRun()
         Task { await SocialStore.shared.endLive() }
         previewing = false
         state = .idle; start = nil; points = []; distance = 0; pausedTotal = 0; pausedAt = nil

@@ -47,82 +47,7 @@ struct FocusWidget:Widget{
         }
     }
 }
-/// Card ao vivo do treino (descanso) e da corrida (tempo, km e ritmo).
-struct LiveSessionWidget: Widget {
-    static let orange = Color(red: 0.98, green: 0.42, blue: 0.13)
-    static let green = Color(red: 0.23, green: 0.66, blue: 0.40)
-    var body: some WidgetConfiguration {
-        ActivityConfiguration(for: LiveSessionAttributes.self) { context in
-            LiveSessionCard(attributes: context.attributes, state: context.state)
-                .padding(16)
-                .activityBackgroundTint(Color.white.opacity(0.92))
-                .activitySystemActionForegroundColor(.black)
-        } dynamicIsland: { context in
-            let tint = context.attributes.kind == "corrida" ? Self.orange : Self.green
-            return DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) {
-                    Label(context.attributes.title, systemImage: symbol(context.attributes)).font(.headline).foregroundStyle(tint).lineLimit(1)
-                }
-                DynamicIslandExpandedRegion(.trailing) { LiveClock(state: context.state).font(.title2.monospacedDigit().bold()).foregroundStyle(.white) }
-                DynamicIslandExpandedRegion(.bottom) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(context.state.headline).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
-                        Text(context.state.detail).font(.caption).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }
-            } compactLeading: {
-                Image(systemName: symbol(context.attributes)).foregroundStyle(tint)
-            } compactTrailing: {
-                LiveClock(state: context.state).monospacedDigit().frame(width: 52).foregroundStyle(context.state.restEnd.map { $0 > .now } == true ? tint : .white)
-            } minimal: {
-                Image(systemName: symbol(context.attributes)).foregroundStyle(tint)
-            }
-        }
-    }
-    func symbol(_ a: LiveSessionAttributes) -> String { a.kind == "corrida" ? "figure.run" : "dumbbell.fill" }
-}
-
-/// Descanso (contagem regressiva) ou tempo total (cronômetro); congelado quando pausado.
-struct LiveClock: View {
-    var state: LiveSessionAttributes.ContentState
-    var body: some View {
-        if let end = state.restEnd, end > .now {
-            Text(timerInterval: end.addingTimeInterval(-(state.restTotal ?? 90))...end, countsDown: true)
-        } else if let paused = state.pausedElapsed {
-            Text(String(format: "%d:%02d", Int(paused) / 60, Int(paused) % 60))
-        } else {
-            Text(state.clockStart, style: .timer)
-        }
-    }
-}
-
-struct LiveSessionCard: View {
-    var attributes: LiveSessionAttributes
-    var state: LiveSessionAttributes.ContentState
-    var tint: Color { attributes.kind == "corrida" ? LiveSessionWidget.orange : LiveSessionWidget.green }
-    var resting: Bool { state.restEnd.map { $0 > .now } ?? false }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                Image(systemName: attributes.kind == "corrida" ? "figure.run" : "dumbbell.fill")
-                    .font(.title3.bold()).foregroundStyle(.white).frame(width: 40, height: 40).background(tint, in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(resting ? "Descanso" : (state.pausedElapsed != nil ? attributes.title + " · pausado" : attributes.title))
-                        .font(.caption.weight(.semibold)).foregroundStyle(tint)
-                    Text(state.headline).font(.headline).foregroundStyle(.black).lineLimit(1)
-                    Text(state.detail).font(.caption).foregroundStyle(.black.opacity(0.55)).lineLimit(1)
-                }
-                Spacer(minLength: 4)
-                LiveClock(state: state).font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(.black).multilineTextAlignment(.trailing).frame(maxWidth: 110, alignment: .trailing)
-            }
-            if let end = state.restEnd, end > .now {
-                ProgressView(timerInterval: end.addingTimeInterval(-(state.restTotal ?? 90))...end, countsDown: true) { EmptyView() } currentValueLabel: { EmptyView() }
-                    .tint(tint)
-            }
-        }
-    }
-}
+// Live Activities: veja LiveActivities.swift
 
 @main struct MDLWidgets:WidgetBundle{
     var body:some Widget{
@@ -132,6 +57,7 @@ struct LiveSessionCard: View {
         SummaryWidget(name:"Pendentes",symbol:"list.bullet")
         SummaryWidget(name:"Evolução semanal",symbol:"chart.line.uptrend.xyaxis")
         FocusWidget()
-        LiveSessionWidget()
+        RunLiveActivity()
+        WorkoutLiveActivity()
     }
 }

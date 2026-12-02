@@ -8,9 +8,12 @@ struct UpdateManifest: Codable, Equatable {
     var ipa: URL
     /// Variante com a extensão de widgets (card ao vivo na tela de bloqueio).
     var ipaLive: URL?
+    /// Variante sem extensões (se o Scarlet recusar a completa).
+    var ipaPlain: URL?
     var page: URL?
     /// IPA certo para este app: quem instalou a variante com extensão continua com ela.
-    var download: URL { LiveSession.extensionInstalledAnywhere ? (ipaLive ?? ipa) : ipa }
+    /// Versão completa (com tela de bloqueio ao vivo), a não ser que a pessoa tenha escolhido a simples.
+    var download: URL { UserDefaults.standard.bool(forKey: "mdl.update.plain") ? (ipaPlain ?? ipa) : (ipaLive ?? ipa) }
     var notes: [String]
     var mandatory: Bool
     var published: Date?
@@ -110,7 +113,8 @@ struct RemoteConfig: Codable, Equatable {
         task.resume()
     }
     /// Tenta o atalho do Scarlet; o caminho garantido é o menu Compartilhar com o arquivo baixado.
-    func openInScarlet(_ update: UpdateManifest) {
+    func openInScarlet(_ update: UpdateManifest, plain: Bool = false) {
+        UserDefaults.standard.set(plain, forKey: "mdl.update.plain")
         guard let scarlet = URL(string: "scarlet://install=" + update.download.absoluteString) else { return }
         UIApplication.shared.open(scarlet)
     }
@@ -180,6 +184,10 @@ struct UpdateOverlay: View {
                     Text("Abre o Scarlet já instalando a versão nova. Seus dados continuam.").font(.caption).foregroundStyle(muted)
                     Button("Não abriu? Baixar e salvar em Arquivos") { updates.install(update) }
                         .font(.subheadline).frame(maxWidth: .infinity).foregroundStyle(accentInk)
+                    if update.ipaPlain != nil {
+                        Button("Deu erro no Scarlet? Instalar versão simples") { updates.openInScarlet(update, plain: true) }
+                            .font(.caption).frame(maxWidth: .infinity).foregroundStyle(muted)
+                    }
                 case .downloading:
                     VStack(alignment: .leading, spacing: 8) {
                         ProgressView(value: updates.progress).tint(accent).scaleEffect(x: 1, y: 2.2, anchor: .center).padding(.vertical, 4)

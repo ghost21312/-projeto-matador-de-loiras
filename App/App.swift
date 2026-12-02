@@ -67,7 +67,7 @@ import BackgroundTasks
     static let uiTesting = ProcessInfo.processInfo.arguments.contains("-mdl-ui-testing")
 }
 @main struct MDLApp: App {
-    @StateObject var store = Store()
+    @StateObject var store = Store.shared
     @StateObject var updates = UpdateCenter()
     @ObservedObject var router = AppRouter.shared
     @Environment(\.scenePhase) private var phase
@@ -77,6 +77,7 @@ import BackgroundTasks
         Appearance.apply()
         NotificationPlanner.registerCategories()
         UNUserNotificationCenter.current().delegate = NotificationHandler.shared
+        LiveSession.installHandler()
     }
     /// Busca convites de corrida de tempos em tempos com o app fechado (o iOS decide quando).
     static func scheduleRefresh() {
@@ -127,6 +128,7 @@ import BackgroundTasks
             .overlay { if appLocked { AppLockView(locked:$appLocked) } }
             .fullScreenCover(isPresented:$photoCheckIn){ PhotoCheckIn().environmentObject(store).environmentObject(updates) }.environment(\.locale,Locale(identifier:"pt_BR")).preferredColorScheme(.light)
             .tint(accentInk)
+            .onOpenURL { url in if url.scheme == "mdl" { AppRouter.shared.open(url.host() ?? "hoje") } }
             .alert("Atenção",isPresented:Binding(get:{store.issue != nil},set:{if !$0 {store.issue=nil}})) { Button("Fechar") {} } message:{Text(store.issue ?? "")}
         }
         .backgroundTask(.appRefresh("mdl.refresh")) {
