@@ -17,6 +17,7 @@ struct ExtraActivity: Codable, Identifiable, Equatable {
     /// Efeito em cada uma das 6 áreas (−1 a +1), na ordem de `Database.areas`.
     var effects: [Double]
     var why: String?
+    var sources: [String]?
 }
 
 enum LifeAreas {
@@ -46,7 +47,7 @@ enum LifeAreas {
     /// - atividades extras somam ou tiram direto (efeito × 0,3);
     /// - cada autoavaliação aproxima a nota do que a pessoa sente (40%).
     /// Assim ninguém chega a 10 em poucos dias, e furar a rotina por muito tempo derruba a nota.
-    static func measured(_ db: Database, until end: Date = .now, calendar: Calendar = .current) -> [Double] {
+    static func measured(_ db: Database, until end: Date = Date(), calendar: Calendar = .current) -> [Double] {
         var v = db.baseline.count == 6 ? db.baseline : Array(repeating: 5, count: 6)
         guard let first = db.first else { return v }
         let extras = db.extras ?? []

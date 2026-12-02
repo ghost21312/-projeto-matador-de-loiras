@@ -40,6 +40,8 @@ struct AssistantExtra: Codable, Equatable {
     var why: String?
     /// Minutos desde 00:00 em que começou (opcional).
     var start: Int?
+    /// Chaves das fontes usadas (ver `Evidence.sources`).
+    var sources: [String]?
 }
 
 struct AssistantProposal: Codable, Equatable {
@@ -103,7 +105,8 @@ enum Assistant {
      "points":0 a 15 (pontos extras na competição: atividade física/estudo/boa ação valem mais; comer/beber demais vale 0),
      "effects":[6 números de −1 a +1 na ordem Felicidade, Saúde física e mental, Propósito, Caráter e disciplina, Relacionamentos, Financeiro],
      "why":"uma frase explicando os efeitos (ex.: +felicidade e amigos, −saúde pela bebida e sono)","start":minutos desde 00:00 ou null}}
-    Seja justo e realista: coisas boas têm efeitos positivos moderados (0,2 a 0,8); excessos (álcool, comer muito, dormir tarde) tiram de Saúde e às vezes de Disciplina/Financeiro.
+    Inclua "sources":[chaves das evidências usadas] dentro de extra.
+    \(Evidence.guide)
     Ao mandar uma proposal, em reply diga em uma frase que montou e peça para conferir no card.
     Nunca invente coisas que a pessoa não pediu, a não ser como pergunta/sugestão.
     """
@@ -169,4 +172,35 @@ enum Assistant {
         }
         return a
     }
+}
+
+/// Evidências usadas para pontuar atividades extras (sem achismo: cada regra tem fonte).
+enum Evidence {
+    static let sources: [String: String] = [
+        "oms-atividade": "OMS 2020 – Diretrizes de atividade física: 150–300 min/semana moderada; reduz ansiedade e depressão; qualquer quantidade é melhor que nada",
+        "compendio-2024": "Compendium of Physical Activities 2024 (Herrmann et al.) – gasto em METs (ex.: surfe geral 3,0; remada na prancha 6,8)",
+        "natureza-2019": "White et al. 2019, Scientific Reports – ≥120 min/semana na natureza associados a melhor saúde e bem-estar (observacional)",
+        "relacoes-2010": "Holt-Lunstad et al. 2010, PLoS Medicine – 148 estudos: laços sociais fortes associados a ~50% mais chance de sobrevivência",
+        "oms-alcool-2023": "OMS 2023, The Lancet Public Health – não há nível de álcool seguro para a saúde (o risco de câncer começa na primeira dose)",
+        "alcool-sono": "Ebrahim et al. 2013 e Gardiner et al. 2025 – álcool faz dormir mais rápido mas piora o sono REM, já a partir de ~2 doses",
+        "sono-aasm-2015": "AASM/SRS 2015 – adultos precisam de 7 h ou mais; dormir menos com frequência se associa a obesidade, depressão e pior desempenho",
+        "leitura-2016": "Bavishi et al. 2016, Social Science & Medicine – ler livros associado a vida mais longa e melhor cognição (observacional)",
+        "voluntariado-2013": "Jenkinson et al. 2013, BMC Public Health – voluntariado associado a menos depressão e mais satisfação com a vida (observacional)",
+        "redes-2018": "Hunt et al. 2018, J. Social and Clinical Psychology – limitar redes sociais (~30 min/dia) reduziu solidão e depressão em 3 semanas",
+    ]
+    static let guide = """
+    Regras baseadas em evidência (use só estas para decidir efeitos e pontos; seja proporcional à dose, duração e intensidade; não moralize):
+    - Atividade física [oms-atividade, compendio-2024]: Saúde +0,2 (20–30 min leve) até +0,7 (60+ min intensa); Felicidade +0,1 a +0,3 (humor/ansiedade). kcal = MET × peso × horas (Compêndio 2024: surfe geral 3,0, remada na prancha 6,8, futebol 7,0, caminhada 3,5).
+    - Ao ar livre/natureza/mar [natureza-2019]: Felicidade +0,1 a +0,3 a mais.
+    - Tempo de qualidade com família/amigos [relacoes-2010]: Relacionamentos +0,3 a +0,7; Felicidade +0,2 a +0,5.
+    - Álcool [oms-alcool-2023, alcool-sono]: Saúde −0,1 a −0,2 (1–2 doses), −0,3 a −0,4 (3–4), −0,6 a −0,8 (5 ou mais); a parte social continua contando positivo. Se a pessoa tinha meta de não beber, Disciplina −0,1 a −0,3.
+    - Dormir tarde/pouco, menos de 7 h [sono-aasm-2015]: Saúde −0,2 a −0,4.
+    - Comer muito/fast-food uma vez: Saúde −0,1 a −0,3 (uma refeição tem efeito pequeno); Disciplina −0,1 a −0,2 se furou a dieta planejada; refeição com amigos/família conta positivo em Relacionamentos.
+    - Gastos altos não planejados: Financeiro −0,1 a −0,4; trabalho extra/renda: Financeiro +0,1 a +0,4.
+    - Leitura de livros/estudo [leitura-2016]: Propósito +0,2 a +0,4.
+    - Ajudar alguém/voluntariado [voluntariado-2013]: Felicidade +0,2 a +0,4; Propósito +0,2 a +0,4.
+    - Muito tempo rolando redes sociais [redes-2018]: Felicidade −0,1 a −0,3; Disciplina −0,1 a −0,3.
+    Pontos extras (competição): atividade física 1 ponto a cada 10 min moderada (1,5 se intensa); leitura/estudo 1 a cada 15 min; voluntariado 1 a cada 10 min; tempo social 1 a cada 30 min (máx. 5); álcool, excessos e telas = 0. Máximo 15.
+    Em "why", explique os dois lados (o que ganhou e o que perdeu) em linguagem simples. Vários estudos são observacionais: não exagere.
+    """
 }

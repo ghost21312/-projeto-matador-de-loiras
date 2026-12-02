@@ -187,7 +187,7 @@ struct AssistantView: View {
         if let e = p.extra {
             let cal = Calendar.current
             let date = e.start.flatMap { cal.date(bySettingHour: $0 / 60, minute: $0 % 60, second: 0, of: .now) }.map { min($0, .now) } ?? .now
-            let item = ExtraActivity(date: date, title: e.title, emoji: e.emoji, minutes: e.minutes, intensity: e.intensity, kcal: e.kcal, points: e.points, effects: e.effects, why: e.why)
+            let item = ExtraActivity(date: date, title: e.title, emoji: e.emoji, minutes: e.minutes, intensity: e.intensity, kcal: e.kcal, points: e.points, effects: e.effects, why: e.why, sources: e.sources)
             store.save { $0.extras = ($0.extras ?? []) + [item] }
             return
         }
@@ -249,6 +249,7 @@ struct ProposalCard: View {
                 }
                 EffectChips(effects: e.effects)
                 if let why = e.why { Text(why).font(.caption).foregroundStyle(muted) }
+                SourcesLine(keys: e.sources ?? [])
             }
             ForEach(Array((proposal.blocks ?? []).enumerated()), id: \.offset) { _, b in
                 HStack(spacing: 10) {

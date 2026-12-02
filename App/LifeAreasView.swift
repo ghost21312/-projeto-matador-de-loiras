@@ -43,6 +43,14 @@ struct LifeAreasView: View {
                         }
                     }.panel()
                 }
+                DisclosureGroup("De onde vêm esses números") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Os efeitos de cada atividade seguem estas referências. Vários são estudos observacionais: mostram associação, não garantia.").font(.caption).foregroundStyle(muted)
+                        ForEach(Evidence.sources.sorted { $0.key < $1.key }, id: \.key) { item in
+                            Text("• " + item.value).font(.caption).foregroundStyle(ink)
+                        }
+                    }.padding(.top, 6)
+                }.font(.subheadline.weight(.semibold)).tint(accentInk).panel()
                 Button(last.map { "Atualizar como me sinto (última: \($0.formatted(.relative(presentation: .named))))" } ?? "Avaliar como me sinto hoje") { checking = true }
                     .buttonStyle(SoftButtonStyle())
                 let extras = (store.db.extras ?? []).sorted { $0.date > $1.date }
@@ -60,6 +68,8 @@ struct LifeAreasView: View {
                                 if e.points > 0 { Text("+\(e.points) pts").font(.caption.weight(.bold)).foregroundStyle(accentInk) }
                             }
                             EffectChips(effects: e.effects)
+                            if let why = e.why { Text(why).font(.caption).foregroundStyle(muted) }
+                            SourcesLine(keys: e.sources ?? [])
                         }.panel()
                         .contextMenu { Button("Excluir", systemImage: "trash", role: .destructive) { store.save { $0.extras?.removeAll { $0.id == e.id } } } }
                     }
@@ -137,5 +147,23 @@ struct LifeAreasCard: View {
                 }
             }.panel()
         }.buttonStyle(PressScale())
+    }
+}
+
+/// "Base: OMS 2020 · Holt-Lunstad 2010" (toque para ver a referência completa).
+struct SourcesLine: View {
+    var keys: [String]
+    @State private var open = false
+    var body: some View {
+        let known = keys.compactMap { k in Evidence.sources[k].map { (k, $0) } }
+        if !known.isEmpty {
+            Button { withAnimation { open.toggle() } } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Base: " + known.map { $0.1.components(separatedBy: " – ").first ?? $0.0 }.joined(separator: " · "), systemImage: "books.vertical")
+                        .font(.caption2.weight(.semibold)).foregroundStyle(accentInk).multilineTextAlignment(.leading)
+                    if open { ForEach(known, id: \.0) { Text("• " + $0.1).font(.caption2).foregroundStyle(muted).multilineTextAlignment(.leading) } }
+                }
+            }.buttonStyle(.plain)
+        }
     }
 }
