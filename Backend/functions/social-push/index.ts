@@ -60,7 +60,7 @@ Deno.serve(async req => {
         TTL: 3600, vapidDetails: {subject: Deno.env.get("VAPID_SUBJECT")!, publicKey:Deno.env.get("VAPID_PUBLIC_KEY")!, privateKey:Deno.env.get("VAPID_PRIVATE_KEY")!}
       });
     } catch (e) {
-      if ([404,410].includes(e.statusCode)) await fetch(base + "/rest/v1/web_push_devices?id=eq." + d.id,{method:"DELETE",headers});
+      if (e && typeof e === "object" && "statusCode" in e && [404,410].includes(Number(e.statusCode))) await fetch(base + "/rest/v1/web_push_devices?id=eq." + d.id,{method:"DELETE",headers});
       else throw e;
     }
   })());
