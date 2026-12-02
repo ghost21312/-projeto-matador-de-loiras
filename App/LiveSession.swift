@@ -376,7 +376,7 @@ struct LiveActivitySettings: View {
                 if !LiveSession.extensionInstalled {
                     Text("Esta instalação não tem a tela de bloqueio ao vivo. Na próxima atualização, use “Atualizar pelo Scarlet” (versão completa).").font(.caption).foregroundStyle(muted)
                 } else if !LiveSession.systemAllows {
-                    Text("Ative em Ajustes → MDL → Atividades ao Vivo.").font(.caption).foregroundStyle(muted)
+                    Text("Ative em Ajustes → Medellin → Atividades ao Vivo.").font(.caption).foregroundStyle(muted)
                     Button("Abrir Ajustes") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
                 }
             } header: { Text("Status") }

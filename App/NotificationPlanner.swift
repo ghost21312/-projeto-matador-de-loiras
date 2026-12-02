@@ -14,11 +14,17 @@ enum NotificationPlanner {
     static let done="MDL_DONE", snooze="MDL_SNOOZE"
 
     /// Categorias com ações nativas na notificação.
+    static let waterCategory="MDL_WATER", water="MDL_WATER_ADD", later="MDL_LATER"
+    static let inviteCategory="MDL_INVITE", accept="MDL_ACCEPT", decline="MDL_DECLINE"
     static func registerCategories() {
         let doneAction=UNNotificationAction(identifier:done,title:"Feito",options:[])
         let snoozeAction=UNNotificationAction(identifier:snooze,title:"Adiar 10 min",options:[])
         let category=UNNotificationCategory(identifier:slotCategory,actions:[doneAction,snoozeAction],intentIdentifiers:[],options:[])
-        UNUserNotificationCenter.current().setNotificationCategories([category])
+        let waterCat=UNNotificationCategory(identifier:waterCategory,actions:[UNNotificationAction(identifier:water,title:"Registrar 1 copo",options:[]),
+                                                                             UNNotificationAction(identifier:later,title:"Lembrar depois",options:[])],intentIdentifiers:[],options:[])
+        let inviteCat=UNNotificationCategory(identifier:inviteCategory,actions:[UNNotificationAction(identifier:accept,title:"Aceitar",options:[]),
+                                                                               UNNotificationAction(identifier:decline,title:"Recusar",options:[.destructive])],intentIdentifiers:[],options:[])
+        UNUserNotificationCenter.current().setNotificationCategories([category,waterCat,inviteCat])
     }
 
     /// Hábito associado a uma atividade da agenda (para o botão "Feito").
@@ -28,7 +34,7 @@ enum NotificationPlanner {
         return db.habits.first{$0.enabled && ($0.name.caseInsensitiveCompare(name) == .orderedSame || $0.role.caseInsensitiveCompare(name) == .orderedSame)}
     }
 
-    struct Pending { var id:String; var date:Date; var title:String; var body:String; var slot:Slot? }
+    struct Pending { var id:String; var date:Date; var title:String; var body:String; var slot:Slot?; var route:String = "hoje"; var category:String? = nil }
 
     /// Próximas ocorrências ordenadas por horário.
     static func upcoming(_ db:Database,from now:Date,days:Int=10,calendar:Calendar = .current)->[Pending] {
@@ -44,19 +50,26 @@ enum NotificationPlanner {
                 let fire=start.addingTimeInterval(-Double(lead)*60)
                 guard fire>now else{continue}
                 let linked = habit(for:slot.title,in:db)
-                let body = lead>0 ? "\(slot.title) em \(lead) min · \(slot.clock)" : (linked == nil ? slot.clock : "Agora · marque no app para não perder pontos.")
-                rows.append(Pending(id:prefix+slot.id.uuidString+"."+Database.key(day,calendar),date:fire,title:lead>0 ? "Daqui a \(lead) min" : slot.title,body:body,slot:slot))
+                let kind = NotificationTemplates.kind(slot.title)
+                guard NotificationTemplates.allowed(kind) else{continue}
+                // Já feito hoje: não avisa (nem "pendente").
+                if offset==0, let h=linked, db.day(day,calendar:calendar).count(h)>=db.day(day,calendar:calendar).target(h) {continue}
+                let t = NotificationTemplates.slot(slot, lead:lead, db:db, day:day)
+                rows.append(Pending(id:prefix+slot.id.uuidString+"."+Database.key(day,calendar),date:fire,title:t.title,body:t.body,slot:slot,route:t.route))
                 // Aviso no horário exato para o que vale pontos (ex.: acordar).
                 if lead>0, linked != nil, start>now {
-                    rows.append(Pending(id:prefix+slot.id.uuidString+"."+Database.key(day,calendar)+".now",date:start,title:"Agora: \(slot.title)",body:"Já fez? Marque no app para não perder pontos.",slot:slot))
+                    let n = NotificationTemplates.slot(slot, lead:0, db:db, day:day)
+                    rows.append(Pending(id:prefix+slot.id.uuidString+"."+Database.key(day,calendar)+".now",date:start,title:n.title,body:n.body,slot:slot,route:n.route))
                 }
             }
         }
         // Foto de acompanhamento vencida ou próxima.
         let dues=Care.photoKinds.compactMap{db.care.photoDue($0)}
         if let due=dues.min(),let at=calendar.date(bySettingHour:10,minute:0,second:0,of:max(due,now)),at>now {
-            rows.append(Pending(id:prefix+"photo",date:at,title:"Fotos de acompanhamento",body:"Hora de registrar rosto e corpo.",slot:nil))
+            rows.append(Pending(id:prefix+"photo",date:at,title:"Seu acompanhamento está disponível",body:"Registre suas novas fotos de evolução.",slot:nil,route:"fotos"))
         }
+        rows += NotificationTemplates.extras(db, now:now, calendar:calendar)
+        rows = rows.filter { !NotificationTemplates.quiet($0.date, calendar:calendar) }
         return rows.sorted{$0.date<$1.date}
     }
 
@@ -78,10 +91,13 @@ enum NotificationPlanner {
             content.title=row.title
             content.body=row.body
             content.sound = .default
+            content.userInfo=["route":row.route]
             if let slot=row.slot {
-                content.userInfo=["slot":slot.id.uuidString]
+                content.userInfo=["slot":slot.id.uuidString,"route":row.route]
                 if habit(for:slot.title,in:db) != nil { content.categoryIdentifier=slotCategory }
             }
+            if let c=row.category { content.categoryIdentifier=c }
+            if !NotificationTemplates.sound { content.sound=nil }
             content.threadIdentifier="mdl.plan"
             let parts=Calendar.current.dateComponents([.year,.month,.day,.hour,.minute],from:row.date)
             try? await center.add(UNNotificationRequest(identifier:row.id,content:content,trigger:UNCalendarNotificationTrigger(dateMatching:parts,repeats:false)))
@@ -109,6 +125,7 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
     weak var store:Store?
 
     func userNotificationCenter(_ center:UNUserNotificationCenter,willPresent notification:UNNotification,withCompletionHandler completionHandler:@escaping (UNNotificationPresentationOptions)->Void) {
+        DispatchQueue.main.async { MainActor.assumeIsolated { Inbox.shared.record(notification) } }
         completionHandler([.banner,.sound,.list])
     }
     func userNotificationCenter(_ center:UNUserNotificationCenter,didReceive response:UNNotificationResponse,withCompletionHandler completionHandler:@escaping ()->Void) {
@@ -116,16 +133,37 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
         let action=response.actionIdentifier
         let slotID=request.content.userInfo["slot"] as? String
         let route=request.content.userInfo["route"] as? String
+        let notification=response.notification
         DispatchQueue.main.async {
+            MainActor.assumeIsolated { Inbox.shared.record(notification); Inbox.shared.markRead(request.identifier) }
             switch action {
-            case NotificationPlanner.snooze: NotificationPlanner.snoozeAgain(request)
+            case NotificationPlanner.snooze, NotificationPlanner.later: NotificationPlanner.snoozeAgain(request)
             case NotificationPlanner.done: MainActor.assumeIsolated { self.complete(slotID) }
+            case NotificationPlanner.water: MainActor.assumeIsolated { self.addWater() }
+            case NotificationPlanner.accept, NotificationPlanner.decline:
+                let ok=action==NotificationPlanner.accept
+                if let r=route, r.hasPrefix("invite:") {
+                    let id=String(r.dropFirst(7))
+                    Task { @MainActor in
+                        let social=SocialStore.shared
+                        if social.invites.first(where:{$0.id==id})==nil { await social.loadInvites() }
+                        if let inv=social.invites.first(where:{$0.id==id}) { await social.respond(inv,accept:ok) }
+                    }
+                }
             default:
                 // Toque na notificação: abre o app no lugar certo.
                 MainActor.assumeIsolated { AppRouter.shared.open(route ?? (slotID != nil ? "hoje" : "hoje")) }
             }
             completionHandler()
         }
+    }
+    /// "Registrar 1 copo" direto da notificação.
+    @MainActor private func addWater() {
+        guard let store,let habit=store.db.day(.now).plan.first(where:{FoodSearch.normalize($0.role).contains("agua") && !$0.limit}) else{return}
+        let key=Database.key(.now,.current)
+        var day=store.db.day(.now)
+        day.entries.append(Entry(habit:habit.id,time:.now,volumeML:store.db.profile.glass,loggedAt:.now))
+        store.save{$0.days[key]=day}
     }
     @MainActor private func complete(_ slotID:String?) {
         guard let store,let slotID,let slot=store.db.slots.first(where:{$0.id.uuidString==slotID}),let habit=NotificationPlanner.habit(for:slot.title,in:store.db) else{return}

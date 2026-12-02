@@ -3,19 +3,19 @@ import UIKit
 
 // MARK: - Paleta
 // Fundo levemente acinzentado para que os cards brancos se destaquem com sombra suave.
-let paper = Color(red:0.961,green:0.961,blue:0.973)      // #F5F5F8
+let paper = Color(red:0.973,green:0.976,blue:0.965)      // #F8F9F6 (Medellin)
 let card = Color.white
-let mint = Color(red:0.894,green:0.957,blue:0.902)        // verde pastel claro
+let mint = Color(red:0.867,green:0.953,blue:0.855)        // #DDF3DA verde pastel (base #CFEFCF suavizada para fundos)
 let lilac = Color(red:0.937,green:0.918,blue:0.976)       // lilás pastel claro
-let sky = Color(red:0.906,green:0.945,blue:0.988)         // azul pastel claro
-let rose = Color(red:0.988,green:0.925,blue:0.937)        // rosa pastel claro
-let sand = Color(red:0.992,green:0.953,blue:0.882)        // amarelo pastel claro
-let ink = Color(red:0.125,green:0.125,blue:0.153)         // #202027
+let sky = Color(red:0.890,green:0.941,blue:0.996)         // #D7EAFE azul pastel
+let rose = Color(red:1.000,green:0.906,blue:0.875)        // #FFE2D9 coral pastel
+let sand = Color(red:0.976,green:0.929,blue:0.867)        // #F7E7D3 amarelo pastel
+let ink = Color(red:0.125,green:0.129,blue:0.141)         // #202124
 let muted = Color(red:0.467,green:0.467,blue:0.502)       // #777780
 /// Verde de destaque leve (anéis, barras, seleção).
-let accent = Color(red:0.29,green:0.75,blue:0.42)
+let accent = Color(red:0.463,green:0.725,blue:0.341)   // #76B957 verde Medellin
 /// Verde mais escuro, usado apenas em texto/ícone sobre fundo claro para manter contraste.
-let accentInk = Color(red:0.13,green:0.55,blue:0.27)
+let accentInk = Color(red:0.220,green:0.478,blue:0.212)   // #387A36
 
 // Apelidos usados dentro de `Tone`, onde os nomes dos casos escondem as constantes globais.
 private let pastelGreen = mint, pastelLilac = lilac, pastelBlue = sky, pastelRose = rose, pastelSand = sand

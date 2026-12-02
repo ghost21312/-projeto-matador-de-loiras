@@ -286,3 +286,18 @@ alter table public.scores drop constraint if exists scores_points_check;
 alter table public.scores add constraint scores_points_check check (points between 0 and 120);
 alter table public.daily_status drop constraint if exists daily_status_points_check;
 alter table public.daily_status add constraint daily_status_points_check check (points between 0 and 120);
+
+-- 1.0.14: convites de corrida ou treino, com detalhe (distância/treino) e mensagem.
+alter table public.run_invites add column if not exists kind text not null default 'run' check (kind in ('run','gym','activity'));
+alter table public.run_invites add column if not exists detail text check (detail is null or char_length(detail) <= 120);
+alter table public.run_invites add column if not exists message text check (message is null or char_length(message) <= 200);
+-- Anti-spam: no máximo 10 convites por hora por pessoa.
+create or replace function public.invite_rate_limit() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if (select count(*) from run_invites where from_user = new.from_user and created_at > now() - interval '1 hour') >= 10 then
+    raise exception 'Muitos convites em pouco tempo. Tente mais tarde.';
+  end if;
+  return new;
+end $$;
+drop trigger if exists invite_rate_limit on public.run_invites;
+create trigger invite_rate_limit before insert on public.run_invites for each row execute function public.invite_rate_limit();

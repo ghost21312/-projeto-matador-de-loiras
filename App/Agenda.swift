@@ -58,7 +58,7 @@ struct Agenda: View {
     }
     @MainActor private func syncCalendar() async {
         syncing=true;defer{syncing=false}
-        do{let n=try await CalendarSync.sync(store.db);syncMessage="\(n) atividades no calendário MDL do app Calendário. Ao mudar a rotina, envie de novo."}
+        do{let n=try await CalendarSync.sync(store.db);syncMessage="\(n) atividades no calendário Medellin do app Calendário. Ao mudar a rotina, envie de novo."}
         catch{syncMessage=error.localizedDescription}
     }
     private func move(_ delta:Int){date=Calendar.current.date(byAdding:.day,value:delta,to:date) ?? date}

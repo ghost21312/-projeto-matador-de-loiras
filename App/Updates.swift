@@ -198,12 +198,12 @@ struct UpdateOverlay: View {
                         Label("Download concluído", systemImage: "checkmark.circle.fill").font(.subheadline.weight(.semibold)).foregroundStyle(accentInk)
                         VStack(alignment: .leading, spacing: 6) {
                             Label("Toque em Salvar em Arquivos e confirme em Salvar.", systemImage: "1.circle.fill")
-                            Label("Abra o Scarlet, toque em + e escolha o arquivo do MDL que acabou de salvar.", systemImage: "2.circle.fill")
-                            Text("Seus dados continuam. Depois de instalar é só abrir o MDL de novo.").foregroundStyle(muted)
+                            Label("Abra o Scarlet, toque em + e escolha o arquivo do Medellin que acabou de salvar.", systemImage: "2.circle.fill")
+                            Text("Seus dados continuam. Depois de instalar é só abrir o Medellin de novo.").foregroundStyle(muted)
                         }.font(.caption).foregroundStyle(ink)
                         Button { saving = true } label: { Label("Salvar em Arquivos", systemImage: "folder.fill") }.buttonStyle(SoftButtonStyle())
                             .sheet(isPresented: $saving) { SaveToFiles(file: file) { ok in saved = ok }.ignoresSafeArea() }
-                        if saved { Label("Arquivo salvo. Agora abra o Scarlet → + → arquivo do MDL.", systemImage: "checkmark.circle.fill").font(.caption.weight(.semibold)).foregroundStyle(accentInk) }
+                        if saved { Label("Arquivo salvo. Agora abra o Scarlet → + → arquivo do Medellin.", systemImage: "checkmark.circle.fill").font(.caption.weight(.semibold)).foregroundStyle(accentInk) }
                         Button("Outras opções (compartilhar)") { sharing = true }.font(.subheadline).frame(maxWidth: .infinity).foregroundStyle(muted)
                             .sheet(isPresented: $sharing) { ShareSheet(items: [file]).presentationDetents([.medium, .large]) }
                     }

@@ -111,7 +111,7 @@ import MapKit
         announcedKm = 0
         switch manager.authorizationStatus {
         case .notDetermined: manager.requestWhenInUseAuthorization()
-        case .denied, .restricted: problem = "Permita a localização para o MDL nos Ajustes (Privacidade → Serviços de Localização)."; return
+        case .denied, .restricted: problem = "Permita a localização para o Medellin nos Ajustes (Privacidade → Serviços de Localização)."; return
         default: break
         }
         points = []; distance = 0; pausedTotal = 0; pausedAt = nil
@@ -476,7 +476,7 @@ struct RunShareCard: View {
                     big(RunMath.clock(run.duration), "tempo")
                 }
                 HStack {
-                    Text("MDL").font(.system(size: 44, weight: .black, design: .rounded)).foregroundStyle(Color(red: 0.98, green: 0.42, blue: 0.13))
+                    Text("Medellin").font(.system(size: 44, weight: .black, design: .rounded)).foregroundStyle(Color(red: 0.98, green: 0.42, blue: 0.13))
                     Spacer()
                     if let kcal = run.kcal { Text("≈ \(kcal) kcal · \(Int(run.elevationGain)) m de subida").font(.system(size: 32, weight: .medium)).foregroundStyle(.black.opacity(0.5)) }
                 }

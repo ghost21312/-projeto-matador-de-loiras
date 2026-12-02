@@ -5,15 +5,16 @@ import AppIntents
 
 // MARK: - Cores (identidade do MDL)
 private enum LC {
-    static let green = Color(red: 0.29, green: 0.75, blue: 0.42)        // destaque do app
-    static let greenInk = Color(red: 0.13, green: 0.55, blue: 0.27)
-    static let greenPastel = Color(red: 0.894, green: 0.957, blue: 0.902)
-    static let lilac = Color(red: 0.49, green: 0.38, blue: 0.78)
-    static let lilacPastel = Color(red: 0.937, green: 0.918, blue: 0.976)
-    static let ink = Color(red: 0.125, green: 0.125, blue: 0.153)
+    // Identidade Medellin: verde #76B957 / #387A36 e pastéis; azul para detalhes (sem roxo).
+    static let green = Color(red: 0.463, green: 0.725, blue: 0.341)
+    static let greenInk = Color(red: 0.220, green: 0.478, blue: 0.212)
+    static let greenPastel = Color(red: 0.812, green: 0.937, blue: 0.812)
+    static let lilac = Color(red: 0.23, green: 0.50, blue: 0.86)           // detalhes (azul)
+    static let lilacPastel = Color(red: 0.843, green: 0.918, blue: 0.996)  // #D7EAFE
+    static let ink = Color(red: 0.125, green: 0.129, blue: 0.141)
     static let muted = Color(red: 0.467, green: 0.467, blue: 0.502)
-    static let paper = Color(red: 0.961, green: 0.961, blue: 0.973)
-    static let gray = Color(red: 0.92, green: 0.92, blue: 0.94)
+    static let paper = Color(red: 0.973, green: 0.976, blue: 0.965)
+    static let gray = Color(red: 0.925, green: 0.925, blue: 0.925)
     static let islandGreen = Color(red: 0.55, green: 0.93, blue: 0.45)
 }
 
@@ -22,10 +23,12 @@ private struct AppBadge: View {
     var dark = false
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "bolt.heart.fill").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
-                .frame(width: 22, height: 22)
-                .background(LinearGradient(colors: [LC.green, LC.greenInk], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            Text("MDL").font(.system(size: 14, weight: .bold)).foregroundStyle(dark ? .white : LC.ink)
+            Group {
+                if let lion = UIImage(named: "LionMark") { Image(uiImage: lion).resizable().scaledToFill() }
+                else { Image(systemName: "pawprint.fill").font(.system(size: 11, weight: .bold)).foregroundStyle(LC.green) }
+            }
+            .frame(width: 22, height: 22).clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            Text("Medellin").font(.system(size: 14, weight: .bold)).foregroundStyle(dark ? .white : LC.ink)
         }
     }
 }
@@ -154,7 +157,7 @@ struct RunLiveActivity: Widget {
             RunLockScreen(state: context.state)
                 .activityBackgroundTint(.white)
                 .activitySystemActionForegroundColor(LC.ink)
-                .widgetURL(URL(string: "mdl://run"))
+                .widgetURL(URL(string: "medellin://running"))
         } dynamicIsland: { context in
             let s = context.state
             let paused = s.pausedElapsed != nil
@@ -200,7 +203,7 @@ struct RunLiveActivity: Widget {
             } minimal: {
                 Image(systemName: "figure.run").foregroundStyle(LC.islandGreen)
             }
-            .widgetURL(URL(string: "mdl://run"))
+            .widgetURL(URL(string: "medellin://running"))
             .keylineTint(LC.islandGreen)
         }
     }
@@ -340,7 +343,7 @@ struct WorkoutLiveActivity: Widget {
             WorkoutLockScreen(state: context.state)
                 .activityBackgroundTint(.white)
                 .activitySystemActionForegroundColor(LC.ink)
-                .widgetURL(URL(string: "mdl://treino"))
+                .widgetURL(URL(string: "medellin://workout"))
         } dynamicIsland: { context in
             let s = context.state
             return DynamicIsland {
@@ -382,24 +385,24 @@ struct WorkoutLiveActivity: Widget {
                     }.padding(.horizontal, 4)
                 }
             } compactLeading: {
-                Image(systemName: "dumbbell.fill").font(.system(size: 13, weight: .bold)).foregroundStyle(Color(red: 0.72, green: 0.6, blue: 1))
+                Image(systemName: "dumbbell.fill").font(.system(size: 13, weight: .bold)).foregroundStyle(LC.islandGreen)
             } compactTrailing: {
                 if let end = s.restEnd, s.restPaused == nil, end > .now {
                     Text(timerInterval: Date.now...end, countsDown: true).font(.system(size: 14, weight: .semibold).monospacedDigit())
                         .foregroundStyle(LC.islandGreen).frame(width: 46).multilineTextAlignment(.trailing)
                 } else {
                     Text(s.finished ? "✓" : "\(min(s.setIndex + 1, s.setCount))/\(s.setCount)").font(.system(size: 13, weight: .bold).monospacedDigit())
-                        .foregroundStyle(.white).padding(.horizontal, 7).padding(.vertical, 2).background(Color(red: 0.72, green: 0.6, blue: 1).opacity(0.35), in: Capsule())
+                        .foregroundStyle(.white).padding(.horizontal, 7).padding(.vertical, 2).background(LC.islandGreen.opacity(0.35), in: Capsule())
                 }
             } minimal: {
                 if let end = s.restEnd, s.restPaused == nil, end > .now {
                     ProgressView(timerInterval: end.addingTimeInterval(-s.restTotal)...end, countsDown: true) { EmptyView() } currentValueLabel: { Image(systemName: "dumbbell.fill").font(.system(size: 8)) }
                         .progressViewStyle(.circular).tint(LC.islandGreen)
                 } else {
-                    Image(systemName: "dumbbell.fill").foregroundStyle(Color(red: 0.72, green: 0.6, blue: 1))
+                    Image(systemName: "dumbbell.fill").foregroundStyle(LC.islandGreen)
                 }
             }
-            .widgetURL(URL(string: "mdl://treino"))
+            .widgetURL(URL(string: "medellin://workout"))
             .keylineTint(LC.islandGreen)
         }
     }

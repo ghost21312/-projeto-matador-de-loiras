@@ -40,7 +40,7 @@ struct DiscoverView: View {
                 }
                 Text("Sugestões para seguir").font(.headline).foregroundStyle(ink)
                 Text("Primeiro quem é da sua cidade, depois quem tem hábitos parecidos.").font(.caption).foregroundStyle(muted)
-                if social.suggestions.isEmpty { Text("Ainda não há sugestões. Quando mais gente entrar no MDL, elas aparecem aqui.").font(.subheadline).foregroundStyle(muted).panel() }
+                if social.suggestions.isEmpty { Text("Ainda não há sugestões. Quando mais gente entrar no Medellin, elas aparecem aqui.").font(.subheadline).foregroundStyle(muted).panel() }
                 ForEach(social.suggestions) { p in person(p) }
             }
             if let p = social.problem { Text(p).font(.caption).foregroundStyle(Tone.rose.ink) }
@@ -282,7 +282,7 @@ struct InviteCard: View {
                 HStack(spacing: 12) {
                     Avatar(member: who, size: 54)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(who?.name ?? "Um amigo") te chamou para correr").font(.headline).foregroundStyle(ink)
+                        Text("\(who?.name ?? "Um amigo") te chamou para \(i.isGym ? "treinar" : "correr")").font(.headline).foregroundStyle(ink)
                         Text(i.start?.formatted(.dateTime.weekday(.wide).hour().minute()) ?? "").font(.subheadline).foregroundStyle(muted)
                     }
                 }
@@ -293,6 +293,8 @@ struct InviteCard: View {
                     }.frame(height: 200).clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 }
                 if !i.place.isEmpty { Label(i.place, systemImage: "mappin.and.ellipse").font(.subheadline).foregroundStyle(ink) }
+                if let d = i.detail, !d.isEmpty { Label(d, systemImage: i.isGym ? "dumbbell.fill" : "point.topleft.down.to.point.bottomright.curvepath").font(.subheadline).foregroundStyle(ink) }
+                if let m = i.message, !m.isEmpty { Text("“\(m)”").font(.subheadline.italic()).foregroundStyle(muted) }
                 if i.status == "pending" && i.to_user == GroupService.shared.userID {
                     HStack(spacing: 10) {
                         Button("Aceitar") { Task { await social.respond(i, accept: true); dismiss() } }.buttonStyle(SoftButtonStyle())
@@ -316,7 +318,12 @@ struct GroupRunSheet: View {
     @Environment(\.dismiss) var dismiss
     @ObservedObject var social = SocialStore.shared
     @ObservedObject var tracker = RunTracker.shared
+    var preset: String? = nil
+    var presetKind = "run"
     @State private var chosen: Set<String> = []
+    @State private var kind = "run"
+    @State private var detail = ""
+    @State private var message = ""
     @State private var time = Calendar.current.date(bySettingHour: 6, minute: 30, second: 0, of: Date.now.addingTimeInterval(Date.now.timeIntervalSince(Calendar.current.startOfDay(for: .now)) > 6.5 * 3600 ? 86400 : 0)) ?? .now
     @State private var place = ""
     @State private var camera: MapCameraPosition = .userLocation(fallback: .automatic)
@@ -327,6 +334,7 @@ struct GroupRunSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    Picker("Atividade", selection: $kind) { Text("Correr").tag("run"); Text("Treinar").tag("gym") }.pickerStyle(.segmented)
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Quem vai").font(.headline).foregroundStyle(ink)
                         if social.friends.isEmpty { Text("Siga pessoas em Grupo → Descobrir. Quem se segue de volta (ou é do seu grupo) aparece aqui.").font(.subheadline).foregroundStyle(muted) }
@@ -346,8 +354,13 @@ struct GroupRunSheet: View {
                         DatePicker("Horário", selection: $time, in: Date.now..., displayedComponents: [.date, .hourAndMinute])
                     }.panel()
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Ponto de partida").font(.headline).foregroundStyle(ink)
-                        TextField("Ex.: Praia da Costa, quiosque 5", text: $place).padding(12).background(paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        Text(kind == "gym" ? "Treino" : "Percurso").font(.headline).foregroundStyle(ink)
+                        TextField(kind == "gym" ? "Ex.: Peito e tríceps" : "Ex.: 5 km", text: $detail).padding(12).background(paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        TextField("Mensagem (opcional)", text: $message).padding(12).background(paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }.panel()
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(kind == "gym" ? "Academia / local" : "Ponto de partida").font(.headline).foregroundStyle(ink)
+                        TextField(kind == "gym" ? "Ex.: Smart Fit Praia da Costa" : "Ex.: Praia da Costa, quiosque 5", text: $place).padding(12).background(paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         MapReader { proxy in
                             Map(position: $camera) {
                                 UserAnnotation()
@@ -368,14 +381,16 @@ struct GroupRunSheet: View {
                 Button(sending ? "Enviando…" : "Convidar \(chosen.count) \(chosen.count == 1 ? "pessoa" : "pessoas")") {
                     sending = true
                     Task {
-                        do { try await social.invite(Array(chosen), at: time, place: place, coordinate: pin ?? tracker.fix?.coordinate); sent = true; try? await Task.sleep(for: .seconds(1)); dismiss() }
+                        do { try await social.invite(Array(chosen), at: time, place: place, coordinate: pin ?? tracker.fix?.coordinate, kind: kind, detail: detail, message: message); sent = true; try? await Task.sleep(for: .seconds(1)); dismiss() }
                         catch { social.problem = error.localizedDescription }
                         sending = false
                     }
                 }.buttonStyle(SoftButtonStyle()).disabled(chosen.isEmpty || sending)
                     .padding(.horizontal, 20).padding(.vertical, 10).background(paper.opacity(0.96))
             }
-            .navigationTitle("Corrida em grupo").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(kind == "gym" ? "Treino junto" : "Corrida em grupo").navigationBarTitleDisplayMode(.inline)
+            .onAppear { kind = presetKind; if let preset { chosen = [preset] } }
+            .sensoryFeedback(.success, trigger: sent)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } } }
             .task { tracker.prepare(); await social.loadFollows() }
             .onDisappear { tracker.stopPreview() }
@@ -397,7 +412,7 @@ struct InvitesStrip: View {
                     HStack(spacing: 12) {
                         IconBadge(symbol: "figure.run.circle.fill", tone: .sand, size: 42)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(i.to_user == me && i.status == "pending" ? "\(other?.name ?? "Amigo") te chamou para correr" : "Corrida com \(other?.name ?? "amigo")")
+                            Text(i.to_user == me && i.status == "pending" ? "\(other?.name ?? "Amigo") te chamou para \(i.isGym ? "treinar" : "correr")" : "\(i.isGym ? "Treino" : "Corrida") com \(other?.name ?? "amigo")")
                                 .font(.headline).foregroundStyle(ink)
                             Text((i.start?.formatted(.dateTime.weekday(.abbreviated).hour().minute()) ?? "") + (i.place.isEmpty ? "" : " · \(i.place)") + " · " + (i.status == "accepted" ? "confirmada" : "pendente"))
                                 .font(.caption).foregroundStyle(muted)

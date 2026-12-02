@@ -7,6 +7,8 @@ import UserNotifications
 struct RunInvite: Codable, Identifiable, Equatable {
     var id: String; var from_user: String; var to_user: String; var start_at: String
     var place: String; var lat: Double?; var lon: Double?; var status: String
+    var kind: String? = nil; var detail: String? = nil; var message: String? = nil
+    var isGym: Bool { kind == "gym" }
     var start: Date? {
         let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return f.date(from: start_at) ?? ISO8601DateFormatter().date(from: start_at)
@@ -140,25 +142,62 @@ extension ISO8601DateFormatter {
     func loadInvites() async {
         guard let me = service.userID else { return }
         let since = ISO8601DateFormatter().string(from: Date.now.addingTimeInterval(-6 * 3600))
-        guard let list = try? await service.rest("run_invites?select=id,from_user,to_user,start_at,place,lat,lon,status&or=(from_user.eq.\(me),to_user.eq.\(me))&start_at=gte.\(since)&order=start_at.asc", [RunInvite].self) else { return }
+        guard let list = try? await service.rest("run_invites?select=id,from_user,to_user,start_at,place,lat,lon,status,kind,detail,message&or=(from_user.eq.\(me),to_user.eq.\(me))&start_at=gte.\(since)&order=start_at.asc", [RunInvite].self) else { return }
         let ids = Set(list.flatMap { [$0.from_user, $0.to_user] }).filter { profile($0) == nil }
         if !ids.isEmpty, let p = try? await service.rest("profiles?select=\(Self.fields)&id=in.(\(ids.joined(separator: ",")))", [MemberProfile].self) { remember(p) }
         let old = Set(invites.map(\.id))
         invites = list
         // Convite novo para mim: notificação (o toque abre o card de aceitar/recusar).
         let seen = Set(UserDefaults.standard.stringArray(forKey: "mdl.invites.seen") ?? [])
-        for i in list where i.to_user == me && i.status == "pending" && !seen.contains(i.id) && !old.contains(i.id) {
-            let who = profile(i.from_user)?.name ?? "Um amigo"
-            let when = i.start?.formatted(.dateTime.weekday(.abbreviated).hour().minute()) ?? ""
-            LiveSession.notify("mdl.invite.\(i.id)", title: "Convite para correr", body: "\(who) te chamou para correr \(when)\(i.place.isEmpty ? "" : " em \(i.place)").", sound: true, route: "invite:\(i.id)")
+        for i in list where !seen.contains(i.id) && !old.contains(i.id) {
+            let who = profile(i.from_user)?.name.split(separator: " ").first.map(String.init) ?? "Um amigo"
+            let when = i.start.map(Self.when) ?? ""
+            let extra = [i.detail, i.place.isEmpty ? nil : i.place].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+            if i.to_user == me && i.status == "pending" {
+                guard NotificationTemplates.allowed(.convites) else { continue }
+                let title = i.isGym ? "\(who) te chamou para treinar!" : "\(who) te chamou para correr!"
+                await notifyInvite(i, title: title, body: [when, extra, i.message].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                Inbox.shared.add(id: "invite." + i.id, title: title, body: when + (extra.isEmpty ? "" : " · " + extra), route: "invite:\(i.id)")
+            }
         }
-        UserDefaults.standard.set(Array(seen.union(list.map(\.id)).suffix(200)), forKey: "mdl.invites.seen")
+        // Respostas aos meus convites.
+        for i in list where i.from_user == me && ["accepted", "declined"].contains(i.status) {
+            let key = "invite.\(i.id).\(i.status)"
+            guard !seen.contains(key) else { continue }
+            let who = profile(i.to_user)?.name.split(separator: " ").first.map(String.init) ?? "Seu amigo"
+            let title = i.status == "accepted" ? "\(who) aceitou seu convite" : "\(who) recusou seu convite"
+            let body = i.status == "accepted" ? (i.isGym ? "O treino" : "A corrida") + " de \(i.start.map(Self.when) ?? "") está confirmad\(i.isGym ? "o" : "a")." : "Que tal marcar outro horário?"
+            if NotificationTemplates.allowed(.convites) { LiveSession.notify("mdl.answer.\(i.id)", title: title, body: body, sound: true, route: "invite:\(i.id)") }
+            Inbox.shared.add(id: key, title: title, body: body, route: "invite:\(i.id)")
+            UserDefaults.standard.set(Array((UserDefaults.standard.stringArray(forKey: "mdl.invites.seen") ?? []) + [key]).suffix(300).map { $0 }, forKey: "mdl.invites.seen")
+        }
+        let stored = Set(UserDefaults.standard.stringArray(forKey: "mdl.invites.seen") ?? [])
+        UserDefaults.standard.set(Array(stored.union(list.map(\.id)).suffix(300)), forKey: "mdl.invites.seen")
         RunMeetups.shared.sync(list.filter { $0.status == "accepted" }, me: me)
     }
-    func invite(_ people: [String], at date: Date, place: String, coordinate: CLLocationCoordinate2D?) async throws {
+    static func when(_ d: Date) -> String {
+        let cal = Calendar.current
+        let day = cal.isDateInToday(d) ? "Hoje" : cal.isDateInTomorrow(d) ? "Amanhã" : d.formatted(.dateTime.weekday(.wide)).capitalized
+        return "\(day), às \(d.formatted(date: .omitted, time: .shortened))"
+    }
+    /// Notificação do convite com a foto do amigo (anexo da notificação).
+    private func notifyInvite(_ i: RunInvite, title: String, body: String) async {
+        let c = UNMutableNotificationContent()
+        c.title = title; c.body = body; c.sound = NotificationTemplates.sound ? .default : nil
+        c.interruptionLevel = .timeSensitive; c.categoryIdentifier = NotificationPlanner.inviteCategory
+        c.threadIdentifier = "activity-invitations"; c.userInfo = ["route": "invite:\(i.id)"]
+        if let path = profile(i.from_user)?.avatar_path, let data = await service.data(path) {
+            let url = FileManager.default.temporaryDirectory.appending(path: "avatar-\(i.from_user).\(data.starts(with: [0x47, 0x49, 0x46]) ? "gif" : "jpg")")
+            if (try? data.write(to: url)) != nil, let a = try? UNNotificationAttachment(identifier: "avatar", url: url) { c.attachments = [a] }
+        }
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "mdl.invite.\(i.id)", content: c, trigger: nil))
+    }
+    func invite(_ people: [String], at date: Date, place: String, coordinate: CLLocationCoordinate2D?, kind: String = "run", detail: String = "", message: String = "") async throws {
         let iso = ISO8601DateFormatter().string(from: date)
         let rows: [[String: Any]] = people.map { p in
-            var r: [String: Any] = ["to_user": p, "start_at": iso, "place": String(place.prefix(120))]
+            var r: [String: Any] = ["to_user": p, "start_at": iso, "place": String(place.prefix(120)), "kind": kind]
+            if !detail.isEmpty { r["detail"] = String(detail.prefix(120)) }
+            if !message.isEmpty { r["message"] = String(message.prefix(200)) }
             if let c = coordinate { r["lat"] = c.latitude; r["lon"] = c.longitude }
             return r
         }

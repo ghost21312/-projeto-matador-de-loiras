@@ -111,6 +111,7 @@ import BackgroundTasks
                     photoCheckIn = store.db.first != nil && !Store.uiTesting && store.db.care.photosPending(at:.now)
                     await updates.check()
                     if updates.pending != nil { updates.presented = true }
+                    if let u = updates.pending { Inbox.shared.add(id: "update.\(u.build)", title: "Medellin \(u.version) disponível", body: u.notes.first ?? "Confira as novidades desta versão.", route: "updates") }
                     GroupService.shared.configure(updates.config)
                     GroupService.shared.scheduleSync(store.db)
                     if GroupService.shared.group != nil || GroupService.shared.userID != nil {
@@ -128,7 +129,8 @@ import BackgroundTasks
             .overlay { if appLocked { AppLockView(locked:$appLocked) } }
             .fullScreenCover(isPresented:$photoCheckIn){ PhotoCheckIn().environmentObject(store).environmentObject(updates) }.environment(\.locale,Locale(identifier:"pt_BR")).preferredColorScheme(.light)
             .tint(accentInk)
-            .onOpenURL { url in if url.scheme == "mdl" { AppRouter.shared.open(url.host() ?? "hoje") } }
+            .onChange(of:router.openPhotos){_,open in if open { router.openPhotos=false; photoCheckIn = store.db.first != nil } }
+            .onOpenURL { url in AppRouter.shared.open(url: url) }
             .alert("Atenção",isPresented:Binding(get:{store.issue != nil},set:{if !$0 {store.issue=nil}})) { Button("Fechar") {} } message:{Text(store.issue ?? "")}
         }
         .backgroundTask(.appRefresh("mdl.refresh")) {
@@ -148,7 +150,7 @@ struct AppLockView: View {
         VStack(spacing:20){
             Spacer()
             IconBadge(symbol:"faceid",tone:.blue,size:84)
-            Text("MDL bloqueado").font(.title2.bold()).foregroundStyle(ink)
+            Text("Medellin bloqueado").font(.title2.bold()).foregroundStyle(ink)
             if failed { Text("Não foi possível confirmar.").font(.subheadline).foregroundStyle(muted) }
             Button("Desbloquear"){Task{await unlock()}}.buttonStyle(SoftButtonStyle()).padding(.horizontal,40)
             Spacer()
@@ -158,7 +160,7 @@ struct AppLockView: View {
     @MainActor func unlock() async {
         let context = LAContext()
         do {
-            if try await context.evaluatePolicy(.deviceOwnerAuthentication,localizedReason:"Abrir o MDL") { withAnimation { locked = false } }
+            if try await context.evaluatePolicy(.deviceOwnerAuthentication,localizedReason:"Abrir o Medellin") { withAnimation { locked = false } }
         } catch { failed = true }
     }
 }

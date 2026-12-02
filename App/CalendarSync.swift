@@ -51,7 +51,7 @@ enum CalendarSync {
         return count
     }
 
-    /// Compromissos do iPhone (fora do calendário MDL) num dia.
+    /// Compromissos do iPhone (fora do calendário Medellin) num dia.
     static func events(on day: Date) -> [EKEvent] {
         guard authorized else { return [] }
         let cal = Calendar.current

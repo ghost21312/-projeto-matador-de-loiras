@@ -84,6 +84,7 @@ struct ProfileView: View {
     @State private var pickingAvatar = false
     @State private var pickingBanner = false
     @State private var importing: String?
+    @State private var inviteKind: String?
     @ObservedObject var social = SocialStore.shared
     var member: MemberProfile? { service.members.first { $0.id == memberID } ?? social.profile(memberID) }
     var isMe: Bool { memberID == service.userID }
@@ -97,6 +98,10 @@ struct ProfileView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     header
                     if !isMe {
+                        HStack(spacing: 10) {
+                            Button { inviteKind = "run" } label: { Label("Chamar para correr", systemImage: "figure.run") }.buttonStyle(SoftButtonStyle(prominent: false))
+                            Button { inviteKind = "gym" } label: { Label("Chamar para treinar", systemImage: "dumbbell.fill") }.buttonStyle(SoftButtonStyle(prominent: false))
+                        }.padding(.horizontal, 16)
                         HStack(spacing: 10) {
                             Button(social.following.contains(memberID) ? "Seguindo" : "Seguir") { Task { await social.toggleFollow(memberID) } }
                                 .buttonStyle(SoftButtonStyle(prominent: !social.following.contains(memberID)))
@@ -146,6 +151,7 @@ struct ProfileView: View {
             .background(paper)
             .ignoresSafeArea(edges: .top)
             .task { await social.loadCounts([memberID]) }
+            .sheet(item: Binding(get: { inviteKind.map { InviteID(id: $0) } }, set: { inviteKind = $0?.id })) { k in GroupRunSheet(preset: memberID, presetKind: k.id) }
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fechar") { dismiss() } } }
             .fileImporter(isPresented: Binding(get: { importing != nil }, set: { if !$0 { importing = nil } }), allowedContentTypes: [.gif, .image]) { result in
                 let kind = importing ?? "avatar"

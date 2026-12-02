@@ -17,6 +17,7 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>mdl</string>
+				<string>medellin</string>
 			</array>
 		</dict>
 	</array>

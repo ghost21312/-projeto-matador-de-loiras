@@ -92,7 +92,7 @@ enum PermissionState: Equatable { case unknown, granted, denied, unavailable }
             states[.faceID]=UserDefaults.standard.bool(forKey:"mdl.faceid.ok") ? .granted : .unknown
         } else if error?.code == LAError.biometryNotEnrolled.rawValue {
             states[.faceID] = .unavailable
-            faceNote = "Cadastre o Face ID nos Ajustes do iPhone para usar no MDL."
+            faceNote = "Cadastre o Face ID nos Ajustes do iPhone para usar no Medellin."
         } else {
             states[.faceID] = .denied
             faceNote = error.map { "Face ID: \($0.localizedDescription)" }
@@ -148,8 +148,8 @@ enum PermissionState: Equatable { case unknown, granted, denied, unavailable }
             if #available(iOS 26.0,*) {
                 do {
                     let state = try await AlarmManager.shared.requestAuthorization()
-                    if state != .authorized { note = "Alarmes não foram autorizados. Toque em Ajustes e ative Alarmes para o MDL." }
-                } catch { note = "Alarmes: \(error.localizedDescription). Toque em Ajustes e ative Alarmes para o MDL." }
+                    if state != .authorized { note = "Alarmes não foram autorizados. Toque em Ajustes e ative Alarmes para o Medellin." }
+                } catch { note = "Alarmes: \(error.localizedDescription). Toque em Ajustes e ative Alarmes para o Medellin." }
             }
             #endif
         }
