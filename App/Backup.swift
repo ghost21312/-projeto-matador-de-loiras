@@ -32,6 +32,10 @@ struct BackupView:View{
             Text("O backup contém os registros, fotos, áudios e o acesso à sua conta do grupo (para continuar a mesma pessoa no ranking em outra instalação). Guarde o arquivo em um local privado. O diário protegido por Face ID fica somente neste iPhone.")
             Button("Preparar backup"){do{
                 var archive=BackupArchive(db:store.db,media:[:],account:AccountTransfer.export())
+                // Fotos/áudios que já não existem no aparelho saem do backup em vez de travar tudo.
+                let exists={(n:String) in FileManager.default.fileExists(atPath:URL.applicationSupportDirectory.appending(path:n).path)}
+                archive.db.practices=archive.db.practices?.map{var p=$0;if let a=p.audio,!exists(a){p.audio=nil};return p}
+                archive.db.care.bodyRecords=archive.db.care.bodyRecords?.map{var r=$0;if let f=r.photo,!exists(f){r.photo=nil};return r}
                 for name in archive.files{archive.media[name]=try Data(contentsOf:URL.applicationSupportDirectory.appending(path:name))}
                 try archive.validate()
                 let url=URL.temporaryDirectory.appending(path:"MDL-"+UUID().uuidString+".mdlbackup")
@@ -119,6 +123,8 @@ struct FullTransfer: Codable {
     var keychain: [String: String]
 }
 
+struct Failure: LocalizedError { var message: String; init(_ m: String) { message = m }; var errorDescription: String? { message } }
+
 enum FullTransferIO {
     static var root: URL { URL.applicationSupportDirectory }
     static func keychainAccounts() -> [String] {
@@ -130,13 +136,12 @@ enum FullTransferIO {
     static func make() throws -> URL {
         var files: [String: Data] = [:]
         let fm = FileManager.default
-        if let walker = fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey]) {
-            for case let url as URL in walker {
-                guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
-                let rel = String(url.path.dropFirst(root.path.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                guard !rel.isEmpty, !rel.hasPrefix("tmp"), let data = try? Data(contentsOf: url) else { continue }
-                files[rel] = data
-            }
+        // Caminhos relativos à pasta do app (subpaths já devolve relativo; evita o /private/var × /var).
+        for rel in fm.subpaths(atPath: root.path) ?? [] {
+            var isDir: ObjCBool = false
+            let url = root.appending(path: rel)
+            guard fm.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue, !rel.hasPrefix("tmp"), let data = try? Data(contentsOf: url) else { continue }
+            files[rel] = data
         }
         let domain = UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "") ?? [:]
         let defaults = try PropertyListSerialization.data(fromPropertyList: domain, format: .binary, options: 0)
@@ -149,10 +154,20 @@ enum FullTransferIO {
     }
     /// Substitui tudo desta instalação pelo conteúdo da transferência.
     @MainActor static func restore(_ data: Data) throws -> Int {
-        let archive = try PropertyListDecoder().decode(FullTransfer.self, from: data)
-        guard archive.format == 2, archive.files["mdl-v1.json"] != nil else { throw CocoaError(.fileReadCorruptFile) }
+        var archive: FullTransfer
+        do { archive = try PropertyListDecoder().decode(FullTransfer.self, from: data) }
+        catch { throw Failure("Esse não é um arquivo de transferência do Medellin (\(data.count / 1024) KB). Escolha o arquivo Medellin-transferencia-….medellin.") }
+        // Arquivos gerados pela 1.0.15 podem ter o caminho completo: corta tudo antes da pasta do app.
+        if archive.files["mdl-v1.json"] == nil, let key = archive.files.keys.first(where: { $0.hasSuffix("/mdl-v1.json") }) {
+            let prefix = String(key.dropLast("mdl-v1.json".count))
+            var fixed: [String: Data] = [:]
+            for (k, v) in archive.files where k.hasPrefix(prefix) { fixed[String(k.dropFirst(prefix.count))] = v }
+            archive.files = fixed
+        }
+        guard archive.format == 2, archive.files["mdl-v1.json"] != nil else { throw Failure("O arquivo não tem os dados do app (\(archive.files.count) arquivos dentro).") }
         // Confere que os dados abrem antes de substituir qualquer coisa.
-        _ = try JSONDecoder().decode(Database.self, from: archive.files["mdl-v1.json"]!)
+        do { _ = try JSONDecoder().decode(Database.self, from: archive.files["mdl-v1.json"]!) }
+        catch { throw Failure("Os dados do arquivo não abriram: \(error)") }
         let fm = FileManager.default
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
         for (rel, bytes) in archive.files {
