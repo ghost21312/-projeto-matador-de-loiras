@@ -82,7 +82,8 @@ struct ProfileView: View {
     @State private var cropping: CropRequest?
     @State private var pickingAvatar = false
     @State private var pickingBanner = false
-    var member: MemberProfile? { service.members.first { $0.id == memberID } }
+    @ObservedObject var social = SocialStore.shared
+    var member: MemberProfile? { service.members.first { $0.id == memberID } ?? social.profile(memberID) }
     var isMe: Bool { memberID == service.userID }
     var today: DailyStatus? { service.status(of: memberID) }
     var week: Int { service.weekTotals(containing: .now).first { $0.0.id == memberID }?.1 ?? 0 }
@@ -93,6 +94,19 @@ struct ProfileView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     header
+                    if !isMe {
+                        HStack(spacing: 10) {
+                            Button(social.following.contains(memberID) ? "Seguindo" : "Seguir") { Task { await social.toggleFollow(memberID) } }
+                                .buttonStyle(SoftButtonStyle(prominent: !social.following.contains(memberID)))
+                            Button { Task { await social.star(memberID) } } label: {
+                                Label(social.starredToday.contains(memberID) ? "Estrela dada" : "Dar estrela", systemImage: social.starredToday.contains(memberID) ? "star.fill" : "star")
+                            }.buttonStyle(SoftButtonStyle(prominent: false)).disabled(social.starredToday.contains(memberID))
+                        }.padding(.horizontal, 16)
+                    }
+                    HStack(spacing: 0) {
+                        stat("\(social.stars[memberID] ?? 0)", "estrelas")
+                        stat("\(social.followers[memberID] ?? 0)", "seguidores")
+                    }.panel().padding(.horizontal, 16)
                     HStack(spacing: 0) {
                         stat("\(today?.points ?? 0)", "pts hoje")
                         stat("\(week)", "na semana")
@@ -129,6 +143,7 @@ struct ProfileView: View {
             }
             .background(paper)
             .ignoresSafeArea(edges: .top)
+            .task { await social.loadCounts([memberID]) }
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fechar") { dismiss() } } }
             .photosPicker(isPresented: $pickingAvatar, selection: $avatarItem, matching: .images)
             .photosPicker(isPresented: $pickingBanner, selection: $bannerItem, matching: .images)
@@ -182,6 +197,7 @@ struct ProfileView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(member?.name ?? "").font(.title2.bold()).foregroundStyle(ink)
                 if let b = member?.bio, !b.isEmpty { Text(b).font(.subheadline).foregroundStyle(muted) }
+                if let c = member?.city, !c.isEmpty { Label(c, systemImage: "mappin.and.ellipse").font(.caption).foregroundStyle(muted) }
                 if isMe { Button(member?.bio?.isEmpty == false ? "Editar bio" : "Adicionar bio") { bio = member?.bio ?? ""; editingBio = true }.font(.subheadline) }
                 if let problem = service.problem { Text(problem).font(.caption).foregroundStyle(Tone.rose.ink) }
                 Text("Foto e banner aceitam imagem ou GIF.").font(.caption2).foregroundStyle(muted).opacity(isMe ? 1 : 0)

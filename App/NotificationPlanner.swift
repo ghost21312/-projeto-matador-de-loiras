@@ -115,11 +115,14 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
         let request=response.notification.request
         let action=response.actionIdentifier
         let slotID=request.content.userInfo["slot"] as? String
+        let route=request.content.userInfo["route"] as? String
         DispatchQueue.main.async {
             switch action {
             case NotificationPlanner.snooze: NotificationPlanner.snoozeAgain(request)
             case NotificationPlanner.done: MainActor.assumeIsolated { self.complete(slotID) }
-            default: break
+            default:
+                // Toque na notificação: abre o app no lugar certo.
+                MainActor.assumeIsolated { AppRouter.shared.open(route ?? (slotID != nil ? "hoje" : "hoje")) }
             }
             completionHandler()
         }

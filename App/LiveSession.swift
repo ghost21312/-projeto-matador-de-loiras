@@ -39,9 +39,10 @@ import UserNotifications
     }
 
     /// Aviso por notificação (sem som) quando não há card ao vivo.
-    static func notify(_ id: String, title: String, body: String, sound: Bool = false) {
+    static func notify(_ id: String, title: String, body: String, sound: Bool = false, route: String? = nil) {
         let content = UNMutableNotificationContent()
         content.title = title; content.body = body
+        if let route { content.userInfo = ["route": route] }
         if sound { content.sound = .default }
         content.interruptionLevel = sound ? .timeSensitive : .passive
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))

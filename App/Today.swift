@@ -163,6 +163,7 @@ struct Today: View {
                     if let notice=updates.config.notice, !notice.isEmpty { NoticeCard(text:notice) }
                 }
                 if Calendar.current.isDateInToday(date) && GroupService.shared.group != nil { RankingBoard() }
+                if Calendar.current.isDateInToday(date) { InvitesStrip() }
                 if tracker.state != .idle {
                     Button{running=true}label:{
                         HStack(spacing:12){
@@ -195,6 +196,7 @@ struct Today: View {
                     }
                     if done { ForEach(events.filter{eventDone($0.id)},id:\.id){e in eventRow(e)} }
                 }
+                if Calendar.current.isDateInToday(date) { NewsHighlights().padding(.top,8) }
                 NavigationLink(destination:HabitManager()){HStack(spacing:14){IconBadge(symbol:"checklist",tone:.blue);VStack(alignment:.leading,spacing:2){Text("Meu plano completo").font(.headline).foregroundStyle(ink);Text("Tudo que está configurado, por frequência, e o que está desativado").font(.caption).foregroundStyle(muted)};Spacer();Image(systemName:"chevron.right").foregroundStyle(muted)}}.panel().padding(.top,8)
                 Toggle(isOn:Binding(get:{d.reduced},set:{value in edit{$0.reduced=value}})){Label{Text("Modo reduzido")}icon:{IconBadge(symbol:"leaf.fill",tone:.green,size:32)}}.tint(accent).panel().padding(.top,8)
                 if Calendar.current.isDateInToday(date),let next=store.db.slots.filter({$0.applies(date) && $0.start > Calendar.current.component(.hour,from:.now)*60+Calendar.current.component(.minute,from:.now)}).min(by:{$0.start<$1.start}){NavigationLink(destination:Agenda()){HStack(spacing:14){IconBadge(symbol:"clock.fill",tone:.lilac);VStack(alignment:.leading,spacing:2){Text("A seguir").font(.caption).foregroundStyle(muted);Text(next.title).font(.headline).foregroundStyle(ink)};Spacer();Text(next.clock).font(.subheadline.monospacedDigit()).foregroundStyle(muted)}}.panel()}

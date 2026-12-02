@@ -77,6 +77,9 @@ import MapKit
     private func pushLive(alert: String? = nil) {
         lastLive = .now
         LiveSession.update(liveState(), alert: alert)
+        // Amigos veem sua posição e rastro em tempo real.
+        if let start { let d = distance, e = elapsed(), p = state == .paused, pts = points
+            Task { await SocialStore.shared.upload(start: start, distance: d, elapsed: e, paused: p, points: pts) } }
     }
     /// A cada km: atualiza o card ao vivo com alerta, ou manda uma notificação se não houver card.
     private func announceKm() {
@@ -133,6 +136,7 @@ import MapKit
     func discard() { manager.stopUpdatingLocation(); manager.allowsBackgroundLocationUpdates = false; reset() }
     private func reset() {
         LiveSession.end()
+        Task { await SocialStore.shared.endLive() }
         previewing = false
         state = .idle; start = nil; points = []; distance = 0; pausedTotal = 0; pausedAt = nil
         try? FileManager.default.removeItem(at: Self.draftURL)
@@ -190,6 +194,7 @@ import MapKit
 struct RunView: View {
     @EnvironmentObject var store: Store
     @ObservedObject var tracker = RunTracker.shared
+    @ObservedObject var social = SocialStore.shared
     var onClose: (RunRecord?) -> Void
     @State private var camera: MapCameraPosition = .userLocation(followsHeading: false, fallback: .automatic)
     @State private var confirmEnd = false
@@ -205,6 +210,16 @@ struct RunView: View {
                         Circle().fill(accent).frame(width: 14, height: 14).overlay(Circle().stroke(.white, lineWidth: 3))
                     }
                 }
+                // Amigos correndo agora: rastro e bolinha na cor de cada um.
+                ForEach(social.live) { f in
+                    let coords = f.points.filter { $0.count == 2 }.map { CLLocationCoordinate2D(latitude: $0[0], longitude: $0[1]) }
+                    if coords.count > 1 { MapPolyline(coordinates: coords).stroke(FriendsRunLayer.color(f.user_id), lineWidth: 4) }
+                    if let last = coords.last {
+                        Annotation(social.profile(f.user_id)?.name ?? "", coordinate: last) {
+                            Avatar(member: social.profile(f.user_id), size: 30).overlay(Circle().stroke(FriendsRunLayer.color(f.user_id), lineWidth: 3))
+                        }
+                    }
+                }
             }
             .mapStyle(.standard(pointsOfInterest: .excludingAll))
             .mapControls { MapUserLocationButton(); MapCompass() }
@@ -216,6 +231,10 @@ struct RunView: View {
                 }
             }
             .onAppear { tracker.prepare() }
+            .task {
+                // Busca amigos correndo a cada 10 s enquanto a tela está aberta.
+                while !Task.isCancelled { await social.loadLive(); try? await Task.sleep(for: .seconds(10)) }
+            }
             .onDisappear { tracker.stopPreview() }
             // Primeira posição: centraliza o mapa em você (antes não havia permissão/posição).
             .onChange(of: tracker.fix == nil) { _, missing in
@@ -233,6 +252,7 @@ struct RunView: View {
                         }
                     }
                 }
+                if !social.live.isEmpty { groupPanel }
                 if let problem = tracker.problem { Text(problem).font(.caption).foregroundStyle(Tone.rose.ink).multilineTextAlignment(.center) }
                 HStack(spacing: 12) {
                     switch tracker.state {
@@ -260,6 +280,26 @@ struct RunView: View {
             Button("Salvar corrida") { onClose(tracker.finish(weightKg: Double(store.db.profile.weight.replacingOccurrences(of: ",", with: ".")))) }
             Button("Descartar", role: .destructive) { tracker.discard(); onClose(nil) }
         }
+    }
+    /// Métricas do grupo: cada pessoa e o ritmo médio do grupo.
+    private var groupPanel: some View {
+        let mine = (name: "Você", d: tracker.distance, t: tracker.elapsed(), color: accent)
+        let others = social.live.map { (name: social.profile($0.user_id)?.name.split(separator: " ").first.map(String.init) ?? "Amigo", d: $0.distance, t: $0.elapsed, color: FriendsRunLayer.color($0.user_id)) }
+        let all = [mine] + others
+        let totalD = all.reduce(0) { $0 + $1.d }, totalT = all.reduce(0) { $0 + $1.t }
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack { Text("Grupo").font(.caption.weight(.bold)).foregroundStyle(muted); Spacer()
+                Text("ritmo médio \(RunMath.pace(totalD > 50 ? totalT / (totalD / 1000) : nil)) /km").font(.caption.weight(.semibold)).foregroundStyle(ink) }
+            ForEach(Array(all.enumerated()), id: \.offset) { _, p in
+                HStack {
+                    Circle().fill(p.color).frame(width: 10, height: 10)
+                    Text(p.name).font(.caption).foregroundStyle(ink)
+                    Spacer()
+                    Text(String(format: "%.2f km", p.d / 1000).replacingOccurrences(of: ".", with: ",") + " · " + RunMath.pace(p.d > 50 ? p.t / (p.d / 1000) : nil) + " /km")
+                        .font(.caption.monospacedDigit()).foregroundStyle(muted)
+                }
+            }
+        }.padding(12).background(paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
     private func metric(_ value: String, _ title: String) -> some View {
         VStack(spacing: 2) {

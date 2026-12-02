@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 
 struct GroupInfo: Codable, Equatable { var id: String; var code: String; var name: String }
-struct MemberProfile: Codable, Equatable, Identifiable { var id: String; var name: String; var color: String
+struct MemberProfile: Codable, Equatable, Identifiable, Hashable { var id: String; var name: String; var color: String
+    var city: String? = nil; var interests: [String]? = nil
     var avatar_path: String?; var banner_path: String?; var bio: String? }
 struct DailyStatus: Codable, Equatable { var user_id: String; var day: String; var points: Int; var done: [String]; var workout: String? }
 struct ScoreRow: Codable, Equatable { var user_id: String; var day: String; var points: Int; var possible: Int }
@@ -61,7 +62,7 @@ struct SharedPlan: Codable, Equatable, Identifiable {
     }
 
     // MARK: Sessão
-    private func token() async throws -> String {
+    func token() async throws -> String {
         if let access, access.expires > .now.addingTimeInterval(60) { return access.token }
         let refresh = Credential.get("sb.refresh")
         let body: [String: Any]
@@ -89,7 +90,7 @@ struct SharedPlan: Codable, Equatable, Identifiable {
         return token
     }
 
-    private func raw(_ path: String, method: String = "GET", json: Any? = nil, body: Data? = nil, contentType: String = "application/json",
+    func raw(_ path: String, method: String = "GET", json: Any? = nil, body: Data? = nil, contentType: String = "application/json",
                      headers: [String: String] = [:], auth: Bool = true) async throws -> Data {
         guard let base else { throw Failure.notConfigured }
         guard let url = URL(string: path, relativeTo: base) else { throw Failure.server(0, "Endereço inválido.") }
@@ -108,7 +109,7 @@ struct SharedPlan: Codable, Equatable, Identifiable {
         }
         return data
     }
-    private func rest<T: Decodable>(_ path: String, _ type: T.Type) async throws -> T {
+    func rest<T: Decodable>(_ path: String, _ type: T.Type) async throws -> T {
         try JSONDecoder().decode(T.self, from: try await raw("rest/v1/" + path))
     }
 

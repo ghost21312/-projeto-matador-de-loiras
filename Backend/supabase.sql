@@ -183,3 +183,95 @@ drop policy if exists "atualizar meu treino" on public.shared_plans;
 create policy "atualizar meu treino" on public.shared_plans for update using (user_id = auth.uid()) with check (user_id = auth.uid() and public.is_member(group_id));
 drop policy if exists "apagar meu treino" on public.shared_plans;
 create policy "apagar meu treino" on public.shared_plans for delete using (user_id = auth.uid());
+
+-- 1.0.11: perfis públicos (Descobrir), seguir, estrelas, convites de corrida, corrida ao vivo e notícias.
+alter table public.profiles add column if not exists public boolean not null default true;
+alter table public.profiles add column if not exists city text check (city is null or char_length(city) <= 60);
+alter table public.profiles add column if not exists interests text[] not null default '{}';
+drop policy if exists "perfis públicos" on public.profiles;
+create policy "perfis públicos" on public.profiles for select using (public = true and auth.uid() is not null);
+
+create table if not exists public.follows (
+  follower uuid not null references auth.users on delete cascade,
+  followee uuid not null references auth.users on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (follower, followee),
+  check (follower <> followee)
+);
+alter table public.follows enable row level security;
+drop policy if exists "ver quem segue" on public.follows;
+create policy "ver quem segue" on public.follows for select using (auth.uid() is not null);
+drop policy if exists "seguir" on public.follows;
+create policy "seguir" on public.follows for insert with check (follower = auth.uid());
+drop policy if exists "deixar de seguir" on public.follows;
+create policy "deixar de seguir" on public.follows for delete using (follower = auth.uid());
+
+-- Estrela: uma por pessoa por dia para cada perfil.
+create table if not exists public.stars (
+  giver uuid not null references auth.users on delete cascade,
+  receiver uuid not null references auth.users on delete cascade,
+  day date not null default current_date,
+  primary key (giver, receiver, day),
+  check (giver <> receiver)
+);
+alter table public.stars enable row level security;
+drop policy if exists "ver estrelas" on public.stars;
+create policy "ver estrelas" on public.stars for select using (auth.uid() is not null);
+drop policy if exists "dar estrela" on public.stars;
+create policy "dar estrela" on public.stars for insert with check (giver = auth.uid());
+
+create or replace function public.is_friend(other uuid) returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from follows a join follows b on a.follower = b.followee and a.followee = b.follower
+                 where a.follower = auth.uid() and a.followee = other)
+      or exists (select 1 from members m1 join members m2 on m1.group_id = m2.group_id where m1.user_id = auth.uid() and m2.user_id = other);
+$$;
+
+create table if not exists public.run_invites (
+  id uuid primary key default gen_random_uuid(),
+  from_user uuid not null default auth.uid() references auth.users on delete cascade,
+  to_user uuid not null references auth.users on delete cascade,
+  start_at timestamptz not null,
+  place text not null default '' check (char_length(place) <= 120),
+  lat double precision,
+  lon double precision,
+  status text not null default 'pending' check (status in ('pending','accepted','declined','cancelled')),
+  created_at timestamptz not null default now()
+);
+create index if not exists run_invites_to on public.run_invites (to_user, start_at);
+alter table public.run_invites enable row level security;
+drop policy if exists "meus convites" on public.run_invites;
+create policy "meus convites" on public.run_invites for select using (auth.uid() in (from_user, to_user));
+drop policy if exists "convidar amigo" on public.run_invites;
+create policy "convidar amigo" on public.run_invites for insert with check (from_user = auth.uid() and public.is_friend(to_user));
+drop policy if exists "responder convite" on public.run_invites;
+create policy "responder convite" on public.run_invites for update using (auth.uid() in (from_user, to_user)) with check (auth.uid() in (from_user, to_user));
+
+-- Posição ao vivo durante a corrida (amigos e grupo veem).
+create table if not exists public.live_runs (
+  user_id uuid primary key default auth.uid() references auth.users on delete cascade,
+  started_at timestamptz not null,
+  updated_at timestamptz not null default now(),
+  distance double precision not null default 0,
+  elapsed double precision not null default 0,
+  paused boolean not null default false,
+  points jsonb not null default '[]' check (pg_column_size(points) < 300000)
+);
+alter table public.live_runs enable row level security;
+drop policy if exists "corridas de amigos" on public.live_runs;
+create policy "corridas de amigos" on public.live_runs for select using (user_id = auth.uid() or public.is_friend(user_id));
+drop policy if exists "minha corrida" on public.live_runs;
+create policy "minha corrida" on public.live_runs for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- Fotos de perfil visíveis para quem está logado (Descobrir).
+drop policy if exists "ver fotos de perfil" on storage.objects;
+create policy "ver fotos de perfil" on storage.objects for select using (bucket_id = 'feed' and (storage.foldername(name))[2] = 'perfil' and auth.uid() is not null);
+
+-- Notícias (preenchidas pela função news, cache de 2 h).
+create table if not exists public.news (
+  topic text primary key,
+  items jsonb not null default '[]',
+  fetched_at timestamptz not null default now()
+);
+alter table public.news enable row level security;
+drop policy if exists "ler notícias" on public.news;
+create policy "ler notícias" on public.news for select using (auth.uid() is not null);

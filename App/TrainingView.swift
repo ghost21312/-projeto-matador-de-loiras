@@ -15,6 +15,8 @@ struct TrainingHome: View {
     @ObservedObject private var tracker = RunTracker.shared
     @State private var deleting: Workout?
     @State private var briefing = false
+    @State private var groupRun = false
+    @ObservedObject private var router = AppRouter.shared
     @State private var expanded: Set<UUID> = []
     var data: TrainingData { store.db.training ?? TrainingData() }
     /// Próximo treino do rodízio; nil se já treinou hoje.
@@ -62,6 +64,9 @@ struct TrainingHome: View {
         .sheet(item: $runSummary) { RunSummary(run: $0) }
         .sheet(isPresented: $briefing) { PlanBriefView(title: data.split ?? "Meu treino", author: nil, days: TrainingPlanDays.days(store.db), routines: data.routines, onUse: nil) }
         .runLauncher($running)
+        .sheet(isPresented: $groupRun) { GroupRunSheet() }
+        .onChange(of: router.openRun) { _, open in if open { running = true; router.openRun = false } }
+        .onAppear { if router.openRun { running = true; router.openRun = false } }
         .confirmationDialog("Excluir este treino do histórico?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             Button("Excluir treino", role: .destructive) { if let w = deleting { delete(w) }; deleting = nil }
         }
@@ -80,7 +85,14 @@ struct TrainingHome: View {
                     Text("\(String(format: "%.1f", week.reduce(0) { $0 + $1.distance } / 1000).replacingOccurrences(of: ".", with: ",")) km nos últimos 7 dias · \(week.count) corridas").font(.caption).foregroundStyle(muted)
                 }
             }
-            Button(tracker.state == .idle ? "Começar corrida" : "Voltar para a corrida") { running = true }.buttonStyle(SoftButtonStyle())
+            if tracker.state == .idle {
+                HStack(spacing: 10) {
+                    Button("Correr sozinho") { running = true }.buttonStyle(SoftButtonStyle())
+                    Button("Correr em grupo") { groupRun = true }.buttonStyle(SoftButtonStyle(prominent: false))
+                }
+            } else {
+                Button("Voltar para a corrida") { running = true }.buttonStyle(SoftButtonStyle())
+            }
             ForEach(runs.prefix(5)) { r in
                 Button { runSummary = r } label: {
                     HStack {

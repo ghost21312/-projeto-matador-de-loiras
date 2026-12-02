@@ -1,6 +1,7 @@
 import SwiftUI
 import UserNotifications
 import LocalAuthentication
+import BackgroundTasks
 
 @MainActor final class Store: ObservableObject {
     @Published private(set) var db = Database()
@@ -68,6 +69,7 @@ import LocalAuthentication
 @main struct MDLApp: App {
     @StateObject var store = Store()
     @StateObject var updates = UpdateCenter()
+    @ObservedObject var router = AppRouter.shared
     @Environment(\.scenePhase) private var phase
     @State private var appLocked = false
     @State private var photoCheckIn = false
@@ -76,19 +78,26 @@ import LocalAuthentication
         NotificationPlanner.registerCategories()
         UNUserNotificationCenter.current().delegate = NotificationHandler.shared
     }
+    /// Busca convites de corrida de tempos em tempos com o app fechado (o iOS decide quando).
+    static func scheduleRefresh() {
+        let r=BGAppRefreshTaskRequest(identifier:"mdl.refresh")
+        r.earliestBeginDate=Date.now.addingTimeInterval(15*60)
+        try? BGTaskScheduler.shared.submit(r)
+    }
     var body: some Scene {
         WindowGroup {
             Group {
                 if store.locked { ContentUnavailableView("Dados indisponíveis",systemImage:"lock.doc") }
                 else if store.db.first == nil { Onboarding() }
                 else {
-                    TabView {
-                        NavigationStack { Today() }.tabItem { Label("Hoje",systemImage:"house") }
-                        NavigationStack { Agenda() }.tabItem { Label("Agenda",systemImage:"calendar") }
-                        NavigationStack { TrainingHome() }.tabItem { Label("Treino",systemImage:"dumbbell") }
-                        NavigationStack { Nutrition() }.tabItem { Label("Nutrição",systemImage:"fork.knife") }
-                        NavigationStack { GroupView() }.tabItem { Label("Grupo",systemImage:"trophy") }
+                    TabView(selection:$router.tab) {
+                        NavigationStack { Today() }.tabItem { Label("Hoje",systemImage:"house") }.tag(AppRouter.Tab.hoje)
+                        NavigationStack { Agenda() }.tabItem { Label("Agenda",systemImage:"calendar") }.tag(AppRouter.Tab.agenda)
+                        NavigationStack { TrainingHome() }.tabItem { Label("Treino",systemImage:"dumbbell") }.tag(AppRouter.Tab.treino)
+                        NavigationStack { Nutrition() }.tabItem { Label("Nutrição",systemImage:"fork.knife") }.tag(AppRouter.Tab.nutricao)
+                        NavigationStack { GroupView() }.tabItem { Label("Grupo",systemImage:"trophy") }.tag(AppRouter.Tab.grupo)
                     }
+                    .sheet(item:Binding(get:{router.invite.map{InviteID(id:$0)}},set:{router.invite=$0?.id})){ InviteCard(inviteID:$0.id) }
                     .transition(.opacity.combined(with:.scale(scale:0.98)))
                 }
             }.environmentObject(store).environmentObject(updates)
@@ -103,8 +112,14 @@ import LocalAuthentication
                     if updates.pending != nil { updates.presented = true }
                     GroupService.shared.configure(updates.config)
                     GroupService.shared.scheduleSync(store.db)
+                    if GroupService.shared.group != nil || GroupService.shared.userID != nil {
+                        let social=SocialStore.shared
+                        await social.loadFollows(); await social.loadInvites()
+                        await social.publish(city:UserDefaults.standard.string(forKey:"mdl.city"),interests:store.db.habits.filter(\.enabled).map(\.name))
+                    }
                 case .background:
                     if store.db.notify?.faceLock == true { appLocked = true }
+                    MDLApp.scheduleRefresh()
                 default: break
                 }
             }
@@ -113,6 +128,12 @@ import LocalAuthentication
             .fullScreenCover(isPresented:$photoCheckIn){ PhotoCheckIn().environmentObject(store).environmentObject(updates) }.environment(\.locale,Locale(identifier:"pt_BR")).preferredColorScheme(.light)
             .tint(accentInk)
             .alert("Atenção",isPresented:Binding(get:{store.issue != nil},set:{if !$0 {store.issue=nil}})) { Button("Fechar") {} } message:{Text(store.issue ?? "")}
+        }
+        .backgroundTask(.appRefresh("mdl.refresh")) {
+            await Task { @MainActor in
+                MDLApp.scheduleRefresh()
+                await SocialStore.shared.loadInvites()
+            }.value
         }
     }
 }

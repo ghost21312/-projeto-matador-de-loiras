@@ -1,0 +1,247 @@
+import SwiftUI
+import CoreLocation
+import UserNotifications
+
+// MARK: - Dados sociais (Descobrir, seguir, estrelas, convites de corrida, corrida ao vivo, notícias)
+
+struct RunInvite: Codable, Identifiable, Equatable {
+    var id: String; var from_user: String; var to_user: String; var start_at: String
+    var place: String; var lat: Double?; var lon: Double?; var status: String
+    var start: Date? {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.date(from: start_at) ?? ISO8601DateFormatter().date(from: start_at)
+    }
+}
+struct LiveRun: Codable, Identifiable, Equatable {
+    var user_id: String; var started_at: String; var updated_at: String; var distance: Double; var elapsed: Double; var paused: Bool
+    var points: [[Double]]
+    var id: String { user_id }
+    var updated: Date? { ISO8601DateFormatter.flexible(updated_at) }
+}
+struct NewsItem: Codable, Identifiable, Equatable, Hashable {
+    var title: String; var summary: String; var link: String; var image: String?; var source: String?; var date: String?; var topic: String
+    var id: String { link }
+}
+struct NewsTopic: Codable, Equatable { var items: [NewsItem]; var fetched_at: String }
+
+extension ISO8601DateFormatter {
+    static func flexible(_ s: String) -> Date? {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.date(from: s) ?? ISO8601DateFormatter().date(from: s)
+    }
+}
+
+/// Estado social compartilhado (fica fora do GroupService para não pesar o ranking).
+@MainActor final class SocialStore: ObservableObject {
+    static let shared = SocialStore()
+    @Published var following: Set<String> = []
+    @Published var followers: [String: Int] = [:]
+    @Published var stars: [String: Int] = [:]
+    @Published var starredToday: Set<String> = []
+    @Published var results: [MemberProfile] = []
+    @Published var suggestions: [MemberProfile] = []
+    @Published var friends: [MemberProfile] = []
+    @Published var invites: [RunInvite] = []
+    @Published var live: [LiveRun] = []
+    @Published var news: [String: NewsTopic] = [:]
+    @Published var newsLoading = false
+    @Published var problem: String?
+    var service: GroupService { .shared }
+    private var known: [String: MemberProfile] = [:]
+
+    func profile(_ id: String) -> MemberProfile? { service.members.first { $0.id == id } ?? known[id] }
+    private func remember(_ list: [MemberProfile]) { for p in list { known[p.id] = p } }
+    static let fields = "id,name,color,avatar_path,banner_path,bio,city,interests"
+
+    // MARK: Perfis
+    func search(_ text: String) async {
+        let q = text.trimmingCharacters(in: .whitespaces)
+        guard q.count >= 2, let safe = q.replacingOccurrences(of: "*", with: "").addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { results = []; return }
+        do {
+            let list = try await service.rest("profiles?select=\(Self.fields)&name=ilike.*\(safe)*&limit=30", [MemberProfile].self)
+            remember(list); results = list.filter { $0.id != service.userID }
+            await loadCounts(results.map(\.id))
+        } catch { problem = error.localizedDescription }
+    }
+    /// Sugestões: mesma cidade primeiro, depois interesses (hábitos) em comum.
+    func suggest(city: String?, interests: [String]) async {
+        do {
+            let list = try await service.rest("profiles?select=\(Self.fields)&public=eq.true&order=name.asc&limit=80", [MemberProfile].self)
+            remember(list)
+            let mine = Set(interests.map(FoodSearch.normalize))
+            let c = city.map(FoodSearch.normalize)
+            func score(_ p: MemberProfile) -> Int {
+                var s = 0
+                if let c, !c.isEmpty, p.city.map(FoodSearch.normalize) == c { s += 100 }
+                s += Set((p.interests ?? []).map(FoodSearch.normalize)).intersection(mine).count * 10
+                return s
+            }
+            suggestions = list.filter { $0.id != service.userID && !following.contains($0.id) }.sorted { score($0) > score($1) }.prefix(20).map { $0 }
+            await loadCounts(suggestions.map(\.id))
+        } catch { problem = error.localizedDescription }
+    }
+    func loadFollows() async {
+        guard let me = service.userID else { return }
+        struct F: Decodable { var follower: String; var followee: String }
+        if let mine = try? await service.rest("follows?select=follower,followee&or=(follower.eq.\(me),followee.eq.\(me))", [F].self) {
+            following = Set(mine.filter { $0.follower == me }.map(\.followee))
+            let fans = Set(mine.filter { $0.followee == me }.map(\.follower))
+            let mutual = following.intersection(fans)
+            let ids = mutual.union(service.members.map(\.id)).subtracting([me])
+            if !ids.isEmpty, let list = try? await service.rest("profiles?select=\(Self.fields)&id=in.(\(ids.joined(separator: ",")))", [MemberProfile].self) {
+                remember(list); friends = list.sorted { $0.name < $1.name }
+            }
+        }
+        await loadCounts([me] + Array(following))
+    }
+    func loadCounts(_ ids: [String]) async {
+        let ids = Array(Set(ids)); guard !ids.isEmpty, let me = service.userID else { return }
+        struct S: Decodable { var giver: String; var receiver: String; var day: String }
+        struct F: Decodable { var followee: String }
+        let list = ids.joined(separator: ",")
+        if let s = try? await service.rest("stars?select=giver,receiver,day&receiver=in.(\(list))", [S].self) {
+            for id in ids { stars[id] = s.filter { $0.receiver == id }.count }
+            let today = Database.key(.now, .current)
+            starredToday.formUnion(s.filter { $0.giver == me && $0.day == today }.map(\.receiver))
+        }
+        if let f = try? await service.rest("follows?select=followee&followee=in.(\(list))", [F].self) {
+            for id in ids { followers[id] = f.filter { $0.followee == id }.count }
+        }
+    }
+    func toggleFollow(_ id: String) async {
+        guard let me = service.userID else { return }
+        do {
+            if following.contains(id) {
+                _ = try await service.raw("rest/v1/follows?follower=eq.\(me)&followee=eq.\(id)", method: "DELETE"); following.remove(id)
+            } else {
+                _ = try await service.raw("rest/v1/follows", method: "POST", json: ["follower": me, "followee": id], headers: ["Prefer": "resolution=ignore-duplicates,return=minimal"]); following.insert(id)
+            }
+            followers[id] = max(0, (followers[id] ?? 0) + (following.contains(id) ? 1 : -1))
+            await loadFollows()
+        } catch { problem = error.localizedDescription }
+    }
+    func star(_ id: String) async {
+        guard let me = service.userID, !starredToday.contains(id) else { return }
+        do {
+            _ = try await service.raw("rest/v1/stars", method: "POST", json: ["giver": me, "receiver": id], headers: ["Prefer": "resolution=ignore-duplicates,return=minimal"])
+            starredToday.insert(id); stars[id, default: 0] += 1
+        } catch { problem = error.localizedDescription }
+    }
+    /// Cidade e interesses no perfil público (para sugestões).
+    func publish(city: String?, interests: [String]) async {
+        guard let me = service.userID, let profile = service.me else { return }
+        var body: [String: Any] = ["id": me, "name": profile.name, "color": profile.color, "interests": Array(interests.prefix(20))]
+        if let city, !city.isEmpty { body["city"] = String(city.prefix(60)) }
+        _ = try? await service.raw("rest/v1/profiles", method: "POST", json: body, headers: ["Prefer": "resolution=merge-duplicates,return=minimal"])
+    }
+
+    // MARK: Convites de corrida
+    func loadInvites() async {
+        guard let me = service.userID else { return }
+        let since = ISO8601DateFormatter().string(from: Date.now.addingTimeInterval(-6 * 3600))
+        guard let list = try? await service.rest("run_invites?select=id,from_user,to_user,start_at,place,lat,lon,status&or=(from_user.eq.\(me),to_user.eq.\(me))&start_at=gte.\(since)&order=start_at.asc", [RunInvite].self) else { return }
+        let ids = Set(list.flatMap { [$0.from_user, $0.to_user] }).filter { profile($0) == nil }
+        if !ids.isEmpty, let p = try? await service.rest("profiles?select=\(Self.fields)&id=in.(\(ids.joined(separator: ",")))", [MemberProfile].self) { remember(p) }
+        let old = Set(invites.map(\.id))
+        invites = list
+        // Convite novo para mim: notificação (o toque abre o card de aceitar/recusar).
+        let seen = Set(UserDefaults.standard.stringArray(forKey: "mdl.invites.seen") ?? [])
+        for i in list where i.to_user == me && i.status == "pending" && !seen.contains(i.id) && !old.contains(i.id) {
+            let who = profile(i.from_user)?.name ?? "Um amigo"
+            let when = i.start?.formatted(.dateTime.weekday(.abbreviated).hour().minute()) ?? ""
+            LiveSession.notify("mdl.invite.\(i.id)", title: "Convite para correr", body: "\(who) te chamou para correr \(when)\(i.place.isEmpty ? "" : " em \(i.place)").", sound: true, route: "invite:\(i.id)")
+        }
+        UserDefaults.standard.set(Array(seen.union(list.map(\.id)).suffix(200)), forKey: "mdl.invites.seen")
+        RunMeetups.shared.sync(list.filter { $0.status == "accepted" }, me: me)
+    }
+    func invite(_ people: [String], at date: Date, place: String, coordinate: CLLocationCoordinate2D?) async throws {
+        let iso = ISO8601DateFormatter().string(from: date)
+        let rows: [[String: Any]] = people.map { p in
+            var r: [String: Any] = ["to_user": p, "start_at": iso, "place": String(place.prefix(120))]
+            if let c = coordinate { r["lat"] = c.latitude; r["lon"] = c.longitude }
+            return r
+        }
+        _ = try await service.raw("rest/v1/run_invites", method: "POST", json: rows, headers: ["Prefer": "return=minimal"])
+        await loadInvites()
+    }
+    func respond(_ invite: RunInvite, accept: Bool) async {
+        _ = try? await service.raw("rest/v1/run_invites?id=eq.\(invite.id)", method: "PATCH", json: ["status": accept ? "accepted" : "declined"], headers: ["Prefer": "return=minimal"])
+        await loadInvites()
+    }
+
+    // MARK: Corrida ao vivo
+    func upload(start: Date, distance: Double, elapsed: Double, paused: Bool, points: [RunPoint]) async {
+        guard service.configured, let me = service.userID else { return }
+        // Até ~400 pontos (o suficiente para desenhar o rastro).
+        let step = max(1, points.count / 400)
+        let slim = stride(from: 0, to: points.count, by: step).map { [points[$0].lat, points[$0].lon] } + (points.last.map { [[$0.lat, $0.lon]] } ?? [])
+        let body: [String: Any] = ["user_id": me, "started_at": ISO8601DateFormatter().string(from: start), "updated_at": ISO8601DateFormatter().string(from: .now),
+                                   "distance": distance, "elapsed": elapsed, "paused": paused, "points": slim]
+        _ = try? await service.raw("rest/v1/live_runs", method: "POST", json: body, headers: ["Prefer": "resolution=merge-duplicates,return=minimal"])
+    }
+    func endLive() async {
+        guard let me = service.userID else { return }
+        _ = try? await service.raw("rest/v1/live_runs?user_id=eq.\(me)", method: "DELETE")
+    }
+    /// Amigos correndo agora (atualizados nos últimos 2 min).
+    func loadLive() async {
+        guard let me = service.userID else { return }
+        let since = ISO8601DateFormatter().string(from: Date.now.addingTimeInterval(-120))
+        if let list = try? await service.rest("live_runs?select=user_id,started_at,updated_at,distance,elapsed,paused,points&user_id=neq.\(me)&updated_at=gte.\(since)", [LiveRun].self) {
+            live = list
+            let ids = Set(list.map(\.user_id)).filter { profile($0) == nil }
+            if !ids.isEmpty, let p = try? await service.rest("profiles?select=\(Self.fields)&id=in.(\(ids.joined(separator: ",")))", [MemberProfile].self) { remember(p) }
+        }
+    }
+
+    // MARK: Notícias
+    func loadNews(city: String?) async {
+        guard service.configured, !newsLoading else { return }
+        newsLoading = true; defer { newsLoading = false }
+        do {
+            let (url, headers) = try await service.functionRequest("news")
+            var r = URLRequest(url: url, timeoutInterval: 45); r.httpMethod = "POST"
+            for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            r.httpBody = try JSONSerialization.data(withJSONObject: ["city": city ?? ""])
+            let (data, _) = try await URLSession.shared.data(for: r)
+            let topics = try JSONDecoder().decode([String: NewsTopic].self, from: data)
+            withAnimation(.spring(duration: 0.4)) { news = topics }
+        } catch { problem = "Notícias indisponíveis agora." }
+    }
+}
+
+/// Encontro da corrida em grupo: lembrete no horário e aviso ao chegar no local (geofence, funciona em segundo plano).
+@MainActor final class RunMeetups: NSObject, CLLocationManagerDelegate {
+    static let shared = RunMeetups()
+    private let manager = CLLocationManager()
+    override init() { super.init(); manager.delegate = self }
+    func sync(_ accepted: [RunInvite], me: String) {
+        let upcoming = accepted.filter { ($0.start ?? .distantPast) > Date.now.addingTimeInterval(-3600) }
+        for region in manager.monitoredRegions where region.identifier.hasPrefix("mdl.run.") && !upcoming.contains(where: { "mdl.run.\($0.id)" == region.identifier }) {
+            manager.stopMonitoring(for: region)
+        }
+        let center = UNUserNotificationCenter.current()
+        for i in upcoming {
+            if let start = i.start, start > .now {
+                let c = UNMutableNotificationContent()
+                c.title = "Corrida em grupo"; c.body = "Começa \(start.formatted(date: .omitted, time: .shortened))\(i.place.isEmpty ? "" : " em \(i.place)"). Bora?"
+                c.sound = .default; c.interruptionLevel = .timeSensitive; c.userInfo = ["route": "run"]
+                let when = max(5, start.addingTimeInterval(-15 * 60).timeIntervalSinceNow)
+                center.add(UNNotificationRequest(identifier: "mdl.meetup.\(i.id)", content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: when, repeats: false)))
+            }
+            if let lat = i.lat, let lon = i.lon, CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) {
+                if manager.authorizationStatus == .authorizedWhenInUse { manager.requestAlwaysAuthorization() }
+                let region = CLCircularRegion(center: CLLocationCoordinate2D(latitude: lat, longitude: lon), radius: 150, identifier: "mdl.run.\(i.id)")
+                region.notifyOnEntry = true; region.notifyOnExit = false
+                manager.startMonitoring(for: region)
+            }
+        }
+    }
+    nonisolated func locationManager(_ manager: CLLocationManager, didEnterRegion region: CLRegion) {
+        guard region.identifier.hasPrefix("mdl.run.") else { return }
+        Task { @MainActor in
+            LiveSession.notify("mdl.arrived.\(region.identifier)", title: "Você chegou ao local da corrida", body: "Tudo certo para começar? Toque para abrir a corrida.", sound: true, route: "run")
+        }
+    }
+}

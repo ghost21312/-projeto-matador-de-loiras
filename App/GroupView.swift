@@ -13,10 +13,15 @@ struct GroupView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if !service.configured { notConfigured }
-                else if service.group == nil { GroupSetup() }
                 else {
-                    Picker("Grupo", selection: $tab) { Text("Ranking").tag("Ranking"); Text("Feed").tag("Feed") }.pickerStyle(.segmented)
-                    if tab == "Ranking" { RankingBoard(full: true) } else { feed }
+                    Picker("Grupo", selection: $tab) { Text("Ranking").tag("Ranking"); Text("Feed").tag("Feed"); Text("Descobrir").tag("Descobrir"); Text("Notícias").tag("Notícias") }.pickerStyle(.segmented)
+                    switch tab {
+                    case "Descobrir": DiscoverView()
+                    case "Notícias": NewsView()
+                    default:
+                        if service.group == nil { GroupSetup() }
+                        else if tab == "Ranking" { RankingBoard(full: true) } else { feed }
+                    }
                 }
                 if let problem = service.problem { Text(problem).font(.caption).foregroundStyle(Tone.rose.ink).panel(rose) }
             }.padding().padding(.bottom, 20)
