@@ -95,9 +95,32 @@ struct Workout: Codable, Equatable, Identifiable {
     var kcal: Int?
     /// Músicas tocadas durante o treino (Spotify).
     var tracks: [MusicTrack]? = nil
+    /// Cardio feito dentro do treino (esteira, bike…).
+    var cardio: [CardioBlock]? = nil
+    var cardioMinutes: Int { (cardio ?? []).reduce(0) { $0 + $1.minutes } }
     var doneSets: Int { exercises.flatMap(\.sets).filter(\.done).count }
     /// Volume = soma de carga × repetições das séries feitas (kg).
     var volume: Double { exercises.flatMap(\.sets).filter(\.done).reduce(0) { $0 + ($1.weight ?? 0) * Double($1.reps) } }
+}
+
+/// Bloco de cardio no treino. Velocidade e inclinação valem para esteira.
+struct CardioBlock: Codable, Equatable, Identifiable {
+    enum Kind: String, Codable, CaseIterable { case esteira, bike, eliptico, escada, corda, outro
+        var title: String { ["esteira": "Esteira", "bike": "Bike", "eliptico": "Elíptico", "escada": "Escada", "corda": "Corda", "outro": "Outro cardio"][rawValue] ?? rawValue }
+        var symbol: String { ["esteira": "figure.walk.treadmill", "bike": "figure.indoor.cycle", "eliptico": "figure.elliptical", "escada": "figure.stair.stepper", "corda": "figure.jumprope", "outro": "heart.circle"][rawValue] ?? "heart.circle" }
+    }
+    var id = UUID()
+    var kind: Kind = .esteira
+    var minutes: Int = 20
+    var speed: Double?
+    var incline: Double?
+    var kcal: Int?
+    var summary: String {
+        var t = "\(kind.title) · \(minutes) min"
+        if let speed { t += " · " + String(format: "%g", speed).replacingOccurrences(of: ".", with: ",") + " km/h" }
+        if let incline, incline > 0 { t += " · " + String(format: "%g", incline).replacingOccurrences(of: ".", with: ",") + "%" }
+        return t
+    }
 }
 
 struct TrainingData: Codable, Equatable {
@@ -114,6 +137,34 @@ enum TrainingMath {
         guard let kg = weightKg, (25...350).contains(kg) else { return nil }
         let hours = max(0, end.timeIntervalSince(start)) / 3600
         return ((vigorous ? 6.0 : 3.5) * kg * min(hours, 5)).roundedDown
+    }
+
+    /// MET do cardio. Esteira pelas equações do ACSM (caminhada até 8 km/h, corrida acima), com inclinação;
+    /// demais pelo Compendium 2024 (bike moderada 7,0; elíptico 5,0; escada 9,0; corda 11,8; outro 5,0).
+    static func cardioMET(_ c: CardioBlock) -> Double {
+        switch c.kind {
+        case .esteira:
+            guard let kmh = c.speed, kmh > 0 else { return 4.5 }
+            let mpm = kmh * 1000 / 60, grade = max(0, min(c.incline ?? 0, 30)) / 100
+            let vo2 = kmh <= 8 ? 0.1 * mpm + 1.8 * mpm * grade + 3.5 : 0.2 * mpm + 0.9 * mpm * grade + 3.5
+            return vo2 / 3.5
+        case .bike: return 7.0
+        case .eliptico: return 5.0
+        case .escada: return 9.0
+        case .corda: return 11.8
+        case .outro: return 5.0
+        }
+    }
+    static func cardioCalories(_ c: CardioBlock, weightKg: Double?) -> Int? {
+        guard let kg = weightKg, (25...350).contains(kg) else { return nil }
+        return (cardioMET(c) * kg * Double(max(0, min(c.minutes, 300))) / 60).roundedDown
+    }
+    /// Total do treino: musculação no tempo que sobra + cada bloco de cardio (sem contar o mesmo tempo duas vezes).
+    static func workoutCalories(_ w: Workout, weightKg: Double?, end: Date) -> Int? {
+        let cardioSeconds = Double(w.cardioMinutes * 60)
+        let strengthEnd = max(w.start, end.addingTimeInterval(-cardioSeconds))
+        guard let strength = calories(weightKg: weightKg, start: w.start, end: strengthEnd, vigorous: w.vigorous) else { return nil }
+        return strength + (w.cardio ?? []).compactMap { cardioCalories($0, weightKg: weightKg) }.reduce(0, +)
     }
 
     /// Séries feitas por músculo (principal = 1, secundário = 0,5) entre `from` e `to`.

@@ -275,11 +275,11 @@ extension Store {
         w.end = .now
         w.exercises = w.exercises.map { var e = $0; e.sets = e.sets.filter(\.done); return e }.filter { !$0.sets.isEmpty }
         let kg = Double(db.profile.weight.replacingOccurrences(of: ",", with: "."))
-        w.kcal = TrainingMath.calories(weightKg: kg, start: w.start, end: w.end ?? .now, vigorous: w.vigorous)
+        w.kcal = TrainingMath.workoutCalories(w, weightKg: kg, end: w.end ?? .now)
         let finished = w
         save { db in
             db.training?.active = nil
-            guard !finished.exercises.isEmpty else { return }
+            guard !finished.exercises.isEmpty || finished.cardioMinutes > 0 else { return }
             db.training?.workouts.append(finished)
             if let habit = db.habits.first(where: { $0.enabled && ["academia", "treino", "musculação"].contains($0.role.lowercased()) }) {
                 let key = Database.key(.now, .current)

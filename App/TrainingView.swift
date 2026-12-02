@@ -334,6 +334,7 @@ struct ActiveWorkout: View {
     @State private var confirmShort = false
     @State private var progressOf: ExerciseRef?
     @State private var liveBlocker: String?
+    @State private var addingCardio = false
     @Environment(\.scenePhase) private var scenePhase
     var workout: Workout? { store.db.training?.active }
     /// Treinos anteriores (para mostrar a carga da última vez).
@@ -353,7 +354,9 @@ struct ActiveWorkout: View {
                             }
                             exerciseCard(workout, i)
                         }
+                        CardioList(workout: workout) { id in update { w in w.cardio?.removeAll { $0.id == id } } }
                         Button { adding = true } label: { Label("Adicionar exercício", systemImage: "plus") }.buttonStyle(SoftButtonStyle(prominent: false))
+                        Button { addingCardio = true } label: { Label("Adicionar cardio", systemImage: "figure.walk.treadmill") }.buttonStyle(SoftButtonStyle(prominent: false))
                         Button("Descartar treino", role: .destructive) { confirmDiscard = true }.frame(maxWidth: .infinity).padding(.top, 6)
                     }.padding().padding(.bottom, restEnd == nil ? 20 : 110)
                 }
@@ -365,7 +368,7 @@ struct ActiveWorkout: View {
                     ToolbarItem(placement: .cancellationAction) { Button("Minimizar") { onFinish(nil) } }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Finalizar") {
-                            if workout.doneSets == 0 || Date.now.timeIntervalSince(workout.start) < 60 { confirmShort = true } else { finish() }
+                            if (workout.doneSets == 0 && workout.cardioMinutes == 0) || Date.now.timeIntervalSince(workout.start) < 60 { confirmShort = true } else { finish() }
                         }.fontWeight(.semibold)
                     }
                 }
@@ -383,6 +386,7 @@ struct ActiveWorkout: View {
                 }
                 .sensoryFeedback(.success, trigger: live.finishedSets)
                 .sheet(item: $progressOf) { ExerciseProgressView(ref: $0) }
+                .sheet(isPresented: $addingCardio) { CardioSheet { block in update { w in w.cardio = (w.cardio ?? []) + [block] } } }
                 .onAppear { live.begin(); checkLive() }
                 .onChange(of: scenePhase) { _, phase in if phase == .active { live.push(); checkLive() } }
             } else {
@@ -521,6 +525,14 @@ struct WorkoutSummary: View {
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).panel()
                     MuscleMap(volume: TrainingMath.muscleVolume([workout], from: .distantPast, to: .distantFuture)).panel()
+                    if let cardio = workout.cardio, !cardio.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Cardio").font(.headline).foregroundStyle(ink)
+                            ForEach(cardio) { c in
+                                HStack { Label(c.summary, systemImage: c.kind.symbol).font(.subheadline); Spacer(); Text(c.kcal.map { "≈ \($0) kcal" } ?? "").font(.subheadline.monospacedDigit()).foregroundStyle(muted) }
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading).panel()
+                    }
                     SoundtrackSection(start: workout.start, end: workout.end ?? .now, saved: store.db.training?.workouts.first { $0.id == workout.id }?.tracks ?? workout.tracks) { list in
                         store.save { db in if let i = db.training?.workouts.firstIndex(where: { $0.id == workout.id }) { db.training?.workouts[i].tracks = list } }
                     }
@@ -615,7 +627,7 @@ struct LogWorkoutSheet: View {
         w.start = start
         w.end = start.addingTimeInterval(Double(minutes) * 60)
         w.exercises = w.exercises.map { var e = $0; e.sets = e.sets.filter(\.done); return e }.filter { !$0.sets.isEmpty }
-        w.kcal = TrainingMath.calories(weightKg: Double(store.db.profile.weight.replacingOccurrences(of: ",", with: ".")), start: w.start, end: w.end ?? w.start, vigorous: w.vigorous)
+        w.kcal = TrainingMath.workoutCalories(w, weightKg: Double(store.db.profile.weight.replacingOccurrences(of: ",", with: ".")), end: w.end ?? w.start)
         let finished = w
         store.save { db in
             var t = db.training ?? TrainingData(); t.workouts.append(finished); db.training = t

@@ -42,4 +42,20 @@ final class TrainingTests: XCTestCase {
         XCTAssertEqual(w.exercises[0].sets.count, r.exercises[0].sets.count)
         XCTAssertEqual(w.doneSets, 0)
     }
+
+    func testCardioCaloriesTreadmillWalk() {
+        // 6,1 km/h sem inclinação: VO2 = 0,1 × 101,7 + 3,5 ≈ 13,67 → 3,9 MET; 80 kg × 20 min ≈ 104 kcal.
+        let c = CardioBlock(kind: .esteira, minutes: 20, speed: 6.1)
+        XCTAssertEqual(TrainingMath.cardioCalories(c, weightKg: 80), 104)
+    }
+    func testWorkoutCaloriesDoNotCountCardioTimeTwice() {
+        let start = Date(timeIntervalSince1970: 0)
+        var w = Workout(routine: "Pull", start: start, exercises: [])
+        let end = start.addingTimeInterval(3600)
+        let gymOnly = TrainingMath.workoutCalories(w, weightKg: 80, end: end)
+        XCTAssertEqual(gymOnly, 280) // 3,5 × 80 × 1 h
+        w.cardio = [CardioBlock(kind: .esteira, minutes: 20, speed: 6.1)]
+        // 40 min de musculação (186) + 104 de esteira.
+        XCTAssertEqual(TrainingMath.workoutCalories(w, weightKg: 80, end: end), 186 + 104)
+    }
 }
