@@ -1,6 +1,7 @@
 import SwiftUI
 import PhotosUI
 import ImageIO
+import UniformTypeIdentifiers
 
 /// Imagem do servidor do grupo; GIF anima.
 struct RemoteMedia: View {
@@ -82,6 +83,7 @@ struct ProfileView: View {
     @State private var cropping: CropRequest?
     @State private var pickingAvatar = false
     @State private var pickingBanner = false
+    @State private var importing: String?
     @ObservedObject var social = SocialStore.shared
     var member: MemberProfile? { service.members.first { $0.id == memberID } ?? social.profile(memberID) }
     var isMe: Bool { memberID == service.userID }
@@ -145,6 +147,15 @@ struct ProfileView: View {
             .ignoresSafeArea(edges: .top)
             .task { await social.loadCounts([memberID]) }
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fechar") { dismiss() } } }
+            .fileImporter(isPresented: Binding(get: { importing != nil }, set: { if !$0 { importing = nil } }), allowedContentTypes: [.gif, .image]) { result in
+                let kind = importing ?? "avatar"
+                importing = nil
+                guard case .success(let url) = result else { return }
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                guard let data = try? Data(contentsOf: url) else { service.problem = "Não foi possível abrir o arquivo."; return }
+                use(data, kind: kind)
+            }
             .photosPicker(isPresented: $pickingAvatar, selection: $avatarItem, matching: .images)
             .photosPicker(isPresented: $pickingBanner, selection: $bannerItem, matching: .images)
             .fullScreenCover(item: $cropping) { req in
@@ -172,7 +183,8 @@ struct ProfileView: View {
                     .clipped()
                 if isMe {
                     Menu {
-                        Button("Escolher novo banner", systemImage: "photo") { pickingBanner = true }
+                        Button("Escolher da galeria", systemImage: "photo") { pickingBanner = true }
+                        Button("Escolher de Arquivos (imagem ou GIF)", systemImage: "folder") { importing = "banner" }
                         if member?.banner_path != nil { Button("Ajustar enquadramento", systemImage: "crop") { adjust("banner") } }
                     } label: {
                         Label("Banner", systemImage: "photo").font(.caption.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 7).background(.ultraThinMaterial, in: Capsule())
@@ -184,7 +196,8 @@ struct ProfileView: View {
                     Avatar(member: member, size: 96)
                     if isMe {
                         Menu {
-                            Button("Escolher nova foto", systemImage: "photo") { pickingAvatar = true }
+                            Button("Escolher da galeria", systemImage: "photo") { pickingAvatar = true }
+                            Button("Escolher de Arquivos (imagem ou GIF)", systemImage: "folder") { importing = "avatar" }
                             if member?.avatar_path != nil { Button("Ajustar enquadramento", systemImage: "crop") { adjust("avatar") } }
                         } label: {
                             Image(systemName: "camera.fill").font(.caption).foregroundStyle(.white).frame(width: 30, height: 30).background(accent, in: Circle())
@@ -208,6 +221,14 @@ struct ProfileView: View {
     private func stat(_ value: String, _ title: String) -> some View {
         VStack(spacing: 2) { Text(value).font(.system(.title3, design: .rounded).bold()).foregroundStyle(ink); Text(title).font(.caption).foregroundStyle(muted) }.frame(maxWidth: .infinity)
     }
+    /// GIF sobe como está (animado); foto passa pelo ajuste de enquadramento.
+    private func use(_ data: Data, kind: String) {
+        if data.starts(with: [0x47, 0x49, 0x46]) {
+            uploading = true
+            Task { await service.run { try await service.uploadProfile(data, kind: kind) }; uploading = false }
+        } else if let image = UIImage(data: data) { cropping = CropRequest(image: image, kind: kind) }
+        else { service.problem = "Formato de imagem não reconhecido." }
+    }
     /// Reabre a foto/banner atual para reenquadrar.
     private func adjust(_ kind: String) {
         guard let path = kind == "banner" ? member?.banner_path : member?.avatar_path else { return }
@@ -223,9 +244,7 @@ struct ProfileView: View {
         Task {
             defer { uploading = false; avatarItem = nil; bannerItem = nil }
             guard let data = try? await item.loadTransferable(type: Data.self) else { service.problem = "Não foi possível abrir a imagem."; return }
-            // GIF sobe como está (animado); foto passa pelo ajuste de enquadramento.
-            if data.starts(with: [0x47, 0x49, 0x46]) { await service.run { try await service.uploadProfile(data, kind: kind) } }
-            else if let image = UIImage(data: data) { cropping = CropRequest(image: image, kind: kind) }
+            use(data, kind: kind)
         }
     }
 }
