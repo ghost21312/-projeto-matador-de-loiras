@@ -44,6 +44,7 @@ struct TrainingHome: View {
                 runCard
                 AssistantButton(title: "Montar meu treino falando ou escrevendo", start: "Quero montar meu treino personalizado")
                 routines
+                WeeklyBurnCard()
                 LoadsCard(workouts: data.workouts)
                 GroupPlansCard()
                 VStack(alignment: .leading, spacing: 12) {

@@ -67,6 +67,8 @@ struct AssistantView: View {
     @EnvironmentObject var updates: UpdateCenter
     @Environment(\.dismiss) var dismiss
     var start: String? = nil
+    /// Manda a mensagem inicial sozinho (ex.: fim de uma atividade livre).
+    var autoSend = false
     @StateObject private var dictation = Dictation()
     @State private var messages: [ChatMessage] = [ChatMessage(mine: false, text: "Oi! Me conta: posso registrar algo que você fez fora da rotina (ex.: “hoje surfei 2 horas”) e dar pontos extras, colocar, mudar ou apagar coisas da rotina (“muda a academia para 15:30”, “apaga o teste”, “corte amanhã às 16h”), mexer no seu treino (“troca o supino para 4x10 com 18 kg”) ou montar um treino novo — escreva ou fale no microfone.")]
     @State private var input = ""
@@ -93,7 +95,7 @@ struct AssistantView: View {
             .navigationTitle("Assistente").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fechar") { dictation.stop(); dismiss() } } }
             .onChange(of: dictation.text) { _, t in if dictation.recording { input = t } }
-            .task { if let start, messages.count == 1 { input = start; focused = true } }
+            .task { if let start, messages.count == 1 { if autoSend { send(start) } else { input = start; focused = true } } }
         }
     }
 
@@ -164,8 +166,13 @@ struct AssistantView: View {
             }
             turns.append(.init(role: m.mine ? "user" : "model", text: t))
         }
+        let wantsOutdoor = OutdoorConditions.relevant(text)
+        let baseTurns = turns
         Task {
             defer { thinking = false }
+            var turns = baseTurns
+            if wantsOutdoor, let c = await OutdoorConditions.current() { turns[0].text += "\nCondições agora perto da pessoa:\n" + c }
+            if let a = FreeActivityCenter.shared.current { turns[0].text += "\nAtividade livre em andamento: \(a.title) desde \(a.start.formatted(date: .omitted, time: .shortened))" }
             do {
                 let raw = try await Gemini.generate(model: updates.config.aiModel, system: Assistant.system, turns: turns)
                 let reply = (try? JSONDecoder().decode(AssistantReply.self, from: Gemini.cleanJSON(raw))) ?? AssistantReply(reply: raw, proposal: nil)
@@ -190,6 +197,7 @@ struct AssistantView: View {
         guard ok else { return "Beleza, descartei. Quer ajustar alguma coisa?" }
         if !lastMissing.isEmpty { return "Fiz o resto, mas não achei: \(lastMissing.joined(separator: ", ")). Me diz o nome exato como aparece no app." }
         if p.type == "edit" { return "Pronto, já mudei. Confere em Hoje, na Agenda ou no Treino." }
+        if p.type == "start" { return "Valendo! Tô contando o tempo. Quando sair, toca em Encerrar no card do Hoje que eu registro." }
         if p.type == "remove" { return "Pronto, tirei da sua rotina, da Agenda e de Hoje." }
         if p.extra != nil { return "Registrado! Os pontos extras já contam hoje e as áreas da vida foram atualizadas." }
         if p.type == "workout" { return "Pronto! O treino já está na aba Treino." }
@@ -202,6 +210,11 @@ struct AssistantView: View {
             let date = e.start.flatMap { cal.date(bySettingHour: $0 / 60, minute: $0 % 60, second: 0, of: .now) }.map { min($0, .now) } ?? .now
             let item = ExtraActivity(date: date, title: e.title, emoji: e.emoji, minutes: e.minutes, intensity: e.intensity, kcal: e.kcal, points: e.points, effects: e.effects, why: e.why, sources: e.sources)
             store.save { $0.extras = ($0.extras ?? []) + [item] }
+            return
+        }
+        if p.type == "start" {
+            let title = p.title ?? "Atividade"
+            Task { await FreeActivityCenter.shared.start(title: title, emoji: p.emoji) }
             return
         }
         if p.type == "remove" || p.type == "edit" {
@@ -264,8 +277,8 @@ struct ProposalCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                IconBadge(symbol: proposal.type == "edit" ? "pencil" : proposal.type == "remove" ? "trash.fill" : proposal.extra != nil ? "star.fill" : proposal.type == "workout" ? "dumbbell.fill" : "calendar.badge.plus", tone: proposal.type == "remove" ? .rose : proposal.type == "workout" ? .green : .lilac, size: 34)
-                Text(proposal.type == "edit" ? (proposal.title ?? "Mudanças") : proposal.type == "remove" ? "Tirar da rotina" : proposal.extra != nil ? "Atividade extra" : proposal.title ?? (proposal.type == "workout" ? "Treino personalizado" : "Novo na rotina")).font(.headline).foregroundStyle(ink)
+                IconBadge(symbol: proposal.type == "start" ? "play.fill" : proposal.type == "edit" ? "pencil" : proposal.type == "remove" ? "trash.fill" : proposal.extra != nil ? "star.fill" : proposal.type == "workout" ? "dumbbell.fill" : "calendar.badge.plus", tone: proposal.type == "remove" ? .rose : proposal.type == "workout" ? .green : .lilac, size: 34)
+                Text(proposal.type == "start" ? "Começar agora: \(proposal.emoji ?? "") \(proposal.title ?? "")" : proposal.type == "edit" ? (proposal.title ?? "Mudanças") : proposal.type == "remove" ? "Tirar da rotina" : proposal.extra != nil ? "Atividade extra" : proposal.title ?? (proposal.type == "workout" ? "Treino personalizado" : "Novo na rotina")).font(.headline).foregroundStyle(ink)
             }
             ForEach(proposal.remove ?? [], id: \.self) { name in
                 Label(name, systemImage: "minus.circle.fill").font(.subheadline.weight(.semibold)).foregroundStyle(Tone.rose.ink)

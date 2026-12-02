@@ -58,6 +58,15 @@ enum PersonalMigration {
             defaults.set(true, forKey: "mdl.arthur.v3")
             changed = true
         }
+        // 1.0.20: meta da dieta = gasto sem exercício + ajuste do objetivo (exercício vira gasto extra).
+        if !defaults.bool(forKey: "mdl.energy.v2"), let old = db.nutritionPlan {
+            let new = old.recalculated()
+            let custom = Int(db.kcalGoal ?? Double(old.kcal)) - old.kcal
+            db.nutritionPlan = new
+            db.kcalGoal = Double(max(1200, new.kcal + max(-300, min(300, custom))))
+            defaults.set(true, forKey: "mdl.energy.v2")
+            changed = true
+        }
         // 1.0.19: compromissos de um dia só (corte, médico…) que o assistente salvou como rotina semanal
         // viram compromisso da data certa: hoje, se cair hoje, senão o próximo dia marcado.
         if !defaults.bool(forKey: "mdl.oneOff.v1"), var plan = db.lifePlan {

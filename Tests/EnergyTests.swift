@@ -11,16 +11,21 @@ final class EnergyTests: XCTestCase {
     }
     func testGoalsAdjustAndMacrosAddUp() throws {
         let gain = try XCTUnwrap(Energy.plan(sex: .male, weightKg: 72, heightCm: 178, age: 19, activity: .moderate, goal: .gainMuscle))
-        XCTAssertEqual(gain.tdee, 2700)          // 1743 × 1,55 = 2701,6
-        XCTAssertEqual(gain.kcal, 2970)          // +10%
+        XCTAssertEqual(gain.tdee, 2090)          // 1743 × 1,2 (sem exercício) = 2091,6
+        XCTAssertEqual(gain.kcal, 2390)          // +300
         XCTAssertEqual(gain.protein, 130)        // 1,8 g/kg
         let total = gain.protein * 4 + gain.fat * 9 + gain.carbs * 4
         XCTAssertLessThan(abs(total - gain.kcal), 15)
         let cut = try XCTUnwrap(Energy.plan(sex: .male, weightKg: 72, heightCm: 178, age: 19, activity: .moderate, goal: .loseFat))
-        XCTAssertEqual(cut.kcal, 2160)           // −20%
+        XCTAssertEqual(cut.kcal, 1500)           // 2091,6 − 600 = 1491,6 → piso de 1500
         XCTAssertEqual(cut.protein, 144)         // 2,0 g/kg
-        // Nunca abaixo da TMB.
+        // Nunca abaixo do piso de segurança.
         let low = try XCTUnwrap(Energy.plan(sex: .female, weightKg: 50, heightCm: 155, age: 40, activity: .sedentary, goal: .loseFat))
-        XCTAssertGreaterThanOrEqual(low.kcal, Energy.bmr(sex: .female, weightKg: 50, heightCm: 155, age: 40)! - 10)
+        XCTAssertGreaterThanOrEqual(low.kcal, 1200)
+        // Atividade não muda a meta (exercício é gasto extra).
+        let active = try XCTUnwrap(Energy.plan(sex: .male, weightKg: 90, heightCm: 185, age: 25, activity: .veryHigh, goal: .loseFat))
+        let still = try XCTUnwrap(Energy.plan(sex: .male, weightKg: 90, heightCm: 185, age: 25, activity: .sedentary, goal: .loseFat))
+        XCTAssertEqual(active.kcal, still.kcal)
+        XCTAssertEqual(still.kcal, still.tdee - 600)
     }
 }

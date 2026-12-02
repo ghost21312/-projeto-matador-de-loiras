@@ -99,6 +99,8 @@ struct AssistantProposal: Codable, Equatable {
     var remove: [String]?
     /// type "edit": mudanças pontuais.
     var ops: [AssistantOp]?
+    /// type "start": emoji da atividade livre que começa agora.
+    var emoji: String?
 }
 
 struct AssistantReply: Decodable, Equatable {
@@ -142,7 +144,7 @@ struct AssistantReply: Decodable, Equatable {
                 x.extra = e.title.isEmpty ? nil : e
             }
             let empty = (x.blocks ?? []).isEmpty && (x.habits ?? []).isEmpty && (x.routines ?? []).isEmpty && x.extra == nil
-                && (x.remove ?? []).isEmpty && (x.ops ?? []).isEmpty
+                && (x.remove ?? []).isEmpty && (x.ops ?? []).isEmpty && !(x.type == "start" && !(x.title ?? "").isEmpty)
             p = empty ? nil : x
         }
         proposal = p
@@ -168,6 +170,12 @@ enum Assistant {
      - {"op":"exercise_remove","routine":"Push","target":"Elevação frontal"}
      - {"op":"routine_remove","target":"Pull"} e {"op":"routine_rename","target":"Push","title":"Peito e tríceps"}
      - {"op":"extra_remove","target":"Surf"} — apaga uma atividade extra registrada hoje
+    Começar AGORA uma atividade fora do padrão (surf, bike, futebol, trilha, skate, natação…; corrida e academia têm tela própria, mande a pessoa usar o botão delas):
+     {"type":"start","title":"Surf","emoji":"🏄"} — o app conta o tempo e guarda clima/mar; quando a pessoa encerrar, você recebe "Terminei agora…" e manda a proposta "extra" com os minutos informados.
+    Condições: se o contexto trouxer "Condições agora", use para responder sobre atividade ao ar livre, curto e no jeito da atividade.
+     Surf, fale como surfista: ondas < 0,3 m = flat ("tá flat, parceiro, hoje é dia de descanso"); 0,3–0,7 m = marolinha; 0,7–1,5 m = tá bom, tá rolando; > 1,5 m = mar grande, cuidado;
+     período ≥ 10 s = ondulação de qualidade, < 7 s = mexido; vento < 10 km/h = mar liso (glass); vento forte = mexido. Diga se vale a pena cair e por quê.
+     Corrida, bike e outros: temperatura, sensação, chuva e UV, e se é melhor ir agora ou mais tarde. Sem condições no contexto, não invente números.
     Use os nomes exatamente como aparecem no contexto. Se o pedido for ambíguo (dois itens parecidos), pergunte antes.
     Nunca diga que adicionou, mudou ou apagou algo sem mandar a proposta correspondente: só o card faz a mudança.
     Use blocks para coisas com horário; habits para metas sem horário (ex.: beber 8 copos de água). Faltou horário ou dias? Pergunte antes (sem proposal).

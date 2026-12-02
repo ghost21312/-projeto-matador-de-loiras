@@ -211,7 +211,7 @@ struct Today: View {
                     }.buttonStyle(PressScale())
                 }
                 header.padding(.bottom,6)
-                if Calendar.current.isDateInToday(date) { AssistantButton(title:"Adicionar coisas na rotina, por texto ou voz") }
+                if Calendar.current.isDateInToday(date) { FreeActivityCard(); AssistantButton(title:"Adicionar, mudar ou começar algo, por texto ou voz") }
                 if Calendar.current.isDateInToday(date) && !CalendarSync.authorized && !calendarAsked { calendarCard }
                 if router.pendingOnly {
                     HStack { Label("Só o que falta hoje",systemImage:"line.3.horizontal.decrease.circle.fill").font(.subheadline.weight(.semibold)).foregroundStyle(accentInk); Spacer()

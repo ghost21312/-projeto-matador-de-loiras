@@ -31,6 +31,15 @@ struct Nutrition:View {
                             else{Button("Definir meta"){tab="Plano"}.font(.subheadline)}
                         }
                     }.frame(width:200,height:200).padding(.vertical,12)
+                    let burned=ExerciseEnergy.today(store.db,date)
+                    if burned>0 {
+                        NavigationLink{BurnHistoryView()}label:{
+                            HStack(spacing:10){IconBadge(symbol:"flame.fill",tone:.rose,size:32)
+                                VStack(alignment:.leading,spacing:1){Text("Gasto extra com exercício: ≈ \(burned) kcal").font(.subheadline.weight(.semibold)).foregroundStyle(ink)
+                                    Text("Não entra na meta: ela já tem o déficit sobre o gasto sem exercício.").font(.caption).foregroundStyle(muted)}
+                                Spacer();Image(systemName:"chevron.right").foregroundStyle(muted)}
+                        }.buttonStyle(.plain).panel()
+                    }
                     HStack{macro("Proteínas",total(\.protein),accent,store.db.nutritionPlan?.protein);macro("Carboidratos",total(\.carbs),Tone.lilac.ink,store.db.nutritionPlan?.carbs);macro("Gorduras",total(\.fat),Tone.sand.ink,store.db.nutritionPlan?.fat)}
                     VStack(spacing:0){ForEach(groups,id:\.self){group in
                         let items=meals.filter{$0.group==group}
