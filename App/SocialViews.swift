@@ -305,8 +305,8 @@ struct InviteCard: View {
                     Text("Aceitando, o app avisa no horário e quando você chegar no ponto de partida.").font(.caption).foregroundStyle(muted)
                 } else {
                     Label(i.status == "accepted" ? "Confirmada" : i.status == "declined" ? "Recusada" : i.status == "cancelled" ? "Cancelado" : "Aguardando resposta", systemImage: "info.circle").foregroundStyle(muted)
-                    if outgoing && i.status == "pending" {
-                        Button("Cancelar convite", role: .destructive) {
+                    if (outgoing && i.status == "pending") || i.status == "accepted" {
+                        Button(i.status == "accepted" ? "Cancelar \(i.isGym ? "treino" : "corrida")" : "Cancelar convite", role: .destructive) {
                             Task {
                                 do { try await social.cancel(i); dismiss() }
                                 catch { cancelError = "Confira o estado do convite e tente novamente." }
@@ -413,28 +413,86 @@ struct GroupRunSheet: View {
 struct InvitesStrip: View {
     @ObservedObject var social = SocialStore.shared
     @State private var opened: InviteID?
+    @State private var confirmCancel: RunInvite?
+    /// Esconde pendentes repetidos quando já há um confirmado com a mesma pessoa no mesmo horário.
+    static func visible(_ all: [RunInvite], me: String?) -> [RunInvite] {
+        let live = all.filter { $0.status == "pending" || $0.status == "accepted" }
+            .filter { ($0.start ?? .distantPast) > Date.now.addingTimeInterval(-3600) }
+        func key(_ i: RunInvite) -> String {
+            let other = i.from_user == me ? i.to_user : i.from_user
+            return "\(other)|\(i.kind ?? "run")|\(Int((i.start ?? .distantPast).timeIntervalSince1970 / 60))"
+        }
+        let confirmed = Set(live.filter { $0.status == "accepted" }.map(key))
+        var seen = Set<String>()
+        return live.filter { i in
+            if i.status == "pending" && confirmed.contains(key(i)) { return false }
+            let k = key(i) + i.status
+            return seen.insert(k).inserted
+        }
+    }
     var body: some View {
         let me = GroupService.shared.userID
-        let list = social.invites.filter { $0.status != "declined" && $0.status != "cancelled" && ($0.start ?? .distantPast) > Date.now.addingTimeInterval(-3600) }
         VStack(spacing: 10) {
-            ForEach(list) { i in
-                let other = social.profile(i.from_user == me ? i.to_user : i.from_user)
-                Button { opened = InviteID(id: i.id) } label: {
-                    HStack(spacing: 12) {
-                        IconBadge(symbol: "figure.run.circle.fill", tone: .sand, size: 42)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(i.to_user == me && i.status == "pending" ? "\(other?.name ?? "Amigo") te chamou para \(i.isGym ? "treinar" : "correr")" : "\(i.isGym ? "Treino" : "Corrida") com \(other?.name ?? "amigo")")
-                                .font(.headline).foregroundStyle(ink)
-                            Text((i.start?.formatted(.dateTime.weekday(.abbreviated).hour().minute()) ?? "") + (i.place.isEmpty ? "" : " · \(i.place)") + " · " + (i.status == "accepted" ? "confirmada" : "pendente"))
-                                .font(.caption).foregroundStyle(muted)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right").foregroundStyle(muted)
-                    }.panel(i.status == "pending" && i.to_user == me ? sand : .white)
-                }.buttonStyle(PressScale())
+            ForEach(Self.visible(social.invites, me: me)) { i in
+                row(i, me: me)
             }
         }
         .sheet(item: $opened) { InviteCard(inviteID: $0.id) }
+        .confirmationDialog(confirmCancel.map { $0.status == "accepted" ? "Cancelar \($0.isGym ? "o treino" : "a corrida")?" : "Cancelar o convite?" } ?? "",
+                            isPresented: Binding(get: { confirmCancel != nil }, set: { if !$0 { confirmCancel = nil } }), titleVisibility: .visible) {
+            if let i = confirmCancel {
+                Button(i.status == "accepted" ? "Cancelar \(i.isGym ? "treino" : "corrida")" : (i.to_user == me ? "Recusar convite" : "Excluir convite"), role: .destructive) {
+                    Task { await social.remove(i) }
+                }
+            }
+            Button("Manter", role: .cancel) {}
+        } message: { Text("A outra pessoa é avisada.") }
+    }
+    @ViewBuilder func row(_ i: RunInvite, me: String?) -> some View {
+        let other = social.profile(i.from_user == me ? i.to_user : i.from_user)
+        let name = other?.name.split(separator: " ").first.map(String.init) ?? "amigo"
+        let what = i.isGym ? "Treino" : "Corrida"
+        let accepted = i.status == "accepted"
+        let incoming = i.to_user == me && !accepted
+        let title: String = accepted ? "\(what) confirmad\(i.isGym ? "o" : "a") com \(name)" : incoming ? "\(name) te chamou para \(i.isGym ? "treinar" : "correr")" : "Aguardando \(name) responder"
+        let when: String = i.start.map(SocialStore.when) ?? ""
+        Button { opened = InviteID(id: i.id) } label: {
+            HStack(spacing: 12) {
+                ZStack(alignment: .bottomTrailing) {
+                    Avatar(member: other, size: 44)
+                    Image(systemName: accepted ? "checkmark.circle.fill" : incoming ? "envelope.circle.fill" : "clock.fill")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(.white, accepted ? accentInk : incoming ? Color.orange : muted)
+                        .background(Circle().fill(.white).padding(1))
+                        .offset(x: 4, y: 4)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.headline).foregroundStyle(ink).lineLimit(1)
+                    Text(when + (i.place.isEmpty ? "" : " · \(i.place)")).font(.caption).foregroundStyle(muted).lineLimit(1)
+                    Text(accepted ? "Confirmad\(i.isGym ? "o" : "a")" : incoming ? "Toque para responder" : "Pendente")
+                        .font(.caption2.weight(.bold)).textCase(.uppercase)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Capsule().fill(accepted ? accentInk : incoming ? Color.orange : muted.opacity(0.25)))
+                        .foregroundStyle(accepted || incoming ? .white : ink)
+                }
+                Spacer(minLength: 36)
+            }
+            .panel(accepted ? mint : incoming ? sand : .white)
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(accepted ? accentInk.opacity(0.5) : incoming ? Color.orange.opacity(0.4) : muted.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: accepted || incoming ? [] : [6, 4])))
+        }
+        .buttonStyle(PressScale())
+        .overlay(alignment: .trailing) {
+            Menu {
+                Button("Ver detalhes", systemImage: "info.circle") { opened = InviteID(id: i.id) }
+                Button(accepted ? "Cancelar \(i.isGym ? "treino" : "corrida")" : incoming ? "Recusar" : "Excluir convite", systemImage: "trash", role: .destructive) { confirmCancel = i }
+            } label: {
+                Image(systemName: "ellipsis").font(.headline).foregroundStyle(muted).frame(width: 44, height: 44).contentShape(Rectangle())
+            }.padding(.trailing, 6)
+        }
+        .contextMenu {
+            Button(accepted ? "Cancelar \(what.lowercased())" : incoming ? "Recusar" : "Excluir convite", systemImage: "trash", role: .destructive) { confirmCancel = i }
+        }
     }
 }
 

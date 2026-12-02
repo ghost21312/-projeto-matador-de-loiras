@@ -406,3 +406,13 @@ begin
 end $$;
 drop trigger if exists prevent_duplicate_invite on public.run_invites;
 create trigger prevent_duplicate_invite before insert on public.run_invites for each row execute function public.prevent_duplicate_invite();
+-- 1.0.18: qualquer um dos dois cancela um convite confirmado; remetente cancela pendente; destinatário responde.
+create or replace function public.validate_invite_transition() returns trigger language plpgsql as $$
+begin
+  if (to_jsonb(new) - 'status') <> (to_jsonb(old) - 'status') or not (
+    (old.status = 'pending' and auth.uid() = old.from_user and new.status = 'cancelled') or
+    (old.status = 'pending' and auth.uid() = old.to_user and new.status in ('accepted','declined')) or
+    (old.status = 'accepted' and auth.uid() in (old.from_user, old.to_user) and new.status = 'cancelled')
+  ) then raise exception 'Alteração de convite inválida'; end if;
+  return new;
+end $$;

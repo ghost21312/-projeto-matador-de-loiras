@@ -176,6 +176,15 @@ extension ISO8601DateFormatter {
             Inbox.shared.add(id: key, title: title, body: body, route: "invite:\(i.id)")
             UserDefaults.standard.set(Array((UserDefaults.standard.stringArray(forKey: "mdl.invites.seen") ?? []) + [key]).suffix(300).map { $0 }, forKey: "mdl.invites.seen")
         }
+        // Cancelado pela outra pessoa: avisa (só convites que já conhecíamos).
+        for i in list where i.status == "cancelled" && seen.contains(i.id) && !seen.contains("invite.\(i.id).cancelled") {
+            let who = profile(i.from_user == me ? i.to_user : i.from_user)?.name.split(separator: " ").first.map(String.init) ?? "Seu amigo"
+            let title = "\(who) cancelou \(i.isGym ? "o treino" : "a corrida")"
+            let body = i.start.map(Self.when) ?? ""
+            if NotificationTemplates.allowed(.convites) { LiveSession.notify("mdl.cancel.\(i.id)", title: title, body: body, sound: true, route: "invite:\(i.id)") }
+            Inbox.shared.add(id: "invite.\(i.id).cancelled", title: title, body: body, route: "invite:\(i.id)")
+            markSeen("invite.\(i.id).cancelled")
+        }
         let stored = Set(UserDefaults.standard.stringArray(forKey: "mdl.invites.seen") ?? [])
         UserDefaults.standard.set(Array(stored.union(list.map(\.id)).suffix(300)), forKey: "mdl.invites.seen")
         RunMeetups.shared.sync(list.filter { $0.status == "accepted" }, me: me)
@@ -209,12 +218,25 @@ extension ISO8601DateFormatter {
         _ = try await service.raw("rest/v1/run_invites", method: "POST", json: rows, headers: ["Prefer": "return=minimal"])
         await loadInvites()
     }
+    /// Remetente cancela pendente; qualquer um dos dois cancela confirmado.
     func cancel(_ invite: RunInvite) async throws {
-        guard let me = service.userID, me == invite.from_user else { throw URLError(.userAuthenticationRequired) }
-        let path = "rest/v1/run_invites?id=eq.\(invite.id)&from_user=eq.\(me)&status=eq.pending&select=id"
+        guard let me = service.userID, me == invite.from_user || (invite.status == "accepted" && me == invite.to_user) else { throw URLError(.userAuthenticationRequired) }
+        let path = "rest/v1/run_invites?id=eq.\(invite.id)&status=eq.\(invite.status)&select=id"
         let data = try await service.raw(path, method: "PATCH", json: ["status": "cancelled"], headers: ["Prefer": "return=representation"])
+        invites.removeAll { $0.id == invite.id }
+        markSeen("invite.\(invite.id).cancelled")
         await loadInvites()
         guard !(try JSONDecoder().decode([[String: String]].self, from: data)).isEmpty else { throw URLError(.resourceUnavailable) }
+        RunMeetups.shared.sync(invites.filter { $0.status == "accepted" }, me: me)
+    }
+    private func markSeen(_ key: String) {
+        let list = UserDefaults.standard.stringArray(forKey: "mdl.invites.seen") ?? []
+        UserDefaults.standard.set(Array((list + [key]).suffix(300)), forKey: "mdl.invites.seen")
+    }
+    /// Cancela, exclui ou recusa conforme o papel e o estado.
+    func remove(_ invite: RunInvite) async {
+        if invite.status == "pending" && invite.to_user == service.userID { await respond(invite, accept: false) }
+        else { try? await cancel(invite) }
     }
     func respond(_ invite: RunInvite, accept: Bool) async {
         _ = try? await service.raw("rest/v1/run_invites?id=eq.\(invite.id)&status=eq.pending&to_user=eq.\(invite.to_user)", method: "PATCH", json: ["status": accept ? "accepted" : "declined"], headers: ["Prefer": "return=minimal"])
@@ -287,6 +309,11 @@ extension ISO8601DateFormatter {
             manager.stopMonitoring(for: region)
         }
         let center = UNUserNotificationCenter.current()
+        let keep = Set(upcoming.map { "mdl.meetup.\($0.id)." })
+        center.getPendingNotificationRequests { reqs in
+            let gone = reqs.map(\.identifier).filter { id in id.hasPrefix("mdl.meetup.") && !keep.contains { id.hasPrefix($0) } }
+            if !gone.isEmpty { center.removePendingNotificationRequests(withIdentifiers: gone) }
+        }
         for i in upcoming {
             if let start = i.start, start > .now {
                 for minutes in [10, 5, 0] {
