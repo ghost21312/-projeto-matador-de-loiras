@@ -274,6 +274,7 @@ struct InviteCard: View {
     @Environment(\.dismiss) var dismiss
     @ObservedObject var social = SocialStore.shared
     @State private var cancelError: String?
+    @State private var adding = false
     var inviteID: String
     var invite: RunInvite? { social.invites.first { $0.id == inviteID } }
     var body: some View {
@@ -297,6 +298,27 @@ struct InviteCard: View {
                 if !i.place.isEmpty { Label(i.place, systemImage: "mappin.and.ellipse").font(.subheadline).foregroundStyle(ink) }
                 if let d = i.detail, !d.isEmpty { Label(d, systemImage: i.isGym ? "dumbbell.fill" : "point.topleft.down.to.point.bottomright.curvepath").font(.subheadline).foregroundStyle(ink) }
                 if let m = i.message, !m.isEmpty { Text("“\(m)”").font(.subheadline.italic()).foregroundStyle(muted) }
+                let me = GroupService.shared.userID
+                let others = social.sameActivity(i).flatMap { [$0.from_user, $0.to_user] }.filter { $0 != me }
+                if Set(others).count > 1 {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Quem vai").font(.subheadline.weight(.semibold)).foregroundStyle(muted)
+                        ForEach(Array(Set(others)).sorted(), id: \.self) { id in
+                            let inv = social.sameActivity(i).first { $0.from_user == id || $0.to_user == id }
+                            HStack(spacing: 10) {
+                                Avatar(member: social.profile(id), size: 30)
+                                Text(social.profile(id)?.name ?? "Amigo").font(.subheadline).foregroundStyle(ink)
+                                Spacer()
+                                Text(inv?.status == "accepted" ? "confirmado" : "pendente").font(.caption.weight(.semibold)).foregroundStyle(inv?.status == "accepted" ? accentInk : muted)
+                            }
+                        }
+                    }
+                }
+                if i.status == "accepted" || (outgoing && i.status == "pending") {
+                    Button { adding = true } label: { Label("Adicionar mais gente", systemImage: "person.badge.plus") }
+                        .buttonStyle(SoftButtonStyle(prominent: false))
+                        .sheet(isPresented: $adding) { GroupRunSheet(from: i) }
+                }
                 if i.status == "pending" && i.to_user == GroupService.shared.userID {
                     HStack(spacing: 10) {
                         Button("Aceitar") { Task { await social.respond(i, accept: true); dismiss() } }.buttonStyle(SoftButtonStyle())
@@ -324,6 +346,14 @@ struct InviteCard: View {
     }
 }
 
+/// Mesma atividade (mesmo tipo e minuto) que eu enxergo: quem já está convidado ou confirmado.
+extension SocialStore {
+    func sameActivity(_ i: RunInvite) -> [RunInvite] {
+        let minute = Int((i.start ?? .distantPast).timeIntervalSince1970 / 60)
+        return invites.filter { ($0.kind ?? "run") == (i.kind ?? "run") && Int(($0.start ?? .distantPast).timeIntervalSince1970 / 60) == minute && ["pending", "accepted"].contains($0.status) }
+    }
+}
+
 /// Convidar amigos: escolher pessoas, horário e ponto de partida.
 struct GroupRunSheet: View {
     @Environment(\.dismiss) var dismiss
@@ -331,6 +361,8 @@ struct GroupRunSheet: View {
     @ObservedObject var tracker = RunTracker.shared
     var preset: String? = nil
     var presetKind = "run"
+    /// Adicionar gente depois: mesmo horário, local e treino do convite existente.
+    var from: RunInvite? = nil
     @State private var chosen: Set<String> = []
     @State private var kind = "run"
     @State private var detail = ""
@@ -341,6 +373,8 @@ struct GroupRunSheet: View {
     @State private var pin: CLLocationCoordinate2D?
     @State private var sending = false
     @State private var sent = false
+    /// Quem já está nessa atividade (não aparece para convidar de novo).
+    var going: Set<String> { guard let from else { return [] }; return Set(social.sameActivity(from).flatMap { [$0.from_user, $0.to_user] }) }
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -350,14 +384,16 @@ struct GroupRunSheet: View {
                         Text("Quem vai").font(.headline).foregroundStyle(ink)
                         if social.friends.isEmpty { Text("Siga pessoas em Grupo → Descobrir. Quem se segue de volta (ou é do seu grupo) aparece aqui.").font(.subheadline).foregroundStyle(muted) }
                         ForEach(social.friends) { f in
+                            let already = going.contains(f.id)
                             Button { if chosen.contains(f.id) { chosen.remove(f.id) } else { chosen.insert(f.id) } } label: {
                                 HStack(spacing: 12) {
                                     Avatar(member: f, size: 40)
                                     Text(f.name).foregroundStyle(ink)
                                     Spacer()
-                                    Image(systemName: chosen.contains(f.id) ? "checkmark.circle.fill" : "plus.circle").font(.title3).foregroundStyle(chosen.contains(f.id) ? accent : muted)
+                                    if already { Text("Já convidado").font(.caption.weight(.semibold)).foregroundStyle(accentInk) }
+                                    else { Image(systemName: chosen.contains(f.id) ? "checkmark.circle.fill" : "plus.circle").font(.title3).foregroundStyle(chosen.contains(f.id) ? accent : muted) }
                                 }
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(.plain).disabled(already)
                         }
                     }.panel()
                     VStack(alignment: .leading, spacing: 10) {
@@ -399,8 +435,16 @@ struct GroupRunSheet: View {
                 }.buttonStyle(SoftButtonStyle()).disabled(chosen.isEmpty || sending || sent)
                     .padding(.horizontal, 20).padding(.vertical, 10).background(paper.opacity(0.96))
             }
-            .navigationTitle(kind == "gym" ? "Treino junto" : "Corrida em grupo").navigationBarTitleDisplayMode(.inline)
-            .onAppear { kind = presetKind; if let preset { chosen = [preset] } }
+            .navigationTitle(from != nil ? "Adicionar pessoas" : kind == "gym" ? "Treino junto" : "Corrida em grupo").navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                kind = presetKind; if let preset { chosen = [preset] }
+                if let i = from {
+                    kind = i.isGym ? "gym" : "run"
+                    if let start = i.start { time = max(start, .now.addingTimeInterval(60)) }
+                    place = i.place; detail = i.detail ?? ""; message = i.message ?? ""
+                    if let lat = i.lat, let lon = i.lon { pin = CLLocationCoordinate2D(latitude: lat, longitude: lon); camera = .region(MKCoordinateRegion(center: pin!, latitudinalMeters: 800, longitudinalMeters: 800)) }
+                }
+            }
             .sensoryFeedback(.success, trigger: sent)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } } }
             .task { tracker.prepare(); await social.loadFollows() }
@@ -414,6 +458,7 @@ struct InvitesStrip: View {
     @ObservedObject var social = SocialStore.shared
     @State private var opened: InviteID?
     @State private var confirmCancel: RunInvite?
+    @State private var addingTo: RunInvite?
     /// Esconde pendentes repetidos quando já há um confirmado com a mesma pessoa no mesmo horário.
     static func visible(_ all: [RunInvite], me: String?) -> [RunInvite] {
         let live = all.filter { $0.status == "pending" || $0.status == "accepted" }
@@ -438,6 +483,7 @@ struct InvitesStrip: View {
             }
         }
         .sheet(item: $opened) { InviteCard(inviteID: $0.id) }
+        .sheet(item: Binding(get: { addingTo.map { InviteID(id: $0.id) } }, set: { if $0 == nil { addingTo = nil } })) { _ in if let i = addingTo { GroupRunSheet(from: i) } }
         .confirmationDialog(confirmCancel.map { $0.status == "accepted" ? "Cancelar \($0.isGym ? "o treino" : "a corrida")?" : "Cancelar o convite?" } ?? "",
                             isPresented: Binding(get: { confirmCancel != nil }, set: { if !$0 { confirmCancel = nil } }), titleVisibility: .visible) {
             if let i = confirmCancel {
@@ -485,6 +531,7 @@ struct InvitesStrip: View {
         .overlay(alignment: .trailing) {
             Menu {
                 Button("Ver detalhes", systemImage: "info.circle") { opened = InviteID(id: i.id) }
+                if accepted || !incoming { Button("Adicionar mais gente", systemImage: "person.badge.plus") { addingTo = i } }
                 Button(accepted ? "Cancelar \(i.isGym ? "treino" : "corrida")" : incoming ? "Recusar" : "Excluir convite", systemImage: "trash", role: .destructive) { confirmCancel = i }
             } label: {
                 Image(systemName: "ellipsis").font(.headline).foregroundStyle(muted).frame(width: 44, height: 44).contentShape(Rectangle())
