@@ -65,6 +65,15 @@ struct Nutrition:View {
         .sheet(item:$editing){MealEditor(meal:$0)}
     }
     private func macro(_ name:String,_ value:Double,_ color:Color,_ target:Int?=nil)->some View {
-        VStack(spacing:5){HStack(spacing:4){Circle().fill(color).frame(width:8,height:8);Text(name).font(.caption)};Text("\(value,specifier:"%.0f") g").bold().contentTransition(.numericText());if let target{Text("de \(target) g").font(.caption2).foregroundStyle(muted)}}.frame(maxWidth:.infinity).padding(.vertical,10).cardSurface(.white,radius:18)
+        VStack(spacing:5){HStack(spacing:4){Circle().fill(color).frame(width:8,height:8);Text(name).font(.caption)};Text("\(value,specifier:"%.0f") g").bold().contentTransition(.numericText());if let target{Text("de \(target) g").font(.caption2).foregroundStyle(muted)}}.frame(maxWidth:.infinity).padding(.vertical,10)
+            // Preenche da esquerda para a direita conforme o quanto já foi consumido (cor clara para não atrapalhar a leitura).
+            .background(alignment:.leading){
+                let done=target.map{$0 > 0 ? min(1,value/Double($0)) : 0} ?? 0
+                GeometryReader{g in Rectangle().fill(color.opacity(done >= 1 ? 0.30 : 0.18)).frame(width:g.size.width*done)}
+                    .animation(.spring(duration:0.6),value:done)
+            }
+            .clipShape(RoundedRectangle(cornerRadius:18,style:.continuous))
+            .cardSurface(.white,radius:18)
+            .accessibilityValue(target.map{"\(Int(value)) de \($0) gramas"} ?? "")
     }
 }
