@@ -58,6 +58,28 @@ enum PersonalMigration {
             defaults.set(true, forKey: "mdl.arthur.v3")
             changed = true
         }
+        // 1.0.19: compromissos de um dia só (corte, médico…) que o assistente salvou como rotina semanal
+        // viram compromisso da data certa: hoje, se cair hoje, senão o próximo dia marcado.
+        if !defaults.bool(forKey: "mdl.oneOff.v1"), var plan = db.lifePlan {
+            let words = ["cabelo", "corte", "barbeir", "medic", "dentist", "consulta", "exame", "davin"]
+            let oneOff = plan.activities.filter { b in let t = FoodSearch.normalize(b.title); return words.contains { t.contains($0) } }
+            if !oneOff.isEmpty {
+                let cal = Calendar.current
+                let titles = Set(oneOff.map { FoodSearch.normalize($0.title) })
+                plan.activities.removeAll { titles.contains(FoodSearch.normalize($0.title)) }
+                db.lifePlan = plan
+                db.slots.removeAll { $0.onlyDate == nil && titles.contains(FoodSearch.normalize($0.title)) }
+                db.habits.removeAll { titles.contains(FoodSearch.normalize($0.name)) }
+                for b in oneOff {
+                    let day = (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: cal.startOfDay(for: .now)) }
+                        .first { b.days.isEmpty || b.days.contains(cal.component(.weekday, from: $0)) } ?? .now
+                    db.slots.append(Slot(title: b.title, start: b.start, duration: b.duration, days: [cal.component(.weekday, from: day)], remind: true, onlyDate: day))
+                }
+                refreshToday(&db)
+                changed = true
+            }
+            defaults.set(true, forKey: "mdl.oneOff.v1")
+        }
         return changed
     }
 
