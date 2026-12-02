@@ -312,6 +312,6 @@ struct InvitesStrip: View {
 }
 
 /// Amigos correndo agora: rastro e bolinha de cada um, com a cor da pessoa.
-struct FriendsRunLayer {
+@MainActor enum FriendsRunLayer {
     static func color(_ id: String) -> Color { Color(hex: SocialStore.shared.profile(id)?.color ?? "#3B82F6") }
 }
