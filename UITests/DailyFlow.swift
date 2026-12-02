@@ -134,6 +134,16 @@ final class DailyFlow: XCTestCase {
         app.tabBars.buttons["Nutrição"].tap()
         XCTAssertTrue(app.staticTexts["de 2.970 kcal"].waitForExistence(timeout: 6), "meta calórica do onboarding")
         capture("Nutrição · Hoje")
+        // Busca de alimentos (TACO): "arroz" → colher de sopa → adicionar.
+        tap(app.buttons["Adicionar refeição"].firstMatch, "Adicionar refeição")
+        type("busca-alimento", "arroz")
+        capture("Nutrição · Busca")
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Arroz, tipo 1, cozido'")).firstMatch, "resultado arroz")
+        tap(app.buttons["chip.colher de sopa (25 g)"], "medida colher")
+        capture("Nutrição · Quantidade")
+        tap(app.buttons["adicionar-porcao"], "adicionar")
+        XCTAssertTrue(app.staticTexts["32 kcal"].waitForExistence(timeout: 6), "almoço com 1 colher de arroz (32 kcal)")
+        capture("Nutrição · Depois de adicionar")
         for label in ["Agenda", "Grupo"] {
             app.tabBars.buttons[label].tap()
             XCTAssertTrue(app.navigationBars[label].waitForExistence(timeout: 6))

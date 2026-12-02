@@ -29,6 +29,7 @@ struct NotificationSettings: View {
                     Text("Usa os horários de acordar da Agenda e toca mesmo com a tela bloqueada.").font(.caption).foregroundStyle(muted)
                 }
             }
+            if let note = permissions.note { Section { Text(note).font(.caption).foregroundStyle(Tone.rose.ink) } }
             Section("Segurança") {
                 Toggle("Bloquear o app com Face ID", isOn: Binding(get: { prefs.faceLock }, set: { v in update { $0.faceLock = v } })).tint(accent)
             }

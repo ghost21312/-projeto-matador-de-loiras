@@ -71,6 +71,7 @@ enum PermissionState: Equatable { case unknown, granted, denied, unavailable }
 @MainActor final class PermissionCenter: ObservableObject {
     @Published private(set) var states:[Permission:PermissionState]=[:]
     @Published var note:String?
+    @Published var faceNote:String?
 
     func refresh() async {
         let settings=await UNUserNotificationCenter.current().notificationSettings()
@@ -89,8 +90,12 @@ enum PermissionState: Equatable { case unknown, granted, denied, unavailable }
         var error:NSError?
         if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,error:&error) {
             states[.faceID]=UserDefaults.standard.bool(forKey:"mdl.faceid.ok") ? .granted : .unknown
+        } else if error?.code == LAError.biometryNotEnrolled.rawValue {
+            states[.faceID] = .unavailable
+            faceNote = "Cadastre o Face ID nos Ajustes do iPhone para usar no MDL."
         } else {
-            states[.faceID]=(error?.code == LAError.biometryNotAvailable.rawValue) ? .denied : .unavailable
+            states[.faceID] = .denied
+            faceNote = error.map { "Face ID: \($0.localizedDescription)" }
         }
         states[.calendar] = switch EKEventStore.authorizationStatus(for:.event) {
             case .fullAccess: .granted
@@ -127,7 +132,7 @@ enum PermissionState: Equatable { case unknown, granted, denied, unavailable }
             do {
                 let ok=try await LAContext().evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,localizedReason:"Ativar Face ID no MDL")
                 UserDefaults.standard.set(ok,forKey:"mdl.faceid.ok")
-            } catch { note="Face ID não foi confirmado." }
+            } catch { note="Face ID: \(error.localizedDescription)" }
         case .health:
             do {
                 try await HKHealthStore().requestAuthorization(toShare:[],read:[HKQuantityType(.bodyMass)])
@@ -140,10 +145,20 @@ enum PermissionState: Equatable { case unknown, granted, denied, unavailable }
             _ = await CalendarSync.requestAccess()
         case .alarms:
             #if canImport(AlarmKit)
-            if #available(iOS 26.0,*) { _ = try? await AlarmManager.shared.requestAuthorization() }
+            if #available(iOS 26.0,*) {
+                do {
+                    let state = try await AlarmManager.shared.requestAuthorization()
+                    if state != .authorized { note = "Alarmes não foram autorizados. Toque em Ajustes e ative Alarmes para o MDL." }
+                } catch { note = "Alarmes: \(error.localizedDescription). Toque em Ajustes e ative Alarmes para o MDL." }
+            }
             #endif
         }
         await refresh()
+        // Se o iPhone não mostrou o pedido (ou ele falhou), o caminho é ativar nos Ajustes.
+        if states[p] == .unknown {
+            states[p] = .denied
+            if note == nil { note = "O iPhone não abriu o pedido de \(p.title). Toque em Ajustes e ative por lá." }
+        }
     }
     func openSettings() {
         if let url=URL(string:UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }

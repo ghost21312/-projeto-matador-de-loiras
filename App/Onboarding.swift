@@ -154,7 +154,8 @@ struct Onboarding: View {
         case .permissions:
             QuestionHeader(title: "Permissões do iPhone", subtitle: "Toque em Ativar e o iPhone pergunta. Notificações e alarme são o que te avisam na hora certa (e evitam perder pontos).")
             ForEach(Permission.available) { PermissionCard(permission: $0, center: permissions) }
-            if let note = permissions.note { Text(note).font(.caption).foregroundStyle(muted) }
+            if let note = permissions.note { Text(note).font(.caption).foregroundStyle(Tone.rose.ink) }
+            if let note = permissions.faceNote { Text(note).font(.caption).foregroundStyle(muted) }
         case .plan: planStep
         }
     }
