@@ -46,6 +46,26 @@ async function rss(query: string, topic: string): Promise<Item[]> {
   return out.filter((i) => i.title && i.link.startsWith("http")).slice(0, 15);
 }
 
+/// Imagem da matéria: og:image / twitter:image do próprio site (até 4 s por página).
+async function ogImage(link: string): Promise<string | undefined> {
+  try {
+    const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 4000);
+    const r = await fetch(link, { headers: { "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)" }, redirect: "follow", signal: ctrl.signal });
+    clearTimeout(t);
+    const html = (await r.text()).slice(0, 300000);
+    const m = html.match(/<meta[^>]+(?:property|name)=["'](?:og:image(?::secure_url)?|twitter:image)["'][^>]*content=["']([^"']+)["']/i)
+      ?? html.match(/<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["'](?:og:image|twitter:image)["']/i);
+    if (!m) return undefined;
+    const url = new URL(entities(m[1]), r.url).toString();
+    return url.startsWith("https://") ? url : undefined;
+  } catch { return undefined; }
+}
+/// Tira o " - site.com.br" que os agregadores põem no fim do título.
+const cleanTitle = (t: string, source?: string) => {
+  let out = t.replace(/\s+[-–|]\s+[^-–|]{2,60}$/, (m) => (source && m.toLowerCase().includes(source.toLowerCase().slice(0, 8))) || /\.(com|br|net|org)/i.test(m) ? "" : m);
+  return out.trim();
+};
+
 /// A IA escolhe as mais úteis/recentes e escreve um resumo curto; sem IA, as primeiras.
 async function pick(items: Item[], label: string): Promise<Item[]> {
   if (!KEY || items.length <= 6) return items.slice(0, 8);
@@ -117,7 +137,8 @@ Deno.serve(async (req) => {
   await Promise.all(keys.map(async (t) => {
     const hit = fresh(t);
     if (hit) { result[t] = { items: hit.items, fetched_at: hit.fetched_at }; return; }
-    const items = await pick(await rss(topics[t], t.startsWith("cidade:") ? "cidade" : t), topics[t]);
+    let items = await pick(await rss(topics[t], t), topics[t]);
+    items = await Promise.all(items.map(async (i) => ({ ...i, title: cleanTitle(i.title, i.source), image: i.image ?? await ogImage(i.link) })));
     const old = cached.find((c) => c.topic === t);
     if (items.length === 0 && old) { result[t] = { items: old.items, fetched_at: old.fetched_at }; return; }
     const row = { topic: t, items, fetched_at: new Date().toISOString() };

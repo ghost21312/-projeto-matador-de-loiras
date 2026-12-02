@@ -103,12 +103,12 @@ struct NewsView: View {
         let lists = (regionKeys + ["corrida", "academia", "dieta", "livros"]).map { social.news[$0]?.items ?? [] }
         var out: [NewsItem] = []
         for i in 0..<8 { for l in lists where i < l.count && !out.contains(where: { $0.link == l[i].link }) { out.append(l[i]) } }
-        return out
+        return out.filter { $0.image != nil } + out.filter { $0.image == nil }
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Jornal MDL").font(.system(size: 34, weight: .black, design: .serif)).foregroundStyle(ink)
+                Text("Jornal Medellin").font(.system(size: 34, weight: .black, design: .serif)).foregroundStyle(ink)
                 let updated = social.news.values.compactMap { ISO8601DateFormatter.flexible($0.fetched_at) }.max()
                 Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalized + (updated.map { " · atualizado \($0.formatted(.relative(presentation: .named)))" } ?? ""))
                     .font(.caption).foregroundStyle(muted)
@@ -146,7 +146,7 @@ struct NewsHero: View {
     var item: NewsItem
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            NewsImage(url: item.image).frame(height: 210).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            if item.image != nil { NewsImage(url: item.image).frame(height: 210).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous)) }
             Text(NewsView.name(item.topic).uppercased()).font(.caption.weight(.heavy)).tracking(1).foregroundStyle(accentInk)
             Text(item.title.htmlDecoded).font(.system(size: 24, weight: .bold, design: .serif)).foregroundStyle(ink).multilineTextAlignment(.leading)
             if !item.summary.isEmpty { Text(item.summary.htmlDecoded).font(.system(.body, design: .serif)).foregroundStyle(muted).lineLimit(4).multilineTextAlignment(.leading) }
@@ -165,7 +165,7 @@ struct NewsRow: View {
                 if !item.summary.isEmpty { Text(item.summary.htmlDecoded).font(.caption).foregroundStyle(muted).lineLimit(2).multilineTextAlignment(.leading) }
             }
             Spacer(minLength: 0)
-            NewsImage(url: item.image).frame(width: 92, height: 92).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            if item.image != nil { NewsImage(url: item.image).frame(width: 92, height: 92).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)) }
         }.panel()
     }
 }
@@ -180,7 +180,7 @@ struct NewsArticleView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                NewsImage(url: item.image).frame(height: 240)
+                if item.image != nil { NewsImage(url: item.image).frame(height: 240) } else { Color.clear.frame(height: 90) }
                 VStack(alignment: .leading, spacing: 12) {
                     Text(NewsView.name(item.topic).uppercased()).font(.caption.weight(.heavy)).tracking(1).foregroundStyle(accentInk)
                     Text(item.title.htmlDecoded).font(.system(size: 28, weight: .bold, design: .serif)).foregroundStyle(ink)
@@ -241,7 +241,7 @@ struct NewsHighlights: View {
                     }
                     ForEach(items.prefix(3)) { n in
                         HStack(spacing: 12) {
-                            NewsImage(url: n.image).frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            if n.image != nil { NewsImage(url: n.image).frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)) }
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(NewsView.name(n.topic)).font(.caption2.weight(.bold)).foregroundStyle(accentInk)
                                 Text(n.title.htmlDecoded).font(.subheadline.weight(.semibold)).foregroundStyle(ink).lineLimit(2).multilineTextAlignment(.leading)
