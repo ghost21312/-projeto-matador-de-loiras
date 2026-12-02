@@ -11,6 +11,8 @@ base = "https://raw.githubusercontent.com/ghost21312/mdl-updates/main/"
 print(json.dumps({
     "build": int(os.environ["BUILD"]), "version": os.environ["VERSION"], "ipa": base + path,
     **({"ipaFull": base + os.environ["FULL"]} if os.environ.get("FULL") else {}),
+    # Completa só pela chave nova: apps antigos do Scarlet leem ipaFull e entravam em loop com a extensão.
+    **({"ipaSide": base + os.environ["SIDE"]} if os.environ.get("SIDE") else {}),
     **({"ipaPush": base + os.environ["PUSH"]} if os.environ.get("PUSH") else {}),
     **({"ipaPlain": base + os.environ["PLAIN"].split("/", 1)[1] if os.environ["PLAIN"].startswith("updates/") else base + os.environ["PLAIN"]} if os.environ.get("PLAIN") else {}),
     **({"ipaLive": base + os.environ["LIVE"].split("/", 1)[1] if os.environ["LIVE"].startswith("updates/") else base + os.environ["LIVE"]} if os.environ.get("LIVE") else {}),

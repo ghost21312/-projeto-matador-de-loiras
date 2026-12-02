@@ -14,14 +14,24 @@ struct UpdateManifest: Codable, Equatable {
     var ipaPush: URL?
     /// Versão completa para quem instala por SideInstaller/SideStore (com extensão).
     var ipaFull: URL?
-    /// Instalado por outro assinador (SideInstaller/SideStore muda o identificador do app).
-    static var sideInstalled: Bool { (Bundle.main.bundleIdentifier ?? "br.personal.mdl") != "br.personal.mdl" }
+    /// Pacote completo para o SideInstaller (chave nova: apps antigos do Scarlet não a conhecem e ficam no simples).
+    var ipaSide: URL?
+    /// Decide pelo que está instalado de verdade: o pacote completo traz a extensão (PlugIns/*.appex).
+    /// O Scarlet também troca o identificador do app, então o identificador não serve para saber quem instalou.
+    static let hasExtension: Bool = {
+        guard let dir = Bundle.main.builtInPlugInsURL,
+              let items = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return false }
+        return items.contains { $0.hasSuffix(".appex") }
+    }()
+    static var sideInstalled: Bool { hasExtension }
+    var full: URL { ipaSide ?? ipaFull ?? ipaLive ?? ipa }
+    var plain: URL { ipaPlain ?? ipa }
     var page: URL?
     /// IPA certo para este app: quem instalou a variante com extensão continua com ela.
     /// Padrão: a versão simples (instala com o Scarlet). A completa (tela de bloqueio ao vivo) só quando a pessoa ativa
     /// em Configurações → Atividades ao vivo, e volta sozinha para a simples se a instalação da completa não pegar.
     var download: URL {
-        Self.sideInstalled ? (ipaFull ?? ipaLive ?? ipa) : (ipaPlain ?? ipa)
+        Self.hasExtension ? full : plain
     }
     var notes: [String]
     var mandatory: Bool
@@ -124,15 +134,27 @@ struct RemoteConfig: Codable, Equatable {
     /// Tenta o atalho do Scarlet; o caminho garantido é o menu Compartilhar com o arquivo baixado.
     /// Um toque: o SideInstaller baixa e instala a versão completa (link oficial do app: sideinstaller://install?url=…).
     func openInSideInstaller(_ update: UpdateManifest) {
-        let package = update.ipaFull ?? update.ipaLive ?? update.ipa
+        let package = update.full
         let link = package.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? package.absoluteString
         guard let url = URL(string: "sideinstaller://install?url=" + link) else { return }
         UserDefaults.standard.set(update.build, forKey: "mdl.update.triedBuild")
+        UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: "mdl.update.triedAt")
         UIApplication.shared.open(url)
     }
+    /// Um toque: o Scarlet baixa e instala sozinho o pacote simples (o único que ele aceita).
     func openInScarlet(_ update: UpdateManifest) {
-        guard let scarlet = URL(string: "scarlet://install=" + (update.ipaPlain ?? update.ipa).absoluteString) else { return }
-        UIApplication.shared.open(scarlet)
+        guard let scarlet = URL(string: "scarlet://install=" + update.plain.absoluteString) else { return }
+        UserDefaults.standard.set(update.build, forKey: "mdl.update.triedBuild")
+        UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: "mdl.update.triedAt")
+        UIApplication.shared.open(scarlet) { ok in
+            if !ok { Task { @MainActor in self.install(update) } }
+        }
+    }
+    /// Já tentou instalar este build e o app continua no antigo: a instalação não pegou.
+    func failedBefore(_ update: UpdateManifest) -> Bool {
+        let d = UserDefaults.standard
+        return d.integer(forKey: "mdl.update.triedBuild") == update.build && update.build > installedBuild
+            && Date.now.timeIntervalSince1970 - d.double(forKey: "mdl.update.triedAt") > 90
     }
     func reset() { phase = .idle; progress = 0 }
 }
@@ -195,10 +217,23 @@ struct UpdateOverlay: View {
                 }
                 switch updates.phase {
                 case .idle:
-                    Button { updates.openInScarlet(update) } label: { Label("Atualizar com Scarlet", systemImage: "arrow.down.app") }
-                        .buttonStyle(SoftButtonStyle())
-                    Button { updates.openInSideInstaller(update) } label: { Label("Atualizar com SideInstaller", systemImage: "square.stack.3d.up") }
-                        .buttonStyle(SoftButtonStyle(prominent: false))
+                    if updates.failedBefore(update) {
+                        Label(UpdateManifest.hasExtension ? "A última instalação não pegou. Tente de novo pelo SideInstaller." : "A última instalação não pegou. Toque em Atualizar com Scarlet: ele instala o pacote certo sozinho.", systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption).foregroundStyle(Tone.rose.ink)
+                    }
+                    if UpdateManifest.hasExtension {
+                        Button { updates.openInSideInstaller(update) } label: { Label("Atualizar com SideInstaller", systemImage: "square.stack.3d.up") }
+                            .buttonStyle(SoftButtonStyle())
+                        Button { updates.openInScarlet(update) } label: { Label("Atualizar com Scarlet", systemImage: "arrow.down.app") }
+                            .buttonStyle(SoftButtonStyle(prominent: false))
+                    } else {
+                        Button { updates.openInScarlet(update) } label: { Label("Atualizar com Scarlet", systemImage: "arrow.down.app") }
+                            .buttonStyle(SoftButtonStyle())
+                        Button { updates.openInSideInstaller(update) } label: { Label("Atualizar com SideInstaller", systemImage: "square.stack.3d.up") }
+                            .buttonStyle(SoftButtonStyle(prominent: false))
+                    }
+                    Text("Um toque: o app abre o \(UpdateManifest.hasExtension ? "SideInstaller" : "Scarlet"), que baixa e instala sozinho. Seus dados continuam.")
+                        .font(.caption).foregroundStyle(muted)
                     Button("Salvar IPA em Arquivos") { updates.install(update) }
                         .font(.subheadline).frame(maxWidth: .infinity).foregroundStyle(accentInk)
                 case .downloading:

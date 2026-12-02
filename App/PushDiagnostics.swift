@@ -207,7 +207,7 @@ struct PushDiagnosticsView: View {
 
 /// Instalação pelo SideInstaller/SideStore: avisa antes da assinatura de 7 dias vencer.
 enum SigningReminder {
-    static var expires: Date? { UpdateManifest.sideInstalled ? ProvisionInfo.load().expires : nil }
+    static var expires: Date? { ProvisionInfo.load().expires }
     static func schedule() {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: ["mdl.sign.1d", "mdl.sign.3h"])
