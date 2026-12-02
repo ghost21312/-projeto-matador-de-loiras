@@ -6,7 +6,8 @@ enum PersonalPlan {
         FoodSearch.normalize(name).split(separator: " ").first == "arthur"
     }
 
-    /// Rotina combinada: acorda 6:00, corrida 6:30–7:30 todo dia, café da manhã 7:45, compromissos da manhã a partir de 8:30, almoço 12:00, academia seg a sex,
+    /// Rotina combinada: acorda 6:00, corrida 6:30–7:30 todo dia, café da manhã 7:45, leitura 8:30 (10 páginas), o resto da manhã a partir de 9:30,
+    /// almoço 12:00, academia 15:30 seg a sex,
     /// água todo dia, abdômen na segunda e investir uma vez por semana.
     static func arthur(_ original: LifePlanAnswers) -> LifePlanAnswers {
         var a = original
@@ -15,14 +16,19 @@ enum PersonalPlan {
         func has(_ title: String, _ key: String) -> Bool { FoodSearch.normalize(title).contains(key) }
         a.activities.removeAll { has($0.title, "corr") || has($0.title, "invest") || has($0.title, "banho") || has($0.title, "leitura") }
         a.activities.append(PlanBlock(title: "Corrida", start: 6 * 60 + 30, duration: 60, days: Array(1...7)))
-        // Volta da praia e banho até ~8:30: o que começava antes disso (ex.: trabalho às 8:00) passa para 8:30, mantendo o fim.
-        for i in a.activities.indices where !has(a.activities[i].title, "corr") && (6 * 60..<8 * 60 + 30).contains(a.activities[i].start) {
+        // Leitura de 8:30 às 9:30; o que começava entre 6:00 e 9:30 (ex.: trabalho) passa para 9:30, mantendo o fim.
+        for i in a.activities.indices where !has(a.activities[i].title, "corr") && (6 * 60..<9 * 60 + 30).contains(a.activities[i].start) {
             let end = a.activities[i].start + a.activities[i].duration
-            a.activities[i].start = 8 * 60 + 30
+            a.activities[i].start = 9 * 60 + 30
             a.activities[i].duration = max(30, end - a.activities[i].start)
         }
-        for i in a.activities.indices where has(a.activities[i].title, "academia") || has(a.activities[i].title, "treino") {
-            a.activities[i].days = Array(2...6)
+        a.activities.append(PlanBlock(title: "Leitura", start: 8 * 60 + 30, duration: 60, days: Array(1...7)))
+        // Academia sempre às 15:30, de segunda a sexta.
+        for i in a.activities.indices where has(a.activities[i].title, "academia") || has(a.activities[i].title, "treino") || has(a.activities[i].title, "muscula") {
+            a.activities[i].days = Array(2...6); a.activities[i].start = 15 * 60 + 30
+        }
+        if !a.activities.contains(where: { has($0.title, "academia") || has($0.title, "treino") || has($0.title, "muscula") }) {
+            a.activities.append(PlanBlock(title: "Academia", start: 15 * 60 + 30, duration: 90, days: Array(2...6)))
         }
         // Café da manhã depois da corrida.
         for i in a.meals.indices where (has(a.meals[i].title, "cafe") || has(a.meals[i].title, "manha")) && a.meals[i].start < 7 * 60 + 45 {
@@ -31,7 +37,8 @@ enum PersonalPlan {
         if let i = a.meals.firstIndex(where: { has($0.title, "almo") }) { a.meals[i].start = 12 * 60 }
         else { a.meals.append(PlanBlock(title: "Almoço", start: 12 * 60, duration: 45, days: Array(1...7))) }
 
-        a.habits.removeAll { has($0.name, "invest") || has($0.name, "agua") || has($0.name, "abdom") || has($0.name, "corr") }
+        a.habits.removeAll { has($0.name, "invest") || has($0.name, "agua") || has($0.name, "abdom") || has($0.name, "corr") || has($0.name, "leitura") }
+        a.habits.append(HabitChoice(name: "Leitura", symbol: "book.fill", unit: "páginas", goal: 10, area: 2))
         if let i = a.habits.firstIndex(where: { has($0.name, "academia") }) { a.habits[i].days = Array(2...6) }
         else { a.habits.insert(HabitChoice(name: "Academia", symbol: "dumbbell.fill", unit: "treino", goal: 1, area: 1, days: Array(2...6)), at: 0) }
         a.habits.append(HabitChoice(name: "Água", symbol: "drop.fill", unit: "copos", goal: 6, area: 1))

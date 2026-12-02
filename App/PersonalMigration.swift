@@ -17,7 +17,7 @@ enum PersonalMigration {
             defaults.set(true, forKey: "mdl.investWeekly")
         }
         // 1.0.8: rotina e treino do Arthur.
-        if PersonalPlan.isArthur(db.profile.name), !defaults.bool(forKey: "mdl.arthur.v2") {
+        if PersonalPlan.isArthur(db.profile.name), !defaults.bool(forKey: "mdl.arthur.v3") {
             let first = !defaults.bool(forKey: "mdl.arthur.v1")
             if let original = db.lifePlan {
                 let a = PersonalPlan.arthur(original)
@@ -52,6 +52,7 @@ enum PersonalMigration {
             }
             defaults.set(true, forKey: "mdl.arthur.v1")
             defaults.set(true, forKey: "mdl.arthur.v2")
+            defaults.set(true, forKey: "mdl.arthur.v3")
             changed = true
         }
         return changed

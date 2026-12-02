@@ -9,6 +9,35 @@ struct Today: View {
     @State private var calendarOpen=false
     @State private var blocked:Habit?
     @State private var running=false
+    @State private var reading:Habit?
+    @AppStorage("mdl.eventsDone") private var eventsDone=""
+    /// Compromissos avulsos do dia (agenda com data marcada e calendário do iPhone).
+    var events:[(id:String,title:String,start:Int)] {
+        let cal=Calendar.current
+        let own=store.db.slots.filter{$0.onlyDate != nil && $0.applies(date)}.map{(id:$0.id.uuidString,title:$0.title,start:$0.start)}
+        let phone=CalendarSync.events(on:date).filter{!$0.isAllDay}.map{e in (id:e.calendarItemIdentifier,title:e.title ?? "Compromisso",start:cal.component(.hour,from:e.startDate)*60+cal.component(.minute,from:e.startDate))}
+        return (own+phone).sorted{$0.start<$1.start}
+    }
+    func eventDone(_ id:String)->Bool { eventsDone.split(separator:"|").contains{$0==Substring(key+id)} }
+    private func eventRow(_ e:(id:String,title:String,start:Int))->some View {
+        let done=eventDone(e.id)
+        return HStack(spacing:14){
+            IconBadge(symbol:done ? "checkmark":"calendar",tone:done ? .green:.blue,size:42)
+            VStack(alignment:.leading,spacing:4){
+                Text(e.title).font(.headline).foregroundStyle(ink)
+                Text(String(format:"%02d:%02d",e.start/60,e.start%60)+" · compromisso").font(.subheadline).foregroundStyle(muted)
+            }
+            Spacer()
+            Button{
+                var list=eventsDone.split(separator:"|").map(String.init).filter{!$0.isEmpty}
+                if done { list.removeAll{$0==key+e.id} } else { list.append(key+e.id) }
+                withAnimation(.spring(duration:0.3)){eventsDone=list.suffix(200).joined(separator:"|")}
+            }label:{
+                Image(systemName:done ? "checkmark":"plus").font(.system(size:15,weight:.bold)).foregroundStyle(done ? accentInk:Tone.blue.ink)
+                    .frame(width:36,height:36).background(done ? Color.white.opacity(0.7):Tone.blue.fill,in:Circle()).frame(width:44,height:44)
+            }.buttonStyle(PressScale()).accessibilityLabel(done ? "Desmarcar \(e.title)" : "Marcar \(e.title)")
+        }.padding(.horizontal,14).padding(.vertical,12).cardSurface(done ? mint:.white,radius:22)
+    }
     @ObservedObject private var tracker=RunTracker.shared
     var score:DailyScore.Result { DailyScore.score(day:d,date:date,slots:store.db.slots,rules:.competition) }
     @Namespace private var cards
@@ -107,6 +136,8 @@ struct Today: View {
                 if done {history=h} else {
                     // Corrida: o "+" abre o rastreador (o hábito é marcado ao salvar a corrida).
                     if FoodSearch.normalize(h.role).contains("corr") && Calendar.current.isDateInToday(date) { running=true; return }
+                    // Leitura em páginas: abre o registro (livro, páginas e resumo).
+                    if FoodSearch.normalize(h.role).contains("leitura") && FoodSearch.normalize(h.unit).contains("pagina") { reading=h; return }
                     guard h.limit || DailyScore.canRegister(h,day:date,now:.now,slots:store.db.slots) else {
                         blocked=h; return
                     }
@@ -147,18 +178,28 @@ struct Today: View {
                     let items=d.plan.filter { (!$0.limit && d.count($0)>=d.target($0)) == done }
                         .enumerated().sorted { (sortKey($0.element),$0.offset) < (sortKey($1.element),$1.offset) }.map(\.element)
                     if done && !items.isEmpty {Text("Concluídos").font(.subheadline.weight(.semibold)).foregroundStyle(muted).padding(.top,10).padding(.leading,4)}
-                    ForEach(items) { h in
+                    if !done {
+                        // Compromissos sem hábito (barbeiro, médico…) entram na ordem do dia.
+                        ForEach(events.filter{!eventDone($0.id) && $0.start < (items.first.map{sortKey($0)} ?? 9999)},id:\.id){e in eventRow(e)}
+                    }
+                    ForEach(Array(items.enumerated()),id:\.element.id) { index,h in
                         row(h,done:done)
                             .matchedGeometryEffect(id:h.id,in:cards)
                             .modifier(Stagger(index:d.plan.firstIndex{$0.id==h.id} ?? 0))
                             .transition(.opacity.combined(with:.scale(scale:0.97)))
+                        if !done {
+                            let next=index+1<items.count ? sortKey(items[index+1]) : 9999
+                            let mine=sortKey(h)
+                            ForEach(events.filter{!eventDone($0.id) && $0.start >= mine && $0.start < next},id:\.id){e in eventRow(e)}
+                        }
                     }
+                    if done { ForEach(events.filter{eventDone($0.id)},id:\.id){e in eventRow(e)} }
                 }
                 NavigationLink(destination:HabitManager()){HStack(spacing:14){IconBadge(symbol:"checklist",tone:.blue);VStack(alignment:.leading,spacing:2){Text("Meu plano completo").font(.headline).foregroundStyle(ink);Text("Tudo que está configurado, por frequência, e o que está desativado").font(.caption).foregroundStyle(muted)};Spacer();Image(systemName:"chevron.right").foregroundStyle(muted)}}.panel().padding(.top,8)
                 Toggle(isOn:Binding(get:{d.reduced},set:{value in edit{$0.reduced=value}})){Label{Text("Modo reduzido")}icon:{IconBadge(symbol:"leaf.fill",tone:.green,size:32)}}.tint(accent).panel().padding(.top,8)
                 if Calendar.current.isDateInToday(date),let next=store.db.slots.filter({$0.applies(date) && $0.start > Calendar.current.component(.hour,from:.now)*60+Calendar.current.component(.minute,from:.now)}).min(by:{$0.start<$1.start}){NavigationLink(destination:Agenda()){HStack(spacing:14){IconBadge(symbol:"clock.fill",tone:.lilac);VStack(alignment:.leading,spacing:2){Text("A seguir").font(.caption).foregroundStyle(muted);Text(next.title).font(.headline).foregroundStyle(ink)};Spacer();Text(next.clock).font(.subheadline.monospacedDigit()).foregroundStyle(muted)}}.panel()}
             }.padding().animation(reduce ? nil : .spring(duration:0.35),value:updates.pending)
-        }.background(paper).navigationTitle("Hoje").runLauncher($running)
+        }.background(paper).navigationTitle("Hoje").runLauncher($running).sheet(item:$reading){ReadingLogSheet(habit:$0,date:date)}
         .toolbar { NavigationLink(destination:Evolution()){Image(systemName:"chart.bar").accessibilityLabel("Evolução")};Button{calendarOpen=true}label:{Image(systemName:"calendar").accessibilityLabel("Escolher dia")};NavigationLink(destination:Settings()){Image(systemName:"gearshape").accessibilityLabel("Configurações")} }
         .alert("Fora do horário",isPresented:Binding(get:{blocked != nil},set:{if !$0 {blocked=nil}})){Button("Ok"){}} message:{
             Text(blocked.map{ h in h.strictTime==true ? "\(h.name) tem horário fixo e o prazo para marcar já passou. Esse ponto não conta hoje." : "O prazo para registrar este dia já passou." } ?? "")

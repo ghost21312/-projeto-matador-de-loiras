@@ -37,6 +37,13 @@ struct Day: Codable {
     var earned: Double { scored.reduce(0) { $0 + $1.weight * min(1,Double(count($1))/Double(max(1,target($1)))) } }
     var possible: Double { scored.map(\.weight).reduce(0,+) }
 }
+struct ReadingEntry: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var date: Date
+    var book: String
+    var pages: Int
+    var summary: String
+}
 struct Review: Codable, Identifiable {
     var id = UUID()
     var date: Date
@@ -92,6 +99,8 @@ struct Database: Codable {
     var runs: [RunRecord]?
     /// Alimentos montados pela IA (histórico: na próxima busca aparecem sem gastar IA).
     var customFoods: [FoodItem]?
+    /// Diário de leitura: livro, páginas e resumo de cada registro.
+    var readings: [ReadingEntry]?
     /// Metas de nutrição calculadas no onboarding (kcal e macros).
     var nutritionPlan: NutritionPlanData?
     var focusSessions: [FocusSession]?

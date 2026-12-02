@@ -57,16 +57,19 @@ final class PersonalPlanTests: XCTestCase {
         a.activities = [PlanBlock(title: "Trabalho", start: 8 * 60, duration: 240, days: Array(2...6)),
                         PlanBlock(title: "Leitura e estudo", start: 8 * 60 + 30, duration: 210, days: Array(2...6)),
                         PlanBlock(title: "Investir", start: 20 * 60, duration: 30, days: Array(1...7)),
-                        PlanBlock(title: "Academia", start: 17 * 60, duration: 90, days: [2, 4, 6])]
+                        PlanBlock(title: "Academia", start: 18 * 60, duration: 90, days: [2, 4, 6])]
         let out = PersonalPlan.arthur(a)
         XCTAssertEqual(out.wake, 360)
         let plan = PlanBuilder.build(out)
         let run = plan.slots.first { $0.title == "Corrida" }
         XCTAssertEqual(run?.start, 390); XCTAssertEqual(run?.duration, 60); XCTAssertEqual(run?.days, Array(1...7))
         XCTAssertNil(plan.slots.first { $0.title == "Leitura e estudo" })
+        XCTAssertEqual(plan.slots.first { $0.title == "Leitura" }?.start, 510)
+        XCTAssertEqual(plan.slots.first { $0.title == "Academia" }?.start, 930)
+        XCTAssertEqual(plan.habits.first { $0.name == "Leitura" }?.unit, "páginas")
         XCTAssertEqual(plan.slots.first { $0.title == "Café da manhã" }?.start, 465)
         let work = plan.slots.filter { $0.title == "Trabalho" }.sorted { $0.start < $1.start }
-        XCTAssertEqual(work.first?.start, 510)
+        XCTAssertEqual(work.first?.start, 570)
         let again = PersonalPlan.arthur(out)
         XCTAssertEqual(again.activities.map { "\($0.title)@\($0.start)" }.sorted(), out.activities.map { "\($0.title)@\($0.start)" }.sorted(), "aplicar de novo não muda nada")
         XCTAssertEqual(again.meals.map(\.start), out.meals.map(\.start))
