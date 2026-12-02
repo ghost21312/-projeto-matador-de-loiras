@@ -122,13 +122,20 @@ enum LivePrefs {
         let cur = current
         let ex = cur.map { w.exercises[$0.index] } ?? w.exercises.last
         let info = ex.flatMap { ExerciseDB.info($0.exercise) }
-        let setCount = ex?.sets.count ?? 0
-        return .init(clockStart: w.start, exercise: ex?.name ?? w.routine, muscle: ex?.group ?? info?.primary.first?.name ?? "",
-                     exerciseID: ex?.exercise ?? "", imageFile: ex.flatMap { LiveImages.exerciseFile($0.exercise) },
-                     setIndex: cur?.set ?? setCount, setCount: setCount,
-                     exerciseNumber: (cur?.index ?? max(0, w.exercises.count - 1)) + 1, exerciseCount: w.exercises.count,
-                     restEnd: restPaused == nil ? restEnd : nil, restTotal: restTotal, restPaused: restPaused,
-                     finished: cur == nil && !w.exercises.isEmpty, doneSets: w.doneSets)
+        let setCount: Int = ex?.sets.count ?? 0
+        let name: String = ex?.name ?? w.routine
+        let fallbackMuscle: String = info?.primary.first?.name ?? ""
+        let muscle: String = ex?.group ?? fallbackMuscle
+        let exerciseID: String = ex?.exercise ?? ""
+        let image: String? = exerciseID.isEmpty ? nil : LiveImages.exerciseFile(exerciseID)
+        let setIndex: Int = cur?.set ?? setCount
+        let lastIndex: Int = max(0, w.exercises.count - 1)
+        let number: Int = (cur?.index ?? lastIndex) + 1
+        let end: Date? = restPaused == nil ? restEnd : nil
+        let finished: Bool = cur == nil && !w.exercises.isEmpty
+        return WorkoutActivityAttributes.ContentState(clockStart: w.start, exercise: name, muscle: muscle, exerciseID: exerciseID, imageFile: image,
+                     setIndex: setIndex, setCount: setCount, exerciseNumber: number, exerciseCount: w.exercises.count,
+                     restEnd: end, restTotal: restTotal, restPaused: restPaused, finished: finished, doneSets: w.doneSets)
     }
     func push(alert: String? = nil) {
         guard let s = state() else { return }
@@ -342,7 +349,12 @@ extension Store {
         let xs = picked.map { $0.lon * k }, ys = picked.map(\.lat)
         let minX = xs.min()!, maxX = xs.max()!, minY = ys.min()!, maxY = ys.max()!
         let w = max(maxX - minX, 1e-6), h = max(maxY - minY, 1e-6), side = max(w, h)
-        let route = zip(xs, ys).flatMap { x, y in [Int(((x - minX) / side) * 1000), Int(((maxY - y) / side) * 1000)] }
+        var route: [Int] = []
+        for i in xs.indices {
+            let x: Double = (xs[i] - minX) / side * 1000
+            let y: Double = (maxY - ys[i]) / side * 1000
+            route.append(Int(x)); route.append(Int(y))
+        }
         return (route, w / h)
     }
 }
