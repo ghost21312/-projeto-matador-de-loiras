@@ -52,11 +52,24 @@ import BackgroundTasks
         change(&next)
         do {
             try FileManager.default.createDirectory(at:url.deletingLastPathComponent(),withIntermediateDirectories:true)
+            dailyCopy()
             try JSONEncoder().encode(next).write(to:url,options:[.atomic,.completeFileProtection])
             db = next
             WidgetSync.update(next)
             replan()
         } catch { issue = error.localizedDescription }
+    }
+    /// Cópia de segurança diária (guarda 7 dias) antes de gravar: nada se perde por uma mudança errada.
+    private func dailyCopy() {
+        let fm = FileManager.default
+        let dir = url.deletingLastPathComponent().appending(path:"copias")
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+        let copy = dir.appending(path:"mdl-\(f.string(from:.now)).json")
+        guard fm.fileExists(atPath:url.path), !fm.fileExists(atPath:copy.path) else { return }
+        try? fm.createDirectory(at:dir,withIntermediateDirectories:true)
+        try? fm.copyItem(at:url,to:copy)
+        let old = ((try? fm.contentsOfDirectory(atPath:dir.path)) ?? []).filter{$0.hasPrefix("mdl-")}.sorted().dropLast(7)
+        for name in old { try? fm.removeItem(at:dir.appending(path:name)) }
     }
     private var planTask: Task<Void,Never>?
     /// Reagenda notificações (com atraso curto para agrupar várias alterações seguidas).

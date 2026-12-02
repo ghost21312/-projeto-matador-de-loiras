@@ -24,7 +24,10 @@ enum PersonalMigration {
                 let built = PlanBuilder.build(a)
                 db.lifePlan = a
                 let oldSlots = db.slots
-                db.slots = built.slots.map { s in
+                // Compromissos que a pessoa marcou (corte, médico…) nunca são apagados.
+                let generated = Set((PlanBuilder.build(original).slots + built.slots).map(\.title))
+                let mine = oldSlots.filter { $0.onlyDate != nil || !generated.contains($0.title) }
+                db.slots = mine + built.slots.map { s in
                     var s = s
                     let old = oldSlots.first { $0.title == s.title && $0.start == s.start }
                     s.remind = old?.remind ?? (s.title != "Banho e higiene")
