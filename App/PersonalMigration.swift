@@ -58,6 +58,16 @@ enum PersonalMigration {
             defaults.set(true, forKey: "mdl.arthur.v3")
             changed = true
         }
+        // 1.0.20: tira o que o Arthur pediu (deslocamentos da academia e o "Teste") e horários repetidos iguais.
+        if !defaults.bool(forKey: "mdl.cleanup.v1") {
+            let names = ["Ir andando para academia", "Voltar da academia", "Teste"]
+            let present = names.filter { name in db.slots.contains { FoodSearch.normalize($0.title) == FoodSearch.normalize(name) } || db.habits.contains { FoodSearch.normalize($0.name) == FoodSearch.normalize(name) } }
+            if !present.isEmpty { remove(present, from: &db) }
+            var seen = Set<String>()
+            db.slots = db.slots.filter { s in seen.insert(s.stableKey + "|" + s.days.map(String.init).joined(separator: ",") + "|" + (s.onlyDate.map { Database.key($0, .current) } ?? "")).inserted }
+            defaults.set(true, forKey: "mdl.cleanup.v1")
+            changed = true
+        }
         // 1.0.20: meta da dieta = gasto sem exercício + ajuste do objetivo (exercício vira gasto extra).
         if !defaults.bool(forKey: "mdl.energy.v2"), let old = db.nutritionPlan {
             let new = old.recalculated()

@@ -8,12 +8,49 @@ enum AssistantEdits {
     static func same(_ a: String, _ b: String?) -> Bool {
         let x = n(a), y = n(b)
         guard !x.isEmpty, !y.isEmpty else { return false }
-        return x == y || x.contains(y) || y.contains(x)
+        if x == y { return true }
+        // "academia" não é "Ir andando para academia".
+        if Slot.isCommute(a) != Slot.isCommute(b ?? "") { return false }
+        return x.contains(y) || y.contains(x)
     }
     static func dateFrom(_ s: String?) -> Date? {
         guard let s else { return nil }
         let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
         return f.date(from: s)
+    }
+
+    /// Item que já existe na rotina com esse nome (atividade, refeição ou horário semanal). Prefere o nome igual;
+    /// "um contém o outro" só vale se for único e não confundir com deslocamento ("Ir andando para academia").
+    @MainActor static func existing(_ title: String, in db: Database) -> String? {
+        var names = (db.lifePlan?.activities.map(\.title) ?? []) + (db.lifePlan?.meals.map(\.title) ?? [])
+        names += db.slots.filter { $0.onlyDate == nil }.map(\.title)
+        let t = n(title)
+        guard !t.isEmpty else { return nil }
+        if let exact = names.first(where: { n($0) == t }) { return exact }
+        let commute = Slot.isCommute(title)
+        let close = Set(names.filter { Slot.isCommute($0) == commute && (n($0).contains(t) || t.contains(n($0))) })
+        return close.count == 1 ? close.first : nil
+    }
+    /// A frase pede só um dia ("hoje", "amanhã")? Devolve a data; "todo dia", "a partir de hoje" e "sempre" não contam.
+    static func singleDay(in text: String) -> Date? {
+        let t = n(text)
+        if ["todo dia", "todos os dias", "a partir de", "sempre", "toda semana", "de agora em diante", "daqui pra frente", "daqui para frente"].contains(where: t.contains) { return nil }
+        let cal = Calendar.current
+        if t.contains("amanha") { return cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: .now)) }
+        if t.contains("hoje") || t.contains("so agora") { return cal.startOfDay(for: .now) }
+        return nil
+    }
+    /// Horário só neste dia para algo da rotina: cria o compromisso do dia; o horário de sempre some só nessa data.
+    @MainActor static func moveOnce(_ target: String, date: Date, start: Int?, duration: Int?, alarm: Bool?, in db: inout Database) -> Bool {
+        let cal = Calendar.current
+        let base = db.slots.first { $0.onlyDate == nil && n($0.title) == n(target) } ?? db.slots.first { $0.onlyDate == nil && same($0.title, target) && !Slot.isCommute($0.title) }
+        let block = (db.lifePlan?.activities ?? []).first { same($0.title, target) } ?? (db.lifePlan?.meals ?? []).first { same($0.title, target) }
+        guard base != nil || block != nil else { return false }
+        let title = base?.title ?? block?.title ?? target
+        db.slots.removeAll { $0.onlyDate.map { cal.isDate($0, inSameDayAs: date) } == true && n($0.title) == n(title) }
+        db.slots.append(Slot(title: title, start: start ?? base?.start ?? block?.start ?? 0, duration: duration ?? base?.duration ?? block?.duration ?? 30,
+                             days: [cal.component(.weekday, from: date)], remind: true, onlyDate: cal.startOfDay(for: date), alarm: alarm ?? base?.alarm))
+        return true
     }
 
     /// Aplica e devolve o que não encontrou (para avisar no chat).
@@ -26,7 +63,12 @@ enum AssistantEdits {
 
         for o in ops {
             switch o.op {
+            case "move_once":
+                guard let d = dateFrom(o.date), let target = o.target, moveOnce(target, date: d, start: o.start, duration: o.duration, alarm: o.alarm, in: &db) else { missing.append(o.target ?? "item"); continue }
             case "edit_block":
+                // Data num item da rotina = só aquele dia (não transforma o horário de sempre em compromisso único).
+                if let d = dateFrom(o.date), let target = o.target, !db.slots.contains(where: { $0.onlyDate != nil && same($0.title, target) }),
+                   moveOnce(target, date: d, start: o.start, duration: o.duration, alarm: o.alarm, in: &db) { continue }
                 var found = false
                 // 1) Compromisso de um dia só ou bloco fora do plano: mexe direto no horário da agenda.
                 for i in db.slots.indices where same(db.slots[i].title, o.target) && (db.slots[i].onlyDate != nil || plan == nil || !planHas(plan!, o.target)) {

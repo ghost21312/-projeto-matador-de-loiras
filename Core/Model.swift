@@ -156,3 +156,23 @@ struct Database: Codable {
     }
     var scores: [Double] { reviews.reduce(baseline) { Self.smooth($0,$1.answers) } }
 }
+
+// MARK: - Agenda: chaves estáveis, remarcação de um dia só e deslocamentos
+extension Slot {
+    static func norm(_ s: String) -> String { s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).trimmingCharacters(in: .whitespaces) }
+    /// Identifica o horário mesmo quando a rotina é refeita (o id muda a cada reconstrução).
+    var stableKey: String { Slot.norm(title) + "@" + String(start) }
+    /// Deslocamento ("Ir andando para academia", "Voltar da academia"): não é a atividade em si.
+    static func isCommute(_ title: String) -> Bool {
+        let t = norm(title)
+        return t.hasPrefix("ir ") || t.hasPrefix("ida ") || t.hasPrefix("voltar") || t.hasPrefix("volta ") || t.contains("andando para") || t.contains("caminho d")
+    }
+}
+extension Database {
+    /// Bloco da rotina que foi remarcado só neste dia (existe um compromisso com o mesmo nome na data).
+    func overridden(_ slot: Slot, on day: Date, calendar: Calendar = .current) -> Bool {
+        guard slot.onlyDate == nil else { return false }
+        let t = Slot.norm(slot.title)
+        return slots.contains { $0.onlyDate.map { calendar.isDate($0, inSameDayAs: day) } == true && Slot.norm($0.title) == t }
+    }
+}

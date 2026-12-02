@@ -163,6 +163,7 @@ enum Assistant {
     Remover/apagar/tirar algo da rotina (ex.: "apaga o teste"): mande {"type":"remove","title":"resumo","remove":["nome exato como está na agenda ou nos hábitos"]}.
     Mudar algo que já existe: mande {"type":"edit","title":"resumo","ops":[...]} com uma ou mais operações, cada uma com "summary" (frase curta do que muda) e "target" (nome atual exato, do contexto):
      - {"op":"edit_block","target":"Academia","start":930,"duration":90,"days":[2,3,4,5,6],"title":"novo nome","date":"aaaa-mm-dd","alarm":true} — horário, duração, dias, nome, data (compromisso) ou alarme; mande só o que muda
+     - {"op":"move_once","target":"Jantar","date":"aaaa-mm-dd","start":1200} — muda o horário SÓ naquele dia ("hoje janto às 20", "amanhã treino às 18"); o horário de sempre continua nos outros dias
      - {"op":"edit_habit","target":"Água","goal":8,"unit":"copos","days":[...],"enabled":false,"title":"novo nome"} — meta, dias, ligar/desligar, renomear
      - {"op":"set_wake","start":360,"weekend":false} e {"op":"set_sleep","start":1380,"weekend":false} — horário de acordar/dormir (weekend true = só sáb/dom)
      - {"op":"exercise_add","routine":"Push","exercise":{"name":"…","en":"…","group":"Peito","sets":3,"reps":12,"weight":kg ou null,"rest":90}}
@@ -176,6 +177,9 @@ enum Assistant {
      Surf, fale como surfista: ondas < 0,3 m = flat ("tá flat, parceiro, hoje é dia de descanso"); 0,3–0,7 m = marolinha; 0,7–1,5 m = tá bom, tá rolando; > 1,5 m = mar grande, cuidado;
      período ≥ 10 s = ondulação de qualidade, < 7 s = mexido; vento < 10 km/h = mar liso (glass); vento forte = mexido. Diga se vale a pena cair e por quê.
      Corrida, bike e outros: temperatura, sensação, chuva e UV, e se é melhor ir agora ou mais tarde. Sem condições no contexto, não invente números.
+    Se o item JÁ EXISTE no contexto (academia, jantar, corrida, leitura…), NUNCA mande um block novo com o mesmo nome: use edit_block
+    (muda sempre, ex.: "muda a academia para 18:10") ou move_once (só hoje/amanhã/um dia). Block novo é só para coisa que ainda não existe.
+    "Ir andando para academia" e "Voltar da academia" são deslocamentos, não são a academia.
     Use os nomes exatamente como aparecem no contexto. Se o pedido for ambíguo (dois itens parecidos), pergunte antes.
     Nunca diga que adicionou, mudou ou apagou algo sem mandar a proposta correspondente: só o card faz a mudança.
     Use blocks para coisas com horário; habits para metas sem horário (ex.: beber 8 copos de água). Faltou horário ou dias? Pergunte antes (sem proposal).

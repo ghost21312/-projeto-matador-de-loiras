@@ -15,6 +15,7 @@ struct Today: View {
     @AppStorage("mdl.eventsDone") private var eventsDone=""
     @AppStorage("mdl.calendarAsked") private var calendarAsked=false
     @State private var removing:Habit?
+    @State private var removingEvent:(id:String,title:String,start:Int)?
     @State private var calendarTick=0
     /// Sem acesso ao Calendário (ex.: app instalado de novo), os compromissos do iPhone não aparecem: pede aqui.
     private var calendarCard: some View {
@@ -38,17 +39,25 @@ struct Today: View {
         let meals=Set((store.db.lifePlan?.meals ?? []).map{FoodSearch.normalize($0.title)})
         let routine=Set(["Água e cama","Dormir"])
         let own=store.db.slots.filter{s in
-            guard s.applies(date), !used.contains(s.id), !routine.contains(s.title) else { return false }
+            guard s.applies(date), !used.contains(s.id), !routine.contains(s.title), !store.db.overridden(s,on:date) else { return false }
             if s.onlyDate != nil { return true }
             let t=FoodSearch.normalize(s.title)
             return !meals.contains(t) && !mealWords.contains{t.contains($0)} && !d.plan.contains{FoodSearch.normalize($0.name)==t || FoodSearch.normalize($0.role)==t}
         }.map{(id:$0.id.uuidString,title:$0.title,start:$0.start)}
+        // Mesmo horário repetido (ex.: criado duas vezes): mostra uma vez só.
+        var seen=Set<String>()
+        let unique=own.filter{ seen.insert(Slot.norm($0.title)+"@\($0.start)").inserted }
         let phone=CalendarSync.events(on:date).filter{!$0.isAllDay}.map{e in (id:e.calendarItemIdentifier,title:e.title ?? "Compromisso",start:cal.component(.hour,from:e.startDate)*60+cal.component(.minute,from:e.startDate))}
-        return (own+phone).sorted{$0.start<$1.start}
+        return (unique+phone).sorted{$0.start<$1.start}
     }
-    func eventDone(_ id:String)->Bool { eventsDone.split(separator:"|").contains{$0==Substring(key+id)} }
+    /// Marcado pelo nome + horário (o id do horário muda quando a rotina é refeita); aceita também a marca antiga pelo id.
+    static func doneKey(_ title:String,_ start:Int)->String { Slot.norm(title)+"@"+String(start) }
+    func eventDone(_ e:(id:String,title:String,start:Int))->Bool {
+        let list=eventsDone.split(separator:"|")
+        return list.contains{$0==Substring(key+Self.doneKey(e.title,e.start))} || list.contains{$0==Substring(key+e.id)}
+    }
     private func eventRow(_ e:(id:String,title:String,start:Int))->some View {
-        let done=eventDone(e.id)
+        let done=eventDone(e)
         return HStack(spacing:14){
             IconBadge(symbol:done ? "checkmark":"calendar",tone:done ? .green:.blue,size:42)
             VStack(alignment:.leading,spacing:4){
@@ -58,8 +67,10 @@ struct Today: View {
             Spacer()
             Button{
                 var list=eventsDone.split(separator:"|").map(String.init).filter{!$0.isEmpty}
-                if done { list.removeAll{$0==key+e.id} } else { list.append(key+e.id) }
+                let mark=key+Self.doneKey(e.title,e.start)
+                if done { list.removeAll{$0==mark || $0==key+e.id} } else { list.append(mark) }
                 withAnimation(.spring(duration:0.3)){eventsDone=list.suffix(200).joined(separator:"|")}
+                store.replan(immediately:true)   // tira os avisos do que já foi feito
             }label:{
                 Image(systemName:done ? "checkmark":"plus").font(.system(size:15,weight:.bold)).foregroundStyle(done ? accentInk:Tone.blue.ink)
                     .frame(width:36,height:36).background(done ? Color.white.opacity(0.7):Tone.blue.fill,in:Circle()).frame(width:44,height:44)
@@ -67,9 +78,11 @@ struct Today: View {
         }.padding(.horizontal,14).padding(.vertical,12).cardSurface(done ? mint:.white,radius:22)
         .contextMenu{
             if store.db.slots.contains(where:{$0.id.uuidString==e.id}) {
-                Button("Excluir compromisso",systemImage:"trash",role:.destructive){ withAnimation{ store.save{ $0.slots.removeAll{ $0.id.uuidString==e.id } } } }
+                Button("Excluir compromisso",systemImage:"trash",role:.destructive){ removingEvent=e }
             }
         }
+        // Só os da agenda do app (os do Calendário do iPhone se apagam lá).
+        .swipeToDelete(enabled:store.db.slots.contains{$0.id.uuidString==e.id}){ removingEvent=e }
     }
     @ObservedObject private var tracker=RunTracker.shared
     var score:DailyScore.Result {
@@ -223,21 +236,22 @@ struct Today: View {
                     if done && !items.isEmpty {Text("Concluídos").font(.subheadline.weight(.semibold)).foregroundStyle(muted).padding(.top,10).padding(.leading,4)}
                     if !done {
                         // Compromissos sem hábito (barbeiro, médico…) entram na ordem do dia.
-                        ForEach(events.filter{!eventDone($0.id) && $0.start < (items.first.map{sortKey($0)} ?? 9999)},id:\.id){e in eventRow(e)}
+                        ForEach(events.filter{!eventDone($0) && $0.start < (items.first.map{sortKey($0)} ?? 9999)},id:\.id){e in eventRow(e)}
                     }
                     ForEach(Array(items.enumerated()),id:\.element.id) { index,h in
                         row(h,done:done)
                             .contextMenu{ Button("Tirar da rotina",systemImage:"trash",role:.destructive){ removing=h } }
+                            .swipeToDelete{ removing=h }
                             .matchedGeometryEffect(id:h.id,in:cards)
                             .modifier(Stagger(index:d.plan.firstIndex{$0.id==h.id} ?? 0))
                             .transition(.opacity.combined(with:.scale(scale:0.97)))
                         if !done {
                             let next=index+1<items.count ? sortKey(items[index+1]) : 9999
                             let mine=sortKey(h)
-                            ForEach(events.filter{!eventDone($0.id) && $0.start >= mine && $0.start < next},id:\.id){e in eventRow(e)}
+                            ForEach(events.filter{!eventDone($0) && $0.start >= mine && $0.start < next},id:\.id){e in eventRow(e)}
                         }
                     }
-                    if done { ForEach(events.filter{eventDone($0.id)},id:\.id){e in eventRow(e)} }
+                    if done { ForEach(events.filter{eventDone($0)},id:\.id){e in eventRow(e)} }
                 }
                 if Calendar.current.isDateInToday(date) { LifeAreasCard().padding(.top,8); NewsHighlights().padding(.top,8) }
                 NavigationLink(destination:HabitManager()){HStack(spacing:14){IconBadge(symbol:"checklist",tone:.blue);VStack(alignment:.leading,spacing:2){Text("Meu plano completo").font(.headline).foregroundStyle(ink);Text("Tudo que está configurado, por frequência, e o que está desativado").font(.caption).foregroundStyle(muted)};Spacer();Image(systemName:"chevron.right").foregroundStyle(muted)}}.panel().padding(.top,8)
@@ -248,6 +262,15 @@ struct Today: View {
         .confirmationDialog("Tirar \(removing?.name ?? "") da rotina?",isPresented:Binding(get:{removing != nil},set:{if !$0{removing=nil}}),titleVisibility:.visible){
             Button("Tirar da rotina",role:.destructive){ if let h=removing { withAnimation{ store.save{ PersonalMigration.remove([h.name],from:&$0) } } } }
         } message:{ Text("Sai de Hoje, da Agenda e do plano. O que você já registrou em outros dias continua no histórico.") }
+        .confirmationDialog("Apagar \(removingEvent?.title ?? "")?",isPresented:Binding(get:{removingEvent != nil},set:{if !$0{removingEvent=nil}}),titleVisibility:.visible){
+            if let e=removingEvent, let slot=store.db.slots.first(where:{$0.id.uuidString==e.id}) {
+                if slot.onlyDate != nil {
+                    Button("Apagar compromisso",role:.destructive){ withAnimation{ store.save{ $0.slots.removeAll{ $0.id==slot.id } } } }
+                } else {
+                    Button("Tirar da rotina (todos os dias)",role:.destructive){ withAnimation{ store.save{ PersonalMigration.remove([slot.title],from:&$0) } } }
+                }
+            }
+        } message:{ Text("Sai de Hoje e da Agenda. Os dias que já passaram continuam no histórico.") }
         .sheet(isPresented:$reviewing){FeelingCheck(start:LifeAreas.felt(store.db))}
         .onChange(of:router.openReading){_,open in if open { router.openReading=false; reading=d.plan.first{FoodSearch.normalize($0.role).contains("leitura")} } }
         .onChange(of:router.openReview){_,open in if open { router.openReview=false; reviewing=true } }

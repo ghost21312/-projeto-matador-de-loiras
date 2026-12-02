@@ -26,6 +26,8 @@ enum NotificationTemplates {
 
     static func kind(_ title: String) -> Kind {
         let t = FoodSearch.normalize(title)
+        // "Ir andando para academia" / "Voltar da academia" são deslocamentos, não o treino.
+        if Slot.isCommute(title) { return .habitos }
         if t.contains("academia") || t.contains("treino") || t.contains("muscula") || t.contains("abdom") { return .academia }
         if t.contains("corr") { return .corrida }
         if ["cafe da manha", "almoco", "jantar", "lanche", "refei"].contains(where: t.contains) { return .alimentacao }

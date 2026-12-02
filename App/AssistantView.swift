@@ -232,13 +232,34 @@ struct AssistantView: View {
             store.save { db in var t = db.training ?? TrainingData(); t.routines = routines; t.split = p.title ?? "Treino personalizado"; db.training = t }
             return
         }
+        // A IA mandou "novo horário" para algo que já existe (ex.: academia, jantar)? Vira mudança no que existe,
+        // ou mudança só no dia se a pessoa falou "hoje"/"amanhã" — nunca um segundo item igual.
+        var p = p
+        let asked = messages.last(where: \.mine)?.text ?? ""
+        let snapshot = store.db
+        var converted: [AssistantOp] = []
+        p.blocks = p.blocks?.filter { b in
+            guard let name = AssistantEdits.existing(b.title, in: snapshot) else { return true }
+            let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+            if let day = b.date.flatMap({ _ in b.oneOffDate }) ?? AssistantEdits.singleDay(in: asked) {
+                converted.append(AssistantOp(op: "move_once", target: name, start: b.start, duration: b.duration, date: f.string(from: day), alarm: b.alarm))
+            } else {
+                converted.append(AssistantOp(op: "edit_block", target: name, start: b.start, duration: b.duration, alarm: b.alarm))
+            }
+            return false
+        }
+        if !converted.isEmpty {
+            var missing: [String] = []
+            store.save { db in missing = AssistantEdits.apply(converted, to: &db) }
+            lastMissing = missing
+            if (p.blocks ?? []).isEmpty && (p.habits ?? []).isEmpty { return }
+        }
         let alarms = Set((p.blocks ?? []).filter { $0.alarm == true }.map { FoodSearch.normalize($0.title) })
         // Compromissos de um dia só entram direto na agenda daquele dia (não viram rotina).
         let oneOff = (p.blocks ?? []).compactMap { b -> Slot? in
             guard let day = b.oneOffDate else { return nil }
             return Slot(title: b.title, start: b.start, duration: max(5, b.duration), days: [Calendar.current.component(.weekday, from: day)], remind: true, onlyDate: day, alarm: b.alarm)
         }
-        var p = p
         p.blocks = p.blocks?.filter { $0.oneOffDate == nil }
         store.save { db in
             db.slots.append(contentsOf: oneOff)

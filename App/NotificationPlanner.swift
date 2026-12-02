@@ -44,12 +44,24 @@ enum NotificationPlanner {
         let today=calendar.startOfDay(for:now)
         for offset in 0..<days {
             guard let day=calendar.date(byAdding:.day,value:offset,to:today) else{continue}
+            var seen=Set<String>()
+            let today0 = offset==0
+            let trainedToday = (db.training?.workouts ?? []).contains{calendar.isDate($0.start,inSameDayAs:day)} || (today0 && db.training?.active != nil)
+            let ranToday = (db.runs ?? []).contains{calendar.isDate($0.start,inSameDayAs:day)}
+            let doneMarks = Set((UserDefaults.standard.string(forKey:"mdl.eventsDone") ?? "").split(separator:"|").map(String.init))
             for slot in db.slots where slot.remind && slot.applies(day,calendar:calendar) {
+                // Mesmo nome e horário duas vezes: um aviso só. Remarcado só neste dia: avisa só o novo horário.
+                guard seen.insert(slot.stableKey).inserted, !db.overridden(slot,on:day,calendar:calendar) else{continue}
+                // Compromisso já marcado como feito em Hoje.
+                if doneMarks.contains(Database.key(day,calendar)+slot.stableKey) || doneMarks.contains(Database.key(day,calendar)+slot.id.uuidString) {continue}
                 let lead=slot.leadMinutes ?? prefs.leadMinutes
                 guard let start=calendar.date(byAdding:.minute,value:slot.start,to:day) else{continue}
                 let linked = habit(for:slot.title,in:db)
                 let kind = NotificationTemplates.kind(slot.title)
                 guard NotificationTemplates.allowed(kind) else{continue}
+                // Treino ou corrida já feitos no dia: sem "Academia em 10 min" com o próximo treino do rodízio.
+                if kind == .academia && trainedToday {continue}
+                if kind == .corrida && ranToday {continue}
                 // Já feito hoje: não avisa (nem "pendente").
                 if offset==0, let h=linked, db.day(day,calendar:calendar).count(h)>=db.day(day,calendar:calendar).target(h) {continue}
                 let leads = Set([lead, 10, 5, 0])
