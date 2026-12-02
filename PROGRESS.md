@@ -53,3 +53,8 @@ Fundo off-white e cards de raio contínuo com sombra aplicada apenas à superfí
 - CI publica no mdl-updates por git quando houver o segredo UPDATES_TOKEN; a 1.0.1 foi publicada manualmente.
 - Bug corrigido: cards do Hoje invisíveis (opacidade 0, sem toque) após o onboarding.
 - Roteiro para o aparelho: `ROTEIRO-DE-TESTE.md`.
+
+## 1.0.5 a 1.0.7
+- 1.0.5 (publicada): busca de alimentos TACO + medidas caseiras + Open Food Facts; mapa muscular anatômico; excluir treino; permissões com motivo e atalho para Ajustes.
+- 1.0.7: perfil no grupo (foto/banner com GIF, bio, status do dia, treino, postagens; `daily_status` no Supabase); "Treinar agora" × "Registrar feito"; arrastar para excluir treino; atividades da agenda viram cards em Hoje (migração única); ranking no topo de Hoje; corrida com GPS em segundo plano (`Core/Run.swift`, `App/RunTracker.swift`): mapa do percurso, distância, tempo em movimento, ritmo atual/médio, parciais por km, subida, kcal (ACSM), rascunho em disco; correções: notificação fechando o app (delegate com completionHandler), foto do feed passando da borda, atualizações obrigatórias.
+- Limites: sem Live Activity no IPA do Scarlet (extensões removidas); o aviso de corrida em andamento é a barra azul de localização do iOS.

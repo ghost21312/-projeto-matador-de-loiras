@@ -10,6 +10,9 @@ struct TrainingHome: View {
     @State private var summary: Workout?
     @State private var live = false
     @State private var logging: Routine?
+    @State private var running = false
+    @State private var runSummary: RunRecord?
+    @ObservedObject private var tracker = RunTracker.shared
     @State private var deleting: Workout?
     var data: TrainingData { store.db.training ?? TrainingData() }
 
@@ -29,6 +32,7 @@ struct TrainingHome: View {
                         }.panel(mint)
                     }.buttonStyle(PressScale()).transition(.move(edge: .top).combined(with: .opacity))
                 }
+                runCard
                 routines
                 VStack(alignment: .leading, spacing: 12) {
                     HStack { Text("Músculos treinados").font(.headline).foregroundStyle(ink); Spacer() }
@@ -45,10 +49,39 @@ struct TrainingHome: View {
         .sheet(isPresented: $choosingSplit) { SplitPicker { template in store.save { db in var t = db.training ?? TrainingData(); t.split = template?.title; if let template { t.routines = template.routines }; db.training = t } } }
         .sheet(item: $summary) { WorkoutSummary(workout: $0) }
         .sheet(item: $logging) { LogWorkoutSheet(routine: $0) }
+        .sheet(item: $runSummary) { RunSummary(run: $0) }
+        .runLauncher($running)
         .confirmationDialog("Excluir este treino do histórico?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             Button("Excluir treino", role: .destructive) { if let w = deleting { delete(w) }; deleting = nil }
         }
         .fullScreenCover(isPresented: $live) { ActiveWorkout { finished in live = false; if let finished { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { summary = finished } } } }
+    }
+
+    /// Corrida com GPS (estilo Strava) e as últimas corridas.
+    @ViewBuilder private var runCard: some View {
+        let runs = (store.db.runs ?? []).sorted { $0.start > $1.start }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                IconBadge(symbol: "figure.run", tone: .sand, size: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Corrida").font(.headline).foregroundStyle(ink)
+                    let week = runs.filter { $0.start > (Calendar.current.date(byAdding: .day, value: -7, to: .now) ?? .now) }
+                    Text("\(String(format: "%.1f", week.reduce(0) { $0 + $1.distance } / 1000).replacingOccurrences(of: ".", with: ",")) km nos últimos 7 dias · \(week.count) corridas").font(.caption).foregroundStyle(muted)
+                }
+            }
+            Button(tracker.state == .idle ? "Começar corrida" : "Voltar para a corrida") { running = true }.buttonStyle(SoftButtonStyle())
+            ForEach(runs.prefix(5)) { r in
+                Button { runSummary = r } label: {
+                    HStack {
+                        Text(r.start.formatted(.dateTime.day().month(.abbreviated).hour().minute())).font(.subheadline).foregroundStyle(ink)
+                        Spacer()
+                        Text(String(format: "%.2f km", r.distance / 1000).replacingOccurrences(of: ".", with: ",")).font(.subheadline.weight(.semibold)).foregroundStyle(ink)
+                        Text(RunMath.pace(r.paceSecondsPerKm) + "/km").font(.caption).foregroundStyle(muted).frame(width: 64, alignment: .trailing)
+                    }.padding(.vertical, 4)
+                }.buttonStyle(.plain)
+                .contextMenu { Button("Excluir corrida", systemImage: "trash", role: .destructive) { store.save { $0.runs?.removeAll { $0.id == r.id } } } }
+            }
+        }.panel()
     }
 
     private var periodStart: Date {

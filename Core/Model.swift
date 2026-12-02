@@ -89,6 +89,7 @@ struct Database: Codable {
     var lifePlan: LifePlanAnswers?
     var notify: NotifyPrefs?
     var training: TrainingData?
+    var runs: [RunRecord]?
     /// Metas de nutrição calculadas no onboarding (kcal e macros).
     var nutritionPlan: NutritionPlanData?
     var focusSessions: [FocusSession]?

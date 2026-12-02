@@ -8,6 +8,8 @@ struct Today: View {
     @State var following = true
     @State private var calendarOpen=false
     @State private var blocked:Habit?
+    @State private var running=false
+    @ObservedObject private var tracker=RunTracker.shared
     var score:DailyScore.Result { DailyScore.score(day:d,date:date,slots:store.db.slots) }
     @Namespace private var cards
     func tone(_ h:Habit)->Tone {
@@ -71,6 +73,8 @@ struct Today: View {
             Spacer(minLength:4)
             Button {
                 if done {history=h} else {
+                    // Corrida: o "+" abre o rastreador (o hábito é marcado ao salvar a corrida).
+                    if FoodSearch.normalize(h.role).contains("corr") && Calendar.current.isDateInToday(date) { running=true; return }
                     guard h.limit || DailyScore.canRegister(h,day:date,now:.now,slots:store.db.slots) else {
                         blocked=h; return
                     }
@@ -95,8 +99,17 @@ struct Today: View {
                 if Calendar.current.isDateInToday(date) {
                     if let notice=updates.config.notice, !notice.isEmpty { NoticeCard(text:notice) }
                 }
-                header.padding(.bottom,6)
                 if Calendar.current.isDateInToday(date) && GroupService.shared.group != nil { RankingBoard() }
+                if tracker.state != .idle {
+                    Button{running=true}label:{
+                        HStack(spacing:12){
+                            IconBadge(symbol:"figure.run",tone:.sand,size:42)
+                            VStack(alignment:.leading,spacing:2){Text("Corrida em andamento").font(.headline).foregroundStyle(ink);Text("Toque para voltar").font(.caption).foregroundStyle(muted)}
+                            Spacer();Image(systemName:"chevron.right").foregroundStyle(muted)
+                        }.panel(sand)
+                    }.buttonStyle(PressScale())
+                }
+                header.padding(.bottom,6)
                 ForEach([false,true],id:\.self) { done in
                     let items=d.plan.filter { (!$0.limit && d.count($0)>=d.target($0)) == done }
                     if done && !items.isEmpty {Text("Concluídos").font(.subheadline.weight(.semibold)).foregroundStyle(muted).padding(.top,10).padding(.leading,4)}
@@ -110,7 +123,7 @@ struct Today: View {
                 Toggle(isOn:Binding(get:{d.reduced},set:{value in edit{$0.reduced=value}})){Label{Text("Modo reduzido")}icon:{IconBadge(symbol:"leaf.fill",tone:.green,size:32)}}.tint(accent).panel().padding(.top,8)
                 if Calendar.current.isDateInToday(date),let next=store.db.slots.filter({$0.applies(date) && $0.start > Calendar.current.component(.hour,from:.now)*60+Calendar.current.component(.minute,from:.now)}).min(by:{$0.start<$1.start}){NavigationLink(destination:Agenda()){HStack(spacing:14){IconBadge(symbol:"clock.fill",tone:.lilac);VStack(alignment:.leading,spacing:2){Text("A seguir").font(.caption).foregroundStyle(muted);Text(next.title).font(.headline).foregroundStyle(ink)};Spacer();Text(next.clock).font(.subheadline.monospacedDigit()).foregroundStyle(muted)}}.panel()}
             }.padding().animation(reduce ? nil : .spring(duration:0.35),value:updates.pending)
-        }.background(paper).navigationTitle("Hoje")
+        }.background(paper).navigationTitle("Hoje").runLauncher($running)
         .toolbar { NavigationLink(destination:Evolution()){Image(systemName:"chart.bar").accessibilityLabel("Evolução")};Button{calendarOpen=true}label:{Image(systemName:"calendar").accessibilityLabel("Escolher dia")};NavigationLink(destination:Settings()){Image(systemName:"gearshape").accessibilityLabel("Configurações")} }
         .alert("Fora do horário",isPresented:Binding(get:{blocked != nil},set:{if !$0 {blocked=nil}})){Button("Ok"){}} message:{
             Text(blocked.map{ h in h.strictTime==true ? "\(h.name) tem horário fixo e o prazo para marcar já passou. Esse ponto não conta hoje." : "O prazo para registrar este dia já passou." } ?? "")
