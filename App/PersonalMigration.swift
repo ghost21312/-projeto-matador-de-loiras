@@ -57,6 +57,23 @@ enum PersonalMigration {
         return changed
     }
 
+    /// Refaz agenda e hábitos a partir das respostas, mantendo lembretes, alarmes e ids dos hábitos.
+    static func rebuild(_ db: inout Database, answers a: LifePlanAnswers, alarms: Set<String> = []) {
+        let built = PlanBuilder.build(a)
+        db.lifePlan = a
+        let oldSlots = db.slots
+        db.slots = built.slots.map { s in
+            var s = s
+            let old = oldSlots.first { $0.title == s.title && $0.start == s.start } ?? oldSlots.first { $0.title == s.title }
+            s.remind = old?.remind ?? (s.title != "Banho e higiene")
+            s.leadMinutes = old?.leadMinutes
+            s.alarm = alarms.contains(FoodSearch.normalize(s.title)) ? true : old?.alarm
+            return s
+        }
+        db.habits = PersonalPlan.merge(old: db.habits, new: built.habits)
+        refreshToday(&db)
+    }
+
     /// Plano de hoje = hábitos ativos do dia + os que já têm registro.
     static func refreshToday(_ db: inout Database) {
         let key = Database.key(.now, .current)

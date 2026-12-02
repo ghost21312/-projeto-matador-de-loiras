@@ -1,0 +1,301 @@
+import SwiftUI
+import Speech
+import AVFoundation
+
+/// Ditado por voz (português), transcrito no próprio iPhone pelo reconhecimento de fala da Apple.
+@MainActor final class Dictation: ObservableObject {
+    @Published var text = ""
+    @Published var recording = false
+    @Published var problem: String?
+    private let engine = AVAudioEngine()
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+    private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "pt-BR"))
+
+    func toggle(prefix: String) async {
+        if recording { stop(); return }
+        problem = nil
+        let speech = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) } }
+        guard speech == .authorized else { problem = "Permita o reconhecimento de fala nos Ajustes para ditar."; return }
+        guard await AVAudioApplication.requestRecordPermission() else { problem = "Permita o microfone nos Ajustes para ditar."; return }
+        guard let recognizer, recognizer.isAvailable else { problem = "Reconhecimento de fala indisponível agora."; return }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+            try session.setActive(true, options: .notifyOthersOnDeactivation)
+            let request = SFSpeechAudioBufferRecognitionRequest()
+            request.shouldReportPartialResults = true
+            request.addsPunctuation = true
+            self.request = request
+            let input = engine.inputNode
+            input.removeTap(onBus: 0)
+            input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in request.append(buffer) }
+            engine.prepare()
+            try engine.start()
+            recording = true
+            let base = prefix.isEmpty ? "" : prefix + " "
+            task = recognizer.recognitionTask(with: request) { [weak self] result, error in
+                Task { @MainActor in
+                    guard let self else { return }
+                    if let result { self.text = base + result.bestTranscription.formattedString }
+                    if error != nil || result?.isFinal == true { self.stop() }
+                }
+            }
+        } catch { problem = "Não foi possível usar o microfone."; stop() }
+    }
+    func stop() {
+        guard recording || task != nil else { return }
+        engine.stop(); engine.inputNode.removeTap(onBus: 0)
+        request?.endAudio(); task?.cancel()
+        request = nil; task = nil; recording = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+}
+
+struct ChatMessage: Identifiable, Equatable {
+    var id = UUID()
+    var mine: Bool
+    var text: String
+    var proposal: AssistantProposal?
+    /// nil = aguardando; true = aplicada; false = recusada.
+    var decided: Bool?
+}
+
+/// Chat do assistente: adiciona coisas na rotina e monta o treino personalizado, por texto ou voz.
+struct AssistantView: View {
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var updates: UpdateCenter
+    @Environment(\.dismiss) var dismiss
+    var start: String? = nil
+    @StateObject private var dictation = Dictation()
+    @State private var messages: [ChatMessage] = [ChatMessage(mine: false, text: "Oi! O que você quer mudar? Posso colocar coisas na sua rotina (ex.: “quero correr todo dia às 6:30”) ou montar seu treino de academia do seu jeito — pode escrever ou falar no microfone.")]
+    @State private var input = ""
+    @State private var thinking = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        NavigationStack {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if messages.count == 1 { shortcuts }
+                        ForEach(messages) { m in bubble(m).id(m.id) }
+                        if thinking { HStack(spacing: 8) { ProgressView(); Text("Pensando…").font(.subheadline).foregroundStyle(muted) }.id("thinking") }
+                    }.padding(16)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: messages.count) { _, _ in withAnimation { proxy.scrollTo(messages.last?.id, anchor: .bottom) } }
+                .onChange(of: thinking) { _, t in if t { withAnimation { proxy.scrollTo("thinking", anchor: .bottom) } } }
+            }
+            .background(paper)
+            .safeAreaInset(edge: .bottom) { composer }
+            .navigationTitle("Assistente").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fechar") { dictation.stop(); dismiss() } } }
+            .onChange(of: dictation.text) { _, t in if dictation.recording { input = t } }
+            .task { if let start, messages.count == 1 { input = start; focused = true } }
+        }
+    }
+
+    private var shortcuts: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Atalhos").font(.caption.weight(.semibold)).foregroundStyle(muted)
+            FlowLayout(spacing: 8) {
+                ForEach(["Adicionar algo na rotina", "Montar meu treino personalizado", "Mudar um horário"], id: \.self) { t in
+                    Chip(title: t, selected: false) { send(t) }
+                }
+            }
+        }
+    }
+
+    private func bubble(_ m: ChatMessage) -> some View {
+        VStack(alignment: m.mine ? .trailing : .leading, spacing: 8) {
+            if !m.text.isEmpty {
+                Text(m.text).font(.subheadline).foregroundStyle(m.mine ? .white : ink)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(m.mine ? accent : .white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .shadow(color: .black.opacity(m.mine ? 0 : 0.05), radius: 6, y: 2)
+                    .frame(maxWidth: 320, alignment: m.mine ? .trailing : .leading)
+            }
+            if let p = m.proposal { ProposalCard(proposal: p, decided: m.decided) { ok in decide(m, ok) } modify: { input = "Quero mudar: "; focused = true } }
+        }.frame(maxWidth: .infinity, alignment: m.mine ? .trailing : .leading)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    private var composer: some View {
+        VStack(spacing: 6) {
+            if let p = dictation.problem { Text(p).font(.caption).foregroundStyle(Tone.rose.ink) }
+            HStack(alignment: .bottom, spacing: 8) {
+                Button { Task { await dictation.toggle(prefix: input) } } label: {
+                    Image(systemName: dictation.recording ? "stop.fill" : "mic.fill").font(.headline).foregroundStyle(dictation.recording ? .white : accentInk)
+                        .frame(width: 44, height: 44).background(dictation.recording ? Tone.rose.ink : mint, in: Circle())
+                        .symbolEffect(.pulse, isActive: dictation.recording)
+                }.accessibilityLabel(dictation.recording ? "Parar ditado" : "Falar")
+                TextField(dictation.recording ? "Ouvindo…" : "Escreva ou fale…", text: $input, axis: .vertical).lineLimit(1...6).focused($focused)
+                    .padding(.horizontal, 14).padding(.vertical, 11).background(.white, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                Button { dictation.stop(); send(input) } label: {
+                    Image(systemName: "arrow.up").font(.headline.bold()).foregroundStyle(.white).frame(width: 44, height: 44).background(accent, in: Circle())
+                }.disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || thinking).accessibilityLabel("Enviar")
+            }
+        }.padding(.horizontal, 12).padding(.vertical, 8).background(paper.opacity(0.97))
+    }
+
+    private func send(_ raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !thinking else { return }
+        input = ""
+        withAnimation(.spring(duration: 0.35)) { messages.append(ChatMessage(mine: true, text: text)) }
+        guard Gemini.available else {
+            messages.append(ChatMessage(mine: false, text: "A IA não está disponível agora. Entre num grupo (aba Grupo) ou coloque sua chave em Configurações → Inteligência artificial."))
+            return
+        }
+        Gemini.consent = true
+        thinking = true
+        let db = store.db
+        let context = Assistant.context(slots: db.slots.filter { $0.onlyDate == nil }.map { ($0.title, $0.start, $0.duration, $0.days) },
+                                        habits: db.habits.filter(\.enabled).map(\.name),
+                                        routines: (db.training?.routines ?? []).map(\.name), name: db.profile.name)
+        var turns: [Gemini.Turn] = [.init(role: "user", text: "Contexto do app:\n" + context)]
+        for m in messages.dropFirst() {
+            var t = m.text
+            if let p = m.proposal, let data = try? JSONEncoder().encode(p), let json = String(data: data, encoding: .utf8) {
+                t += "\n[proposta enviada: \(json)]" + (m.decided == true ? " [a pessoa confirmou]" : m.decided == false ? " [a pessoa recusou]" : "")
+            }
+            turns.append(.init(role: m.mine ? "user" : "model", text: t))
+        }
+        Task {
+            defer { thinking = false }
+            do {
+                let raw = try await Gemini.generate(model: updates.config.aiModel, system: Assistant.system, turns: turns)
+                let reply = (try? JSONDecoder().decode(AssistantReply.self, from: Gemini.cleanJSON(raw))) ?? AssistantReply(reply: raw, proposal: nil)
+                withAnimation(.spring(duration: 0.4)) { messages.append(ChatMessage(mine: false, text: reply.reply, proposal: reply.proposal)) }
+            } catch {
+                messages.append(ChatMessage(mine: false, text: error.localizedDescription))
+            }
+        }
+    }
+
+    private func decide(_ m: ChatMessage, _ ok: Bool) {
+        guard let i = messages.firstIndex(where: { $0.id == m.id }), let p = m.proposal else { return }
+        if ok { apply(p) }
+        withAnimation(.spring(duration: 0.35)) {
+            messages[i].decided = ok
+            messages.append(ChatMessage(mine: false, text: ok ? (p.type == "workout" ? "Pronto! O treino já está na aba Treino." : "Pronto! Já está na sua Agenda e em Hoje.") : "Beleza, descartei. Quer ajustar alguma coisa?"))
+        }
+    }
+
+    private func apply(_ p: AssistantProposal) {
+        if p.type == "workout" {
+            let routines = Assistant.routines(p, db: ExerciseDB.all)
+            guard !routines.isEmpty else { return }
+            store.save { db in var t = db.training ?? TrainingData(); t.routines = routines; t.split = p.title ?? "Treino personalizado"; db.training = t }
+            return
+        }
+        let alarms = Set((p.blocks ?? []).filter { $0.alarm == true }.map { FoodSearch.normalize($0.title) })
+        store.save { db in
+            if let plan = db.lifePlan {
+                PersonalMigration.rebuild(&db, answers: Assistant.apply(p, to: plan), alarms: alarms)
+            } else {
+                for b in p.blocks ?? [] {
+                    db.slots.append(Slot(title: b.title, start: b.start, duration: b.duration, days: b.days, remind: true, alarm: b.alarm))
+                    db.apply(Habit(name: b.title, symbol: PlanBuilder.activitySymbol(b.title), unit: "feito", goal: 1, area: PlanBuilder.activityArea(b.title), weekdays: b.days))
+                }
+                for h in p.habits ?? [] {
+                    db.apply(Habit(name: h.name, symbol: h.symbol, unit: h.unit, goal: h.goal, area: h.area, weekdays: h.days, limit: h.limit))
+                }
+            }
+        }
+        #if canImport(AlarmKit)
+        if #available(iOS 26.0, *), !alarms.isEmpty { let db = store.db; Task { try? await WakeAlarm.sync(db) } }
+        #endif
+    }
+}
+
+/// Card da proposta: o que vai entrar, com Confirmar / Modificar / Recusar.
+struct ProposalCard: View {
+    var proposal: AssistantProposal
+    var decided: Bool?
+    var decide: (Bool) -> Void
+    var modify: () -> Void
+    static let dayNames = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"]
+    static func days(_ d: [Int]) -> String {
+        let s = Set(d)
+        if s.count == 7 { return "todo dia" }
+        if s == Set(2...6) { return "seg a sex" }
+        if s == Set([1, 7]) { return "fim de semana" }
+        return d.sorted().map { dayNames[$0 - 1] }.joined(separator: ", ")
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                IconBadge(symbol: proposal.type == "workout" ? "dumbbell.fill" : "calendar.badge.plus", tone: proposal.type == "workout" ? .green : .lilac, size: 34)
+                Text(proposal.title ?? (proposal.type == "workout" ? "Treino personalizado" : "Novo na rotina")).font(.headline).foregroundStyle(ink)
+            }
+            ForEach(Array((proposal.blocks ?? []).enumerated()), id: \.offset) { _, b in
+                HStack(spacing: 10) {
+                    Text(b.emoji ?? "📌").font(.title2)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(b.title).font(.subheadline.weight(.semibold)).foregroundStyle(ink)
+                        Text("\(Self.days(b.days)) às \(String(format: "%02d:%02d", b.start / 60, b.start % 60)) · \(b.duration) min" + (b.alarm == true ? " · ⏰ alarme" : ""))
+                            .font(.caption).foregroundStyle(muted)
+                    }
+                }
+            }
+            ForEach(Array((proposal.habits ?? []).enumerated()), id: \.offset) { _, h in
+                Label("\(h.name): \(h.goal) \(h.unit) · \(Self.days(h.days))", systemImage: h.symbol.isEmpty ? "checkmark.circle" : h.symbol)
+                    .font(.subheadline).foregroundStyle(ink)
+            }
+            ForEach(Array((proposal.routines ?? []).enumerated()), id: \.offset) { _, r in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(r.name + (r.detail.map { " · \($0)" } ?? "")).font(.subheadline.weight(.bold)).foregroundStyle(ink)
+                    ForEach(Array(r.exercises.enumerated()), id: \.offset) { i, e in
+                        if let g = e.group, i == 0 || r.exercises[i - 1].group != g {
+                            Text(g.uppercased()).font(.caption2.weight(.heavy)).tracking(0.6).foregroundStyle(muted).padding(.top, 2)
+                        }
+                        HStack {
+                            Text(e.name).font(.caption).foregroundStyle(ink)
+                            Spacer()
+                            Text("\(e.sets)×\(e.reps)" + (e.weight.map { " · \(ActiveWorkout.kg($0)) kg" } ?? "")).font(.caption.monospacedDigit()).foregroundStyle(muted)
+                        }
+                    }
+                }.padding(10).background(paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            if proposal.type == "workout" { Text("Confirmar troca os treinos atuais da aba Treino por este.").font(.caption2).foregroundStyle(muted) }
+            switch decided {
+            case .some(true): Label("Aplicado", systemImage: "checkmark.circle.fill").font(.subheadline.weight(.semibold)).foregroundStyle(accentInk)
+            case .some(false): Label("Recusado", systemImage: "xmark.circle").font(.subheadline).foregroundStyle(muted)
+            case .none:
+                HStack(spacing: 8) {
+                    Button("Confirmar") { decide(true) }.buttonStyle(SoftButtonStyle())
+                    Button("Modificar") { modify() }.buttonStyle(SoftButtonStyle(prominent: false))
+                }
+                Button("Recusar", role: .destructive) { decide(false) }.font(.subheadline).frame(maxWidth: .infinity)
+            }
+        }
+        .padding(16).frame(maxWidth: 340, alignment: .leading)
+        .background(.white, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color(red: 0.62, green: 0.35, blue: 1).opacity(0.35), lineWidth: 1.2))
+        .shadow(color: Color(red: 0.62, green: 0.35, blue: 1).opacity(0.12), radius: 12, y: 4)
+    }
+}
+
+/// Botão bem visível para abrir o assistente.
+struct AssistantButton: View {
+    var title = "Adicionar à rotina ou montar treino"
+    var start: String? = nil
+    @State private var open = false
+    var body: some View {
+        Button { open = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "sparkles").font(.headline).foregroundStyle(.white).frame(width: 40, height: 40)
+                    .background(LinearGradient(colors: [Color(red: 0.62, green: 0.35, blue: 1), accent], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Assistente").font(.headline).foregroundStyle(ink)
+                    Text(title).font(.caption).foregroundStyle(muted)
+                }
+                Spacer()
+                Image(systemName: "mic.fill").foregroundStyle(accentInk)
+            }.panel()
+        }.buttonStyle(PressScale())
+        .sheet(isPresented: $open) { AssistantView(start: start) }
+    }
+}

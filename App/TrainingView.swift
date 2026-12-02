@@ -40,6 +40,7 @@ struct TrainingHome: View {
                     }.buttonStyle(PressScale()).transition(.move(edge: .top).combined(with: .opacity))
                 }
                 runCard
+                AssistantButton(title: "Montar meu treino falando ou escrevendo", start: "Quero montar meu treino personalizado")
                 routines
                 LoadsCard(workouts: data.workouts)
                 GroupPlansCard()

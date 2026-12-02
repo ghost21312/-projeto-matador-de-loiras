@@ -1,0 +1,31 @@
+import XCTest
+@testable import Core
+
+final class AssistantTests: XCTestCase {
+    func testDecodeRoutineProposalAndApply() throws {
+        let json = """
+        {"reply":"Montei!","proposal":{"type":"routine","title":"Corrida diária","blocks":[{"title":"Corrida","start":390,"duration":60,"days":[],"alarm":true,"emoji":"🏃"},{"title":"x","start":5000,"duration":10,"days":[1]}]}}
+        """
+        let r = try JSONDecoder().decode(AssistantReply.self, from: Data(json.utf8))
+        XCTAssertEqual(r.proposal?.blocks?.count, 1)
+        XCTAssertEqual(r.proposal?.blocks?.first?.days, Array(1...7))
+        var a = LifePlanAnswers(); a.wake = 360; a.sleep = 22 * 60
+        a.activities = [PlanBlock(title: "corrida", start: 400, duration: 30, days: [2])]
+        let out = Assistant.apply(r.proposal!, to: a)
+        XCTAssertEqual(out.activities.count, 1)
+        XCTAssertEqual(out.activities[0].start, 390)
+        XCTAssertNil(try JSONDecoder().decode(AssistantReply.self, from: Data(#"{"reply":"Que horas?","proposal":{"type":"routine","blocks":[]}}"#.utf8)).proposal)
+    }
+    func testWorkoutMatchesDatabase() {
+        let db = [ExerciseInfo(id: "Incline_Dumbbell_Press", n: "Incline Dumbbell Press", pt: "Supino inclinado com halteres", p: ["chest"], s: [], e: "", c: "", i: 0),
+                  ExerciseInfo(id: "Barbell_Curl", n: "Barbell Curl", pt: "Rosca direta", p: ["biceps"], s: [], e: "", c: "", i: 0)]
+        let p = AssistantProposal(type: "workout", title: "PPL do Theo", routines: [AssistantRoutine(name: "Push", detail: nil, exercises: [
+            AssistantExercise(name: "Supino inclinado", en: "Incline Dumbbell Press", group: "Peito", sets: 3, reps: 12, weight: 14, rest: 90),
+            AssistantExercise(name: "Exercício inventado", en: "Zzz Qqq", group: "Peito", sets: 4, reps: 10)])])
+        let r = Assistant.routines(p, db: db)
+        XCTAssertEqual(r[0].exercises[0].exercise, "Incline_Dumbbell_Press")
+        XCTAssertEqual(r[0].exercises[0].sets.first?.weight, 14)
+        XCTAssertTrue(r[0].exercises[1].exercise.hasPrefix("custom:"))
+        XCTAssertEqual(r[0].exercises[1].sets.count, 4)
+    }
+}

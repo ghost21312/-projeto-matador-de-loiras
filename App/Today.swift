@@ -134,6 +134,7 @@ struct Today: View {
                     }.buttonStyle(PressScale())
                 }
                 header.padding(.bottom,6)
+                if Calendar.current.isDateInToday(date) { AssistantButton(title:"Adicionar coisas na rotina, por texto ou voz") }
                 ForEach([false,true],id:\.self) { done in
                     let items=d.plan.filter { (!$0.limit && d.count($0)>=d.target($0)) == done }
                         .enumerated().sorted { (sortKey($0.element),$0.offset) < (sortKey($1.element),$1.offset) }.map(\.element)
