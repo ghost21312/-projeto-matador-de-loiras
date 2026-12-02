@@ -59,19 +59,10 @@ fotos obrigatórias a cada 15 dias; bloqueio por Face ID; IA via servidor (sem c
 
 ## O que falta (em ordem)
 1. **Publicar a 1.0.4** quando o CI estiver verde.
-2. **Busca de alimentos estilo iFood** (pedido do dono): uma barra só; digitar "arroz", "café com leite"… e aparecer o
-   alimento com kcal e macros; escolher quantidade em g/ml **ou medida caseira** (colher, xícara, unidade) e os valores
-   recalcularem. Plano:
-   - Base: **TACO 4ª ed. (NEPA/UNICAMP, 2011)**, reprodução permitida citando a fonte, mais as **medidas caseiras do IBGE
-     (POF 2008-2009)**. Ambas estão embutidas no pacote npm `taco-br-mcp` (MIT), em `dist/server.js`, como
-     `var foods_default = {…}` e `var household_default = {…}`.
-   - ✅ `App/Foods.json` já gerado (597 alimentos, 204 com medidas caseiras), por `Scripts/extract_taco.js`.
-     Formato: `{id, n (nome), c (categoria), k (kcal), p (proteína), cb (carboidrato), f (gordura), fb (fibra), m:[{n (medida), g (gramas)}]}`,
-     valores por 100 g. Alguns itens vêm com `k: null` (sem análise na TACO): esconda-os da busca. Fontes já em `THIRD_PARTY.md`.
-   - Na tela de adicionar refeição (`App/MealEditor.swift` e `App/FoodLookup.swift`), trocar os campos por: barra de
-     busca (TACO local + Open Food Facts online para produtos de marca) → lista com kcal por porção → seletor de
-     quantidade (g/ml ou medida caseira) com macros recalculados ao vivo → Adicionar. Manter o código de barras e o
-     cadastro manual como opção secundária.
+2. ✅ **Busca de alimentos estilo iFood** feita na 1.0.5: `Core/Food.swift` (busca e cálculo por porção, testes em
+   `Tests/FoodTests.swift`), `App/MealEditor.swift` (busca única → `PortionView` com medida caseira e macros ao vivo;
+   produtos de marca pelo Open Food Facts; cadastro manual e código de barras em `ManualMealForm`).
+   Confirmar no CI e publicar.
 3. **Logo do leão** como ícone (o dono vai mandar o arquivo; tirar a borda preta; 1024×1024 em
    `App/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png`).
 4. Segredo `UPDATES_TOKEN` (token com Contents read/write em `mdl-updates`) para publicar sozinho.
