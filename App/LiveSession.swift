@@ -307,8 +307,8 @@ extension Store {
         }
     }
     /// Mapa do percurso para o card (a cada ~60 s ou 150 m).
-    static func routeSnapshot(_ points: [RunPoint]) async -> String? {
-        guard let dir = LiveFiles.folder, points.count > 1 else { return nil }
+    static func routeSnapshot(_ points: [RunPoint]) async -> (file: String?, thumbnail: Data?)? {
+        guard !points.isEmpty else { return nil }
         let coords = points.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
         let lats = coords.map(\.latitude), lons = coords.map(\.longitude)
         let center = CLLocationCoordinate2D(latitude: (lats.min()! + lats.max()!) / 2, longitude: (lons.min()! + lons.max()!) / 2)
@@ -331,17 +331,31 @@ extension Store {
                 color.setFill(); UIBezierPath(ovalIn: CGRect(x: p.x - 7, y: p.y - 7, width: 14, height: 14)).fill()
             }
         }
+        if LiveFiles.folder == nil {
+            // Reserve space for metrics and up to 48 GPS points in the 4 KB ActivityKit payload.
+            for width in [144, 112, 88, 64] {
+                let size = CGSize(width: CGFloat(width), height: CGFloat(width) * 0.76)
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = 1
+                let tiny = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.46) { _ in
+                    image.draw(in: CGRect(origin: .zero, size: size))
+                }
+                if tiny.count <= 1950 { return (nil, tiny) }
+            }
+            return nil
+        }
+        guard let dir = LiveFiles.folder else { return nil }
         let name = "map-\(Int(Date.now.timeIntervalSince1970)).jpg"
         guard let data = image.jpegData(compressionQuality: 0.7) else { return nil }
         // Apaga os mapas anteriores.
         for old in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] where old.hasPrefix("map-") { try? FileManager.default.removeItem(at: dir.appending(path: old)) }
-        try? data.write(to: dir.appending(path: name), options: .atomic)
-        return name
+        guard (try? data.write(to: dir.appending(path: name), options: .atomic)) != nil else { return nil }
+        return (name, nil)
     }
     /// Percurso reduzido (até 48 pontos) em coordenadas 0…1000 para desenhar na extensão.
     static func reducedRoute(_ points: [RunPoint]) -> (route: [Int], aspect: Double) {
         guard points.count > 1 else { return ([], 1) }
-        let step = max(1, points.count / 47)
+        let step = max(1, (points.count + 46) / 47)
         var picked = stride(from: 0, to: points.count, by: step).map { points[$0] }
         if let last = points.last, picked.last != last { picked.append(last) }
         let latMid = (points.map(\.lat).min()! + points.map(\.lat).max()!) / 2

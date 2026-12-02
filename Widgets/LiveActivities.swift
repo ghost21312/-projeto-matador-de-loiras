@@ -53,22 +53,16 @@ private struct RouteView: View {
         GeometryReader { g in
             ZStack {
                 if let file = state.mapFile, let dir = LiveFiles.folder, let image = UIImage(contentsOfFile: dir.appending(path: file).path) {
-                    Image(uiImage: image).resizable().scaledToFill().frame(width: g.size.width, height: g.size.height).clipped()
+                    Image(uiImage: image).resizable().scaledToFit().frame(width: g.size.width, height: g.size.height).clipped()
                 } else {
-                    // Fundo estilizado de mapa: área verde, água e ruas claras.
-                    LinearGradient(colors: [Color(red: 0.93, green: 0.96, blue: 0.92), Color(red: 0.90, green: 0.94, blue: 0.90)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    Canvas { ctx, size in
-                        var streets = Path()
-                        for i in 0..<6 {
-                            let x = size.width * CGFloat(i) / 5
-                            streets.move(to: CGPoint(x: x - 20, y: 0)); streets.addLine(to: CGPoint(x: x + 30, y: size.height))
-                            let y = size.height * CGFloat(i) / 5
-                            streets.move(to: CGPoint(x: 0, y: y + 10)); streets.addLine(to: CGPoint(x: size.width, y: y - 10))
-                        }
-                        ctx.stroke(streets, with: .color(.white.opacity(0.9)), lineWidth: 3)
-                        ctx.fill(Path(ellipseIn: CGRect(x: size.width * 0.38, y: size.height * 0.35, width: size.width * 0.3, height: size.height * 0.35)), with: .color(Color(red: 0.70, green: 0.85, blue: 0.97).opacity(0.7)))
+                    LC.paper
+                    if let data = state.mapThumbnail, let image = UIImage(data: data) {
+                        Image(uiImage: image).resizable().scaledToFit()
+                    } else if state.route.isEmpty {
+                        Label("Aguardando GPS", systemImage: "location").font(.caption2)
+                    } else {
+                        route(in: g.size)
                     }
-                    route(in: g.size)
                 }
             }
         }
@@ -176,7 +170,7 @@ struct RunLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 8) {
-                        clockText(s.clockStart, paused: s.pausedElapsed).font(.system(size: 40, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(.white)
+                        clockText(s.clockStart, paused: s.pausedElapsed).font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(.white)
                         HStack(spacing: 10) {
                             Label("\(km(s.distance)) km", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                             Text("|").foregroundStyle(.white.opacity(0.3))
@@ -215,10 +209,12 @@ private struct ExerciseArt: View {
     var body: some View {
         ZStack {
             LinearGradient(colors: [LC.greenPastel, LC.lilacPastel], startPoint: .topLeading, endPoint: .bottomTrailing)
-            if let file = state.imageFile, let dir = LiveFiles.folder, let image = UIImage(contentsOfFile: dir.appending(path: file).path) {
+            if let art = UIImage(named: state.exerciseID == "Pullups" && state.exercise.localizedCaseInsensitiveContains("gravitron") ? "gravitron.jpg" : "ex-\(state.exerciseID).jpg") {
+                Color.white.overlay(Image(uiImage: art).resizable().scaledToFit())
+            } else if let file = state.imageFile, let dir = LiveFiles.folder, let image = UIImage(contentsOfFile: dir.appending(path: file).path) {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
-                Image(systemName: "figure.strengthtraining.traditional").font(.system(size: 46, weight: .semibold)).foregroundStyle(LC.lilac)
+                Image("LionMark").resizable().scaledToFit().padding(10)
             }
         }
     }
@@ -306,7 +302,7 @@ struct WorkoutLockScreen: View {
             HStack(alignment: .top, spacing: 12) {
                 ZStack(alignment: .topLeading) {
                     ExerciseArt(state: state).frame(width: 118, height: 92).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    AppBadge().scaleEffect(0.85, anchor: .topLeading).padding(6)
+
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(state.finished ? "Treino completo!" : state.exercise).font(.system(size: 17, weight: .bold)).foregroundStyle(LC.ink).lineLimit(1).minimumScaleFactor(0.75)
@@ -348,12 +344,12 @@ struct WorkoutLiveActivity: Widget {
             let s = context.state
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    ExerciseArt(state: s).frame(width: 58, height: 58).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    ExerciseArt(state: s).frame(width: 42, height: 42).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     HStack(spacing: 4) {
                         Image(systemName: "dumbbell.fill").font(.system(size: 11, weight: .bold))
-                        Text("Ativo").font(.system(size: 12, weight: .bold))
+                        Text(s.finished ? "Feito" : resting(s) ? "Pausa" : "Ativo").font(.system(size: 12, weight: .bold))
                     }.foregroundStyle(LC.islandGreen)
                 }
                 DynamicIslandExpandedRegion(.center) {
@@ -365,21 +361,8 @@ struct WorkoutLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 8) {
-                        HStack(spacing: 10) {
-                            SetPills(state: s, compact: true)
-                            Spacer()
-                            if resting(s) {
-                                HStack(spacing: 6) {
-                                    Group {
-                                        if let left = s.restPaused { Text(String(format: "%02d:%02d", Int(left) / 60, Int(left) % 60)) }
-                                        else if let end = s.restEnd { Text(timerInterval: Date.now...end, countsDown: true) }
-                                    }.font(.system(size: 22, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(LC.islandGreen).frame(width: 66)
-                                    if let end = s.restEnd, s.restPaused == nil {
-                                        ProgressView(timerInterval: end.addingTimeInterval(-s.restTotal)...end, countsDown: true) { EmptyView() } currentValueLabel: { EmptyView() }
-                                            .progressViewStyle(.circular).tint(LC.islandGreen).frame(width: 26, height: 26)
-                                    }
-                                }
-                            }
+                        if resting(s) {
+                            RestPill(state: s, dark: true)
                         }
                         WorkoutActions(state: s, dark: true)
                     }.padding(.horizontal, 4)

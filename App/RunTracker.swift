@@ -70,6 +70,8 @@ import MapKit
     /// Último resumo salvo pela tela de bloqueio (o app mostra ao abrir).
     static var lastFinished: RunRecord?
     private var mapFile: String?
+    private var mapThumbnail: Data?
+    private var snapshotPending = false
     private var lastMap = Date.distantPast
     private var lastMapDistance = 0.0
     private func liveState(_ now: Date = .now) -> RunActivityAttributes.ContentState {
@@ -79,17 +81,24 @@ import MapKit
         let kcal = RunMath.calories(distance: distance, duration: elapsed, elevationGain: RunMath.elevationGain(points), weightKg: kg)
         let r = LiveImages.reducedRoute(points)
         return .init(clockStart: now.addingTimeInterval(-elapsed), pausedElapsed: state == .paused ? elapsed : nil, distance: distance, pace: avg,
-                     kcal: kcal, route: r.route, routeAspect: r.aspect, mapFile: mapFile, showRoute: LivePrefs.route, showKcal: LivePrefs.kcal)
+                     kcal: kcal, route: r.route, routeAspect: r.aspect, mapFile: mapFile, mapThumbnail: mapThumbnail, showRoute: LivePrefs.route, showKcal: LivePrefs.kcal)
     }
     private func pushLive(alert: String? = nil) {
         lastLive = .now
         if LiveSession.runActivity == nil, state != .idle, let start { LiveSession.startRun(liveState(), startedAt: start) }
         else { LiveSession.updateRun(liveState(), alert: alert) }
         // Mapa de verdade (com App Group): no máximo a cada 60 s ou 150 m.
-        if LiveFiles.folder != nil, Date.now.timeIntervalSince(lastMap) > 60 || distance - lastMapDistance > 150 {
+        if LivePrefs.route, !snapshotPending, !points.isEmpty, let session = start, Date.now.timeIntervalSince(lastMap) > 15 || distance - lastMapDistance > 40 {
+            snapshotPending = true
             lastMap = .now; lastMapDistance = distance
             let pts = points
-            Task { if let name = await LiveImages.routeSnapshot(pts) { self.mapFile = name; LiveSession.updateRun(self.liveState()) } }
+            Task {
+                defer { snapshotPending = false }
+                guard let map = await LiveImages.routeSnapshot(pts), start == session else { return }
+                mapFile = map.file
+                mapThumbnail = map.thumbnail
+                LiveSession.updateRun(liveState())
+            }
         }
         // Amigos veem sua posição e rastro em tempo real.
         if let start { let d = distance, e = elapsed(), p = state == .paused, pts = points
@@ -121,7 +130,7 @@ import MapKit
         manager.showsBackgroundLocationIndicator = true
         manager.startUpdatingLocation()
         saveDraft()
-        mapFile = nil; lastMap = .distantPast; lastMapDistance = 0
+        mapFile = nil; mapThumbnail = nil; lastMap = .distantPast; lastMapDistance = 0
         if let start { LiveSession.startRun(liveState(), startedAt: start) }
     }
     func pause() {

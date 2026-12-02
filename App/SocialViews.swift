@@ -273,16 +273,18 @@ struct InviteID: Identifiable { var id: String }
 struct InviteCard: View {
     @Environment(\.dismiss) var dismiss
     @ObservedObject var social = SocialStore.shared
+    @State private var cancelError: String?
     var inviteID: String
     var invite: RunInvite? { social.invites.first { $0.id == inviteID } }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let i = invite {
-                let who = social.profile(i.from_user)
+                let outgoing = i.from_user == GroupService.shared.userID
+                let who = social.profile(outgoing ? i.to_user : i.from_user)
                 HStack(spacing: 12) {
                     Avatar(member: who, size: 54)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(who?.name ?? "Um amigo") te chamou para \(i.isGym ? "treinar" : "correr")").font(.headline).foregroundStyle(ink)
+                        Text(outgoing ? "Seu convite para \(who?.name ?? "um amigo")" : "\(who?.name ?? "Um amigo") te chamou para \(i.isGym ? "treinar" : "correr")").font(.headline).foregroundStyle(ink)
                         Text(i.start?.formatted(.dateTime.weekday(.wide).hour().minute()) ?? "").font(.subheadline).foregroundStyle(muted)
                     }
                 }
@@ -302,7 +304,16 @@ struct InviteCard: View {
                     }
                     Text("Aceitando, o app avisa no horário e quando você chegar no ponto de partida.").font(.caption).foregroundStyle(muted)
                 } else {
-                    Label(i.status == "accepted" ? "Confirmada" : i.status == "declined" ? "Recusada" : "Aguardando resposta", systemImage: "info.circle").foregroundStyle(muted)
+                    Label(i.status == "accepted" ? "Confirmada" : i.status == "declined" ? "Recusada" : i.status == "cancelled" ? "Cancelado" : "Aguardando resposta", systemImage: "info.circle").foregroundStyle(muted)
+                    if outgoing && i.status == "pending" {
+                        Button("Cancelar convite", role: .destructive) {
+                            Task {
+                                do { try await social.cancel(i); dismiss() }
+                                catch { cancelError = "Confira o estado do convite e tente novamente." }
+                            }
+                        }
+                        if let cancelError { Text(cancelError).font(.caption).foregroundStyle(.red) }
+                    }
                 }
             } else {
                 ProgressView().frame(maxWidth: .infinity)
@@ -372,7 +383,7 @@ struct GroupRunSheet: View {
                         Text(pin == nil ? "Toque no mapa para marcar o ponto (ou use onde você está)." : "Ponto marcado.").font(.caption).foregroundStyle(muted)
                         Button("Usar onde estou agora") { if let f = tracker.fix { pin = f.coordinate } }.font(.subheadline)
                     }.panel()
-                    if sent { Label("Convite enviado! Eles recebem um aviso ao abrir o app.", systemImage: "checkmark.circle.fill").foregroundStyle(accentInk) }
+                    if sent { Label("Convite enviado", systemImage: "checkmark.circle.fill").foregroundStyle(accentInk) }
                     if let p = social.problem { Text(p).font(.caption).foregroundStyle(Tone.rose.ink) }
                 }.padding(20).padding(.bottom, 80)
             }
@@ -385,7 +396,7 @@ struct GroupRunSheet: View {
                         catch { social.problem = error.localizedDescription }
                         sending = false
                     }
-                }.buttonStyle(SoftButtonStyle()).disabled(chosen.isEmpty || sending)
+                }.buttonStyle(SoftButtonStyle()).disabled(chosen.isEmpty || sending || sent)
                     .padding(.horizontal, 20).padding(.vertical, 10).background(paper.opacity(0.96))
             }
             .navigationTitle(kind == "gym" ? "Treino junto" : "Corrida em grupo").navigationBarTitleDisplayMode(.inline)

@@ -23,12 +23,19 @@ enum ExerciseDB {
 struct ExerciseThumb: View {
     var id: String
     var size: CGFloat = 52
+    var exerciseName: String = ""
     var body: some View {
+        Group {
+        if id == "Pullups" && exerciseName.localizedCaseInsensitiveContains("gravitron") {
+            Image("gravitron.jpg").resizable().scaledToFit()
+        } else {
         AsyncImage(url: ExerciseDB.info(id)?.imageURL(), transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
             switch phase {
             case .success(let image): image.resizable().scaledToFill()
             default: ZStack { Tone.gray.fill; Image(systemName: "dumbbell.fill").foregroundStyle(muted) }
             }
+        }
+        }
         }
         .frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
         .accessibilityHidden(true)

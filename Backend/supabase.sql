@@ -317,3 +317,16 @@ create policy "meus aparelhos" on public.push_devices for all using (user_id = a
 alter table public.profiles add column if not exists handle text check (handle is null or handle ~ '^[a-z0-9._]{3,24}$');
 alter table public.profiles add column if not exists note text check (note is null or char_length(note) <= 40);
 create unique index if not exists profiles_handle_unique on public.profiles (handle) where handle is not null;
+
+-- Somente o remetente cancela; somente o destinatário responde.
+create or replace function public.validate_invite_transition() returns trigger language plpgsql as $$
+begin
+  if (to_jsonb(new) - 'status') <> (to_jsonb(old) - 'status') or old.status <> 'pending' or not (
+    (auth.uid() = old.from_user and new.status = 'cancelled') or
+    (auth.uid() = old.to_user and new.status in ('accepted','declined'))
+  ) then raise exception 'Alteração de convite inválida'; end if;
+  return new;
+end $$;
+drop trigger if exists validate_invite_transition on public.run_invites;
+create trigger validate_invite_transition before update on public.run_invites
+for each row execute function public.validate_invite_transition();

@@ -282,7 +282,7 @@ struct RoutineEditor: View {
                 Section { TextField("Nome da rotina (ex.: A · Peito e tríceps)", text: $routine.name) }
                 ForEach($routine.exercises) { $item in
                     Section {
-                        HStack(spacing: 12) { ExerciseThumb(id: item.exercise, size: 40); Text(item.name).font(.subheadline.weight(.semibold)) }
+                        HStack(spacing: 12) { ExerciseThumb(id: item.exercise, size: 40, exerciseName: item.name); Text(item.name).font(.subheadline.weight(.semibold)) }
                         ForEach($item.sets) { $set in
                             HStack {
                                 Text("Série \((item.sets.firstIndex { $0.id == set.id } ?? 0) + 1)").font(.caption).foregroundStyle(muted).frame(width: 52, alignment: .leading)
@@ -403,7 +403,7 @@ struct ActiveWorkout: View {
         let ex = w.exercises[i]
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                ExerciseThumb(id: ex.exercise, size: 44)
+                ExerciseThumb(id: ex.exercise, size: 44, exerciseName: ex.name)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(ex.name).font(.headline).foregroundStyle(ink)
                     Text(ex.primary.map(\.name).joined(separator: ", ")).font(.caption).foregroundStyle(muted)

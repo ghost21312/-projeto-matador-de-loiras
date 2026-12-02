@@ -124,6 +124,10 @@ import BackgroundTasks
                     GroupService.shared.configure(updates.config)
                     GroupService.shared.scheduleSync(store.db)
                     if GroupService.shared.group != nil || GroupService.shared.userID != nil {
+                        let settings = await UNUserNotificationCenter.current().notificationSettings()
+                        if settings.authorizationStatus == .authorized && ProvisionInfo.load().apsEnvironment != nil {
+                            UIApplication.shared.registerForRemoteNotifications()
+                        }
                         let social=SocialStore.shared
                         await social.loadFollows(); await social.loadInvites()
                         await social.publish(city:UserDefaults.standard.string(forKey:"mdl.city"),interests:store.db.habits.filter(\.enabled).map(\.name))

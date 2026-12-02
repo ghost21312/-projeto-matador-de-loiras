@@ -119,10 +119,11 @@ jobs:
           git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/ghost21312/mdl-updates.git" updates
           mkdir -p updates/ipa
           cp MDL-Scarlet.ipa "updates/ipa/MDL-$version-$BUILD.ipa"
-          MESSAGE="$(git -C src log -1 --pretty=%B)" VERSION="$version" python3 src/Scripts/manifest.py "updates/ipa/MDL-$version-$BUILD.ipa" > updates/version.json
+          cp MDL-sem-assinatura.ipa "updates/ipa/MDL-$version-$BUILD-completa.ipa"
+          FULL="ipa/MDL-$version-$BUILD-completa.ipa" PLAIN="ipa/MDL-$version-$BUILD.ipa" MESSAGE="$(git -C src log -1 --pretty=%B)" VERSION="$version" python3 src/Scripts/manifest.py "updates/ipa/MDL-$version-$BUILD.ipa" > updates/version.json
           cat updates/version.json
           # Mantém só os 3 IPAs mais recentes.
-          ls -t updates/ipa/*.ipa | tail -n +4 | xargs -r rm -f
+          # Os links de builds anteriores continuam válidos.
           cd updates
           git config user.name "MDL CI"; git config user.email "ci@users.noreply.github.com"
           git add -A && git commit -m "Versão $version (build $BUILD)" && git push

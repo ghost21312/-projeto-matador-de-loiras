@@ -209,8 +209,15 @@ extension ISO8601DateFormatter {
         _ = try await service.raw("rest/v1/run_invites", method: "POST", json: rows, headers: ["Prefer": "return=minimal"])
         await loadInvites()
     }
+    func cancel(_ invite: RunInvite) async throws {
+        guard let me = service.userID, me == invite.from_user else { throw URLError(.userAuthenticationRequired) }
+        let path = "rest/v1/run_invites?id=eq.\(invite.id)&from_user=eq.\(me)&status=eq.pending&select=id"
+        let data = try await service.raw(path, method: "PATCH", json: ["status": "cancelled"], headers: ["Prefer": "return=representation"])
+        await loadInvites()
+        guard !(try JSONDecoder().decode([[String: String]].self, from: data)).isEmpty else { throw URLError(.resourceUnavailable) }
+    }
     func respond(_ invite: RunInvite, accept: Bool) async {
-        _ = try? await service.raw("rest/v1/run_invites?id=eq.\(invite.id)", method: "PATCH", json: ["status": accept ? "accepted" : "declined"], headers: ["Prefer": "return=minimal"])
+        _ = try? await service.raw("rest/v1/run_invites?id=eq.\(invite.id)&status=eq.pending&to_user=eq.\(invite.to_user)", method: "PATCH", json: ["status": accept ? "accepted" : "declined"], headers: ["Prefer": "return=minimal"])
         await loadInvites()
     }
 
@@ -282,11 +289,17 @@ extension ISO8601DateFormatter {
         let center = UNUserNotificationCenter.current()
         for i in upcoming {
             if let start = i.start, start > .now {
-                let c = UNMutableNotificationContent()
-                c.title = "Corrida em grupo"; c.body = "Começa \(start.formatted(date: .omitted, time: .shortened))\(i.place.isEmpty ? "" : " em \(i.place)"). Bora?"
-                c.sound = .default; c.interruptionLevel = .timeSensitive; c.userInfo = ["route": "run"]
-                let when = max(5, start.addingTimeInterval(-15 * 60).timeIntervalSinceNow)
-                center.add(UNNotificationRequest(identifier: "mdl.meetup.\(i.id)", content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: when, repeats: false)))
+                for minutes in [10, 5, 0] {
+                    let delay = start.addingTimeInterval(Double(-60 * minutes)).timeIntervalSinceNow
+                    guard delay > 0, NotificationTemplates.allowed(.convites) else { continue }
+                    let c = UNMutableNotificationContent()
+                    let activity = i.isGym ? "Treino" : "Corrida"
+                    c.title = minutes == 0 ? "\(activity) agora" : "\(activity) em \(minutes) min"
+                    c.body = [i.place, i.detail ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+                    c.sound = .default
+                    c.userInfo = ["route": "invite:\(i.id)"]
+                    center.add(UNNotificationRequest(identifier: "mdl.meetup.\(i.id).\(minutes)", content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)))
+                }
             }
             if let lat = i.lat, let lon = i.lon, CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) {
                 if manager.authorizationStatus == .authorizedWhenInUse { manager.requestAlwaysAuthorization() }

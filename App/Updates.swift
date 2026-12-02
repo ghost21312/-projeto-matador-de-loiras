@@ -52,7 +52,7 @@ struct RemoteConfig: Codable, Equatable {
     @Published var problem: String?
     @Published private var skipped = UserDefaults.standard.integer(forKey:"mdl.update.skipped")
 
-    let installedBuild = Int(Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "") ?? 0
+    let installedBuild = Int((Bundle.main.object(forInfoDictionaryKey:"MedellinReleaseBuild") ?? Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion")) as? String ?? "") ?? 0
     let installedVersion = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "?"
 
     /// Atualização maior que o build instalado e não adiada pelo usuário (obrigatórias nunca são adiadas).
@@ -130,7 +130,8 @@ struct RemoteConfig: Codable, Equatable {
     /// Tenta o atalho do Scarlet; o caminho garantido é o menu Compartilhar com o arquivo baixado.
     /// Um toque: o SideInstaller baixa e instala a versão completa (link oficial do app: sideinstaller://install?url=…).
     func openInSideInstaller(_ update: UpdateManifest) {
-        let link = update.download.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? update.download.absoluteString
+        let package = update.ipaFull ?? update.ipaLive ?? update.ipa
+        let link = package.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? package.absoluteString
         guard let url = URL(string: "sideinstaller://install?url=" + link) else { return }
         UserDefaults.standard.set(update.build, forKey: "mdl.update.triedBuild")
         UIApplication.shared.open(url)
@@ -141,7 +142,7 @@ struct RemoteConfig: Codable, Equatable {
         // Lembra a tentativa: se o app abrir de novo com o build antigo, a versão completa não instalou.
         d.set(update.build, forKey: "mdl.update.triedBuild")
         d.set(update.download == update.ipaLive && update.ipaLive != update.ipaPlain, forKey: "mdl.update.triedLive")
-        guard let scarlet = URL(string: "scarlet://install=" + update.download.absoluteString) else { return }
+        guard let scarlet = URL(string: "scarlet://install=" + (update.ipaPlain ?? update.ipa).absoluteString) else { return }
         UIApplication.shared.open(scarlet)
     }
     func reset() { phase = .idle; progress = 0 }
@@ -205,22 +206,12 @@ struct UpdateOverlay: View {
                 }
                 switch updates.phase {
                 case .idle:
-                    if UpdateManifest.sideInstalled {
-                        Button { updates.openInSideInstaller(update) } label: { Label("Atualizar pelo SideInstaller", systemImage: "arrow.down.app.fill") }
-                            .buttonStyle(SoftButtonStyle())
-                        Text("Abre o SideInstaller já instalando a versão nova (ligue o LocalDevVPN se ele pedir). Seus dados continuam.").font(.caption).foregroundStyle(muted)
-                        Button("Não abriu? Baixar e abrir no SideInstaller") { updates.install(update) }
-                            .font(.subheadline).frame(maxWidth: .infinity).foregroundStyle(accentInk)
-                    } else {
-                    Button { updates.openInScarlet(update) } label: { Label("Atualizar pelo Scarlet", systemImage: "arrow.down.app.fill") }
+                    Button { updates.openInScarlet(update) } label: { Label("Atualizar com Scarlet", systemImage: "arrow.down.app") }
                         .buttonStyle(SoftButtonStyle())
-                    Text("Abre o Scarlet já instalando a versão nova. Seus dados continuam.").font(.caption).foregroundStyle(muted)
-                    Button("Não abriu? Baixar e salvar em Arquivos") { updates.install(update) }
+                    Button { updates.openInSideInstaller(update) } label: { Label("Atualizar com SideInstaller", systemImage: "square.stack.3d.up") }
+                        .buttonStyle(SoftButtonStyle(prominent: false))
+                    Button("Salvar IPA em Arquivos") { updates.install(update) }
                         .font(.subheadline).frame(maxWidth: .infinity).foregroundStyle(accentInk)
-                    }
-                    if UserDefaults.standard.integer(forKey: "mdl.update.triedBuild") >= update.build {
-                        Text("Já tentou e o card voltou? Toque em Atualizar de novo: agora vai a versão simples, que o Scarlet instala.").font(.caption).foregroundStyle(muted)
-                    }
                 case .downloading:
                     VStack(alignment: .leading, spacing: 8) {
                         ProgressView(value: updates.progress).tint(accent).scaleEffect(x: 1, y: 2.2, anchor: .center).padding(.vertical, 4)

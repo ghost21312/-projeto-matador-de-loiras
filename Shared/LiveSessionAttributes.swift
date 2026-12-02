@@ -21,6 +21,7 @@ struct RunActivityAttributes: ActivityAttributes {
         var routeAspect: Double
         /// Imagem do mapa no contêiner compartilhado (quando o App Group existe).
         var mapFile: String?
+        var mapThumbnail: Data? = nil
         var showRoute: Bool
         var showKcal: Bool
     }
