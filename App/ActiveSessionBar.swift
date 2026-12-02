@@ -8,6 +8,13 @@ struct ActiveSessionBar: View {
     /// Versão compacta (acessório de aba do iOS 26) ou cartão flutuante (iOS anteriores).
     var compact = false
 
+    /// O acessório nativo existe neste app compilado e neste iPhone?
+    static var nativeSessionBar: Bool {
+        #if compiler(>=6.2)
+        if #available(iOS 26.1, *) { return true }
+        #endif
+        return false
+    }
     static func active(_ store: Store) -> Bool { RunTracker.shared.state != .idle || store.db.training?.active != nil }
 
     var body: some View {
@@ -54,15 +61,19 @@ struct ActiveSessionBar: View {
 extension View {
     /// Mostra a barra da sessão ativa em todas as abas.
     @ViewBuilder func activeSessionBar(_ store: Store) -> some View {
+        #if compiler(>=6.2)
         if #available(iOS 26.1, *) {
             tabViewBottomAccessory(isEnabled: ActiveSessionBar.active(store)) { ActiveSessionBar(compact: true) }
         } else {
             self
         }
+        #else
+        self
+        #endif
     }
     /// iOS anteriores ao 26.1: cartão logo acima da barra de abas, dentro de cada aba.
     @ViewBuilder func legacySessionBar(_ store: Store) -> some View {
-        if #available(iOS 26.1, *) { self } else {
+        if ActiveSessionBar.nativeSessionBar { self } else {
             safeAreaInset(edge: .bottom) {
                 if ActiveSessionBar.active(store) {
                     ActiveSessionBar().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
