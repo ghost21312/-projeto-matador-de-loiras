@@ -29,7 +29,8 @@ struct Today: View {
         if let mapped=today.first(where:{$0.title.caseInsensitiveCompare(title) == .orderedSame}){return mapped}
         let role=FoodSearch.normalize(h.role)
         let meals=Set((store.db.lifePlan?.meals ?? []).map{FoodSearch.normalize($0.title)})
-        let mealSlots=today.filter{meals.contains(FoodSearch.normalize($0.title)) || ["cafe da manha","almoco","jantar","lanche"].contains{FoodSearch.normalize($0.title).contains($0)}}
+        let mealWords=["cafe da manha","almoco","jantar","lanche"]
+        let mealSlots=today.filter{slot in let t=FoodSearch.normalize(slot.title); return meals.contains(t) || mealWords.contains{word in t.contains(word)}}
         // Alimentação: a próxima refeição ainda não registrada (ou a primeira do dia).
         if role.contains("aliment") || role.contains("refei") {
             let done=d.count(h)
