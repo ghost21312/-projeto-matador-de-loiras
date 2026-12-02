@@ -280,3 +280,9 @@ create policy "ler notícias" on public.news for select using (auth.uid() is not
 create table if not exists public.news_articles (url text primary key, body jsonb not null, created_at timestamptz not null default now());
 alter table public.news_articles enable row level security;
 delete from public.news;
+
+-- 1.0.14: pontos extras (atividades fora da rotina) somam até 20 por dia.
+alter table public.scores drop constraint if exists scores_points_check;
+alter table public.scores add constraint scores_points_check check (points between 0 and 120);
+alter table public.daily_status drop constraint if exists daily_status_points_check;
+alter table public.daily_status add constraint daily_status_points_check check (points between 0 and 120);

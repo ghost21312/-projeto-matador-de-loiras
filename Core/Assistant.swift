@@ -28,9 +28,24 @@ struct AssistantRoutine: Codable, Equatable {
     var exercises: [AssistantExercise]
 }
 
+struct AssistantExtra: Codable, Equatable {
+    var title: String
+    var emoji: String?
+    var minutes: Int
+    var intensity: String?
+    var kcal: Int?
+    var points: Int
+    /// 6 números de −1 a +1: Felicidade, Saúde física e mental, Propósito, Caráter e disciplina, Relacionamentos, Financeiro.
+    var effects: [Double]
+    var why: String?
+    /// Minutos desde 00:00 em que começou (opcional).
+    var start: Int?
+}
+
 struct AssistantProposal: Codable, Equatable {
-    /// "routine" (agenda/hábitos) ou "workout" (ficha de treino).
+    /// "routine" (agenda/hábitos), "workout" (ficha de treino) ou "extra" (atividade fora da rotina).
     var type: String
+    var extra: AssistantExtra?
     var title: String?
     var blocks: [AssistantBlock]?
     var habits: [HabitChoice]?
@@ -55,7 +70,13 @@ struct AssistantReply: Decodable, Equatable {
                 r.exercises = r.exercises.filter { !$0.name.isEmpty }.map { var e = $0; e.sets = max(1, min(e.sets, 10)); e.reps = max(1, min(e.reps, 100)); return e }
                 return r
             }
-            let empty = (x.blocks ?? []).isEmpty && (x.habits ?? []).isEmpty && (x.routines ?? []).isEmpty
+            if var e = x.extra {
+                e.minutes = max(1, min(e.minutes, 24 * 60)); e.points = max(0, min(e.points, 15))
+                e.effects = (0..<6).map { i in i < e.effects.count ? max(-1, min(1, e.effects[i])) : 0 }
+                e.kcal = e.kcal.map { max(0, min($0, 5000)) }
+                x.extra = e.title.isEmpty ? nil : e
+            }
+            let empty = (x.blocks ?? []).isEmpty && (x.habits ?? []).isEmpty && (x.routines ?? []).isEmpty && x.extra == nil
             p = empty ? nil : x
         }
         proposal = p
@@ -76,6 +97,13 @@ enum Assistant {
     {"type":"workout","title":"nome do treino (ex.: PPL do Theo)","days":treinos por semana,
      "routines":[{"name":"Push","detail":"Peito, ombro e tríceps","exercises":[{"name":"nome em português","en":"nome padrão em inglês (ex.: Incline Dumbbell Press)","group":"Peito","sets":3,"reps":12,"weight":kg ou null,"rest":segundos,"notes":"…"}]}]}
     Separe os exercícios por músculo em "group" e mantenha a ordem que a pessoa disser.
+    Atividade extra (algo que a pessoa FEZ fora da rotina: surfar, jogar bola, sair com a família, balada, comer fora):
+    pergunte o que faltar (quanto tempo, intensidade leve/moderada/intensa, o que comeu/bebeu) e então mande
+    {"type":"extra","title":"Surf","extra":{"title":"Surf","emoji":"🏄","minutes":120,"intensity":"moderada","kcal":estimativa MET×peso×horas,
+     "points":0 a 15 (pontos extras na competição: atividade física/estudo/boa ação valem mais; comer/beber demais vale 0),
+     "effects":[6 números de −1 a +1 na ordem Felicidade, Saúde física e mental, Propósito, Caráter e disciplina, Relacionamentos, Financeiro],
+     "why":"uma frase explicando os efeitos (ex.: +felicidade e amigos, −saúde pela bebida e sono)","start":minutos desde 00:00 ou null}}
+    Seja justo e realista: coisas boas têm efeitos positivos moderados (0,2 a 0,8); excessos (álcool, comer muito, dormir tarde) tiram de Saúde e às vezes de Disciplina/Financeiro.
     Ao mandar uma proposal, em reply diga em uma frase que montou e peça para conferir no card.
     Nunca invente coisas que a pessoa não pediu, a não ser como pergunta/sugestão.
     """

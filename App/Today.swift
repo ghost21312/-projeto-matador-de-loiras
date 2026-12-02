@@ -39,7 +39,11 @@ struct Today: View {
         }.padding(.horizontal,14).padding(.vertical,12).cardSurface(done ? mint:.white,radius:22)
     }
     @ObservedObject private var tracker=RunTracker.shared
-    var score:DailyScore.Result { DailyScore.score(day:d,date:date,slots:store.db.slots,rules:.competition) }
+    var score:DailyScore.Result {
+        var r=DailyScore.score(day:d,date:date,slots:store.db.slots,rules:.competition)
+        r.points += LifeAreas.bonus(store.db.extras ?? [],on:date)   // pontos extras (fora da rotina)
+        return r
+    }
     @Namespace private var cards
     func tone(_ h:Habit)->Tone {
         switch h.role{
@@ -196,7 +200,7 @@ struct Today: View {
                     }
                     if done { ForEach(events.filter{eventDone($0.id)},id:\.id){e in eventRow(e)} }
                 }
-                if Calendar.current.isDateInToday(date) { NewsHighlights().padding(.top,8) }
+                if Calendar.current.isDateInToday(date) { LifeAreasCard().padding(.top,8); NewsHighlights().padding(.top,8) }
                 NavigationLink(destination:HabitManager()){HStack(spacing:14){IconBadge(symbol:"checklist",tone:.blue);VStack(alignment:.leading,spacing:2){Text("Meu plano completo").font(.headline).foregroundStyle(ink);Text("Tudo que está configurado, por frequência, e o que está desativado").font(.caption).foregroundStyle(muted)};Spacer();Image(systemName:"chevron.right").foregroundStyle(muted)}}.panel().padding(.top,8)
                 Toggle(isOn:Binding(get:{d.reduced},set:{value in edit{$0.reduced=value}})){Label{Text("Modo reduzido")}icon:{IconBadge(symbol:"leaf.fill",tone:.green,size:32)}}.tint(accent).panel().padding(.top,8)
                 if Calendar.current.isDateInToday(date),let next=store.db.slots.filter({$0.applies(date) && $0.start > Calendar.current.component(.hour,from:.now)*60+Calendar.current.component(.minute,from:.now)}).min(by:{$0.start<$1.start}){NavigationLink(destination:Agenda()){HStack(spacing:14){IconBadge(symbol:"clock.fill",tone:.lilac);VStack(alignment:.leading,spacing:2){Text("A seguir").font(.caption).foregroundStyle(muted);Text(next.title).font(.headline).foregroundStyle(ink)};Spacer();Text(next.clock).font(.subheadline.monospacedDigit()).foregroundStyle(muted)}}.panel()}

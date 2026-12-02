@@ -101,6 +101,8 @@ struct Database: Codable {
     var customFoods: [FoodItem]?
     /// Diário de leitura: livro, páginas e resumo de cada registro.
     var readings: [ReadingEntry]?
+    /// Atividades fora da rotina registradas pelo assistente.
+    var extras: [ExtraActivity]?
     /// Metas de nutrição calculadas no onboarding (kcal e macros).
     var nutritionPlan: NutritionPlanData?
     var focusSessions: [FocusSession]?

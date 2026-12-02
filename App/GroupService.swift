@@ -198,7 +198,8 @@ struct SharedPlan: Codable, Equatable, Identifiable {
             let rows: [[String: Any]] = (0..<3).compactMap { back in
                 guard let date = cal.date(byAdding: .day, value: -back, to: .now), cal.startOfDay(for: date) >= cal.startOfDay(for: db.first ?? .now) else { return nil }
                 let r = DailyScore.score(day: db.day(date), date: date, slots: db.slots, rules: .competition)
-                return ["group_id": group.id, "user_id": userID, "day": Database.key(date, cal), "points": r.points, "possible": r.possible]
+                let total = min(120, r.points + LifeAreas.bonus(db.extras ?? [], on: date))
+                return ["group_id": group.id, "user_id": userID, "day": Database.key(date, cal), "points": total, "possible": r.possible]
             }
             guard !rows.isEmpty else { return }
             _ = try? await self.raw("rest/v1/scores", method: "POST", json: rows, headers: ["Prefer": "resolution=merge-duplicates,return=minimal"])
@@ -207,7 +208,7 @@ struct SharedPlan: Codable, Equatable, Identifiable {
             let done = today.plan.filter { !$0.limit && today.count($0) >= today.target($0) }.map(\.name)
             let workout = db.training?.workouts.last { Calendar.current.isDateInToday($0.start) }.map { "\($0.routine) · \($0.doneSets) séries" }
             let status: [String: Any] = ["group_id": group.id, "user_id": userID, "day": Database.key(.now, cal),
-                                         "points": DailyScore.score(day: today, date: .now, slots: db.slots, rules: .competition).points, "done": done, "workout": workout.map { $0 as Any } ?? NSNull()]
+                                         "points": min(120, DailyScore.score(day: today, date: .now, slots: db.slots, rules: .competition).points + LifeAreas.bonus(db.extras ?? [], on: .now)), "done": done + (db.extras ?? []).filter { Calendar.current.isDateInToday($0.date) }.map { "Extra: " + $0.title }, "workout": workout.map { $0 as Any } ?? NSNull()]
             _ = try? await self.raw("rest/v1/daily_status", method: "POST", json: [status], headers: ["Prefer": "resolution=merge-duplicates,return=minimal"])
             try? await self.refresh()
         }

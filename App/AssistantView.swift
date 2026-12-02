@@ -68,7 +68,7 @@ struct AssistantView: View {
     @Environment(\.dismiss) var dismiss
     var start: String? = nil
     @StateObject private var dictation = Dictation()
-    @State private var messages: [ChatMessage] = [ChatMessage(mine: false, text: "Oi! O que você quer mudar? Posso colocar coisas na sua rotina (ex.: “quero correr todo dia às 6:30”) ou montar seu treino de academia do seu jeito — pode escrever ou falar no microfone.")]
+    @State private var messages: [ChatMessage] = [ChatMessage(mine: false, text: "Oi! Me conta: posso registrar algo que você fez fora da rotina (ex.: “hoje surfei 2 horas”) e dar pontos extras, colocar coisas na sua rotina (“quero correr todo dia às 6:30”) ou montar seu treino de academia — escreva ou fale no microfone.")]
     @State private var input = ""
     @State private var thinking = false
     @FocusState private var focused: Bool
@@ -100,7 +100,7 @@ struct AssistantView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Atalhos").font(.caption.weight(.semibold)).foregroundStyle(muted)
             FlowLayout(spacing: 8) {
-                ForEach(["Adicionar algo na rotina", "Montar meu treino personalizado", "Mudar um horário"], id: \.self) { t in
+                ForEach(["Registrar algo que fiz hoje", "Adicionar algo na rotina", "Montar meu treino personalizado", "Mudar um horário"], id: \.self) { t in
                     Chip(title: t, selected: false) { send(t) }
                 }
             }
@@ -179,11 +179,18 @@ struct AssistantView: View {
         if ok { apply(p) }
         withAnimation(.spring(duration: 0.35)) {
             messages[i].decided = ok
-            messages.append(ChatMessage(mine: false, text: ok ? (p.type == "workout" ? "Pronto! O treino já está na aba Treino." : "Pronto! Já está na sua Agenda e em Hoje.") : "Beleza, descartei. Quer ajustar alguma coisa?"))
+            messages.append(ChatMessage(mine: false, text: ok ? (p.extra != nil ? "Registrado! Os pontos extras já contam hoje e as áreas da vida foram atualizadas." : p.type == "workout" ? "Pronto! O treino já está na aba Treino." : "Pronto! Já está na sua Agenda e em Hoje.") : "Beleza, descartei. Quer ajustar alguma coisa?"))
         }
     }
 
     private func apply(_ p: AssistantProposal) {
+        if let e = p.extra {
+            let cal = Calendar.current
+            let date = e.start.flatMap { cal.date(bySettingHour: $0 / 60, minute: $0 % 60, second: 0, of: .now) }.map { min($0, .now) } ?? .now
+            let item = ExtraActivity(date: date, title: e.title, emoji: e.emoji, minutes: e.minutes, intensity: e.intensity, kcal: e.kcal, points: e.points, effects: e.effects, why: e.why)
+            store.save { $0.extras = ($0.extras ?? []) + [item] }
+            return
+        }
         if p.type == "workout" {
             let routines = Assistant.routines(p, db: ExerciseDB.all)
             guard !routines.isEmpty else { return }
@@ -227,8 +234,21 @@ struct ProposalCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                IconBadge(symbol: proposal.type == "workout" ? "dumbbell.fill" : "calendar.badge.plus", tone: proposal.type == "workout" ? .green : .lilac, size: 34)
-                Text(proposal.title ?? (proposal.type == "workout" ? "Treino personalizado" : "Novo na rotina")).font(.headline).foregroundStyle(ink)
+                IconBadge(symbol: proposal.extra != nil ? "star.fill" : proposal.type == "workout" ? "dumbbell.fill" : "calendar.badge.plus", tone: proposal.type == "workout" ? .green : .lilac, size: 34)
+                Text(proposal.extra != nil ? "Atividade extra" : proposal.title ?? (proposal.type == "workout" ? "Treino personalizado" : "Novo na rotina")).font(.headline).foregroundStyle(ink)
+            }
+            if let e = proposal.extra {
+                HStack(spacing: 10) {
+                    Text(e.emoji ?? "⭐️").font(.largeTitle)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(e.title).font(.subheadline.weight(.semibold)).foregroundStyle(ink)
+                        Text(["\(e.minutes) min", e.intensity, e.kcal.map { "≈ \($0) kcal" }].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(muted)
+                    }
+                    Spacer()
+                    Text("+\(e.points) pts").font(.headline).foregroundStyle(accentInk).padding(.horizontal, 10).padding(.vertical, 5).background(mint, in: Capsule())
+                }
+                EffectChips(effects: e.effects)
+                if let why = e.why { Text(why).font(.caption).foregroundStyle(muted) }
             }
             ForEach(Array((proposal.blocks ?? []).enumerated()), id: \.offset) { _, b in
                 HStack(spacing: 10) {
