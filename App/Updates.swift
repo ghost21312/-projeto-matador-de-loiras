@@ -175,7 +175,11 @@ struct UpdateOverlay: View {
                 }
                 switch updates.phase {
                 case .idle:
-                    Button("Atualizar") { updates.install(update) }.buttonStyle(SoftButtonStyle())
+                    Button { updates.openInScarlet(update) } label: { Label("Atualizar pelo Scarlet", systemImage: "arrow.down.app.fill") }
+                        .buttonStyle(SoftButtonStyle())
+                    Text("Abre o Scarlet já instalando a versão nova. Seus dados continuam.").font(.caption).foregroundStyle(muted)
+                    Button("Não abriu? Baixar e salvar em Arquivos") { updates.install(update) }
+                        .font(.subheadline).frame(maxWidth: .infinity).foregroundStyle(accentInk)
                 case .downloading:
                     VStack(alignment: .leading, spacing: 8) {
                         ProgressView(value: updates.progress).tint(accent).scaleEffect(x: 1, y: 2.2, anchor: .center).padding(.vertical, 4)
