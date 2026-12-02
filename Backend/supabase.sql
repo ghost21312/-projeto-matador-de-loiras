@@ -136,3 +136,29 @@ begin
   on conflict (user_id, day) do update set count = ai_usage.count + 1 returning count into c;
   return c <= least(max_per_day, 80);
 end $$;
+
+-- Perfil: foto, banner (imagem ou GIF, no bucket feed em <grupo>/perfil/) e status do dia.
+alter table public.profiles add column if not exists avatar_path text;
+alter table public.profiles add column if not exists banner_path text;
+alter table public.profiles add column if not exists bio text check (bio is null or char_length(bio) <= 160);
+
+create table if not exists public.daily_status (
+  group_id uuid references public.groups on delete cascade,
+  user_id uuid references auth.users on delete cascade,
+  day date not null,
+  points int not null default 0 check (points between 0 and 100),
+  done text[] not null default '{}',
+  workout text,
+  updated_at timestamptz not null default now(),
+  primary key (group_id, user_id, day)
+);
+alter table public.daily_status enable row level security;
+drop policy if exists "status do grupo" on public.daily_status;
+create policy "status do grupo" on public.daily_status for select using (public.is_member(group_id));
+drop policy if exists "meu status" on public.daily_status;
+create policy "meu status" on public.daily_status for insert with check (user_id = auth.uid() and public.is_member(group_id));
+drop policy if exists "atualizar meu status" on public.daily_status;
+create policy "atualizar meu status" on public.daily_status for update using (user_id = auth.uid()) with check (user_id = auth.uid());
+-- Trocar a própria foto/banner (upsert no storage).
+drop policy if exists "atualizar minhas fotos" on storage.objects;
+create policy "atualizar minhas fotos" on storage.objects for update using (bucket_id = 'feed' and owner = auth.uid());

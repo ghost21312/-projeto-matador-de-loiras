@@ -2,7 +2,9 @@ import SwiftUI
 import UIKit
 
 struct GroupInfo: Codable, Equatable { var id: String; var code: String; var name: String }
-struct MemberProfile: Codable, Equatable, Identifiable { var id: String; var name: String; var color: String }
+struct MemberProfile: Codable, Equatable, Identifiable { var id: String; var name: String; var color: String
+    var avatar_path: String?; var banner_path: String?; var bio: String? }
+struct DailyStatus: Codable, Equatable { var user_id: String; var day: String; var points: Int; var done: [String]; var workout: String? }
 struct ScoreRow: Codable, Equatable { var user_id: String; var day: String; var points: Int; var possible: Int }
 struct FeedPost: Codable, Equatable, Identifiable { var id: String; var user_id: String; var caption: String; var image_path: String; var created_at: String
     var date: Date? {
@@ -19,6 +21,8 @@ struct FeedPost: Codable, Equatable, Identifiable { var id: String; var user_id:
     @Published private(set) var members: [MemberProfile] = []
     @Published private(set) var scores: [ScoreRow] = []
     @Published private(set) var posts: [FeedPost] = []
+    @Published private(set) var statuses: [DailyStatus] = []
+    private var media = NSCache<NSString, NSData>()
     @Published var problem: String?
     @Published var busy = false
     private(set) var userID = UserDefaults.standard.string(forKey: "mdl.group.user")
@@ -148,12 +152,14 @@ struct FeedPost: Codable, Equatable, Identifiable { var id: String; var user_id:
         guard configured, let group else { return }
         let ids: [[String: String]] = try await rest("members?select=user_id&group_id=eq.\(group.id)", [[String: String]].self)
         let list = ids.compactMap { $0["user_id"] }.joined(separator: ",")
-        let profiles = list.isEmpty ? [] : try await rest("profiles?select=id,name,color&id=in.(\(list))", [MemberProfile].self)
+        let profiles = list.isEmpty ? [] : try await rest("profiles?select=id,name,color,avatar_path,banner_path,bio&id=in.(\(list))", [MemberProfile].self)
         let year = Calendar.current.date(byAdding: .day, value: -370, to: .now) ?? .now
         let since = Database.key(year, .current)
         let rows = try await rest("scores?select=user_id,day,points,possible&group_id=eq.\(group.id)&day=gte.\(since)&order=day.asc", [ScoreRow].self)
         let feed = try await rest("posts?select=id,user_id,caption,image_path,created_at&group_id=eq.\(group.id)&order=created_at.desc&limit=60", [FeedPost].self)
-        withAnimation(.spring(duration: 0.4)) { members = profiles; scores = rows; posts = feed }
+        let weekAgo = Database.key(Calendar.current.date(byAdding: .day, value: -7, to: .now) ?? .now, .current)
+        let status = (try? await rest("daily_status?select=user_id,day,points,done,workout&group_id=eq.\(group.id)&day=gte.\(weekAgo)", [DailyStatus].self)) ?? []
+        withAnimation(.spring(duration: 0.4)) { members = profiles; scores = rows; posts = feed; statuses = status }
     }
 
     /// Envia os pontos de hoje e dos dois dias anteriores (que ainda podem mudar até o prazo).
@@ -171,6 +177,13 @@ struct FeedPost: Codable, Equatable, Identifiable { var id: String; var user_id:
             }
             guard !rows.isEmpty else { return }
             _ = try? await self.raw("rest/v1/scores", method: "POST", json: rows, headers: ["Prefer": "resolution=merge-duplicates,return=minimal"])
+            // Status de hoje para o perfil: o que já foi feito e o treino.
+            let today = db.day(.now)
+            let done = today.plan.filter { !$0.limit && today.count($0) >= today.target($0) }.map(\.name)
+            let workout = db.training?.workouts.last { Calendar.current.isDateInToday($0.start) }.map { "\($0.routine) · \($0.doneSets) séries" }
+            let status: [String: Any] = ["group_id": group.id, "user_id": userID, "day": Database.key(.now, cal),
+                                         "points": DailyScore.score(day: today, date: .now, slots: db.slots).points, "done": done, "workout": workout.map { $0 as Any } ?? NSNull()]
+            _ = try? await self.raw("rest/v1/daily_status", method: "POST", json: [status], headers: ["Prefer": "resolution=merge-duplicates,return=minimal"])
             try? await self.refresh()
         }
     }
@@ -192,6 +205,44 @@ struct FeedPost: Codable, Equatable, Identifiable { var id: String; var user_id:
         _ = try? await raw("storage/v1/object/feed/" + post.image_path, method: "DELETE")
         try await refresh()
     }
+    /// Bytes originais (mantém GIF animado).
+    func data(_ path: String) async -> Data? {
+        if let cached = media.object(forKey: path as NSString) { return cached as Data }
+        guard let data = try? await raw("storage/v1/object/authenticated/feed/" + path) else { return nil }
+        media.setObject(data as NSData, forKey: path as NSString)
+        return data
+    }
+    /// Troca foto ou banner do perfil (imagem ou GIF).
+    func uploadProfile(_ data: Data, kind: String) async throws {
+        guard let group, let userID, let me else { throw Failure.notConfigured }
+        let gif = data.starts(with: [0x47, 0x49, 0x46])
+        var body = data
+        if !gif, let image = UIImage(data: data) {
+            let limit: CGFloat = kind == "banner" ? 1600 : 800
+            let scale = min(1, limit / max(image.size.width, image.size.height))
+            let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+            let format = UIGraphicsImageRendererFormat(); format.scale = 1
+            body = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.8) { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+        }
+        guard body.count < 8_000_000 else { throw Failure.server(413, "Arquivo grande demais (máx. 8 MB).") }
+        let path = "\(group.id)/perfil/\(userID)-\(kind)-\(UUID().uuidString.prefix(6)).\(gif ? "gif" : "jpg")"
+        _ = try await raw("storage/v1/object/feed/" + path, method: "POST", body: body, contentType: gif ? "image/gif" : "image/jpeg")
+        var fields: [String: Any] = ["id": userID, "name": me.name, "color": me.color]
+        fields[kind == "banner" ? "banner_path" : "avatar_path"] = path
+        _ = try await raw("rest/v1/profiles", method: "POST", json: fields, headers: ["Prefer": "resolution=merge-duplicates,return=minimal"])
+        if let old = kind == "banner" ? me.banner_path : me.avatar_path { _ = try? await raw("storage/v1/object/feed/" + old, method: "DELETE") }
+        try await refresh()
+    }
+    func saveBio(_ bio: String) async throws {
+        guard let userID, let me else { return }
+        _ = try await raw("rest/v1/profiles", method: "POST", json: ["id": userID, "name": me.name, "color": me.color, "bio": String(bio.prefix(160))],
+                          headers: ["Prefer": "resolution=merge-duplicates,return=minimal"])
+        try await refresh()
+    }
+    func status(of member: String, on day: String = Database.key(.now, .current)) -> DailyStatus? {
+        statuses.first { $0.user_id == member && $0.day == day }
+    }
+
     func image(_ path: String) async -> UIImage? {
         if let cached = images.object(forKey: path as NSString) { return cached }
         guard let data = try? await raw("storage/v1/object/authenticated/feed/" + path), let image = UIImage(data: data) else { return nil }

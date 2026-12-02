@@ -121,7 +121,7 @@ final class DailyFlow: XCTestCase {
         XCTAssertTrue(app.navigationBars["Treino"].waitForExistence(timeout: 6))
         capture("Treino · Rotinas")
         app.swipeUp(); capture("Treino · Mapa muscular"); app.swipeDown()
-        tap(app.buttons["Iniciar treino"].firstMatch, "Iniciar treino")
+        tap(app.buttons["Iniciar treino"].firstMatch, "Treinar agora")
         tap(app.buttons["Marcar série 1"].firstMatch, "Marcar série")
         capture("Treino · Em andamento")
         tap(app.buttons["Finalizar"])

@@ -159,10 +159,13 @@ struct UpdateOverlay: View {
                 case .ready(let file):
                     VStack(alignment: .leading, spacing: 10) {
                         Label("Download concluído", systemImage: "checkmark.circle.fill").font(.subheadline.weight(.semibold)).foregroundStyle(accentInk)
-                        Text("Toque em Instalar e escolha o Scarlet. Ele instala por cima e seus dados continuam. O app fecha durante a instalação; depois é só abrir de novo.").font(.caption).foregroundStyle(muted)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("1. Toque em Instalar e escolha o Scarlet.").font(.caption).foregroundStyle(ink)
+                            Text("2. Se o Scarlet abrir sem instalar: toque em Instalar de novo, escolha Salvar em Arquivos e importe o arquivo pelo Scarlet.").font(.caption).foregroundStyle(ink)
+                            Text("Seus dados continuam. O app fecha durante a instalação; depois é só abrir de novo.").font(.caption).foregroundStyle(muted)
+                        }
                         Button("Instalar") { sharing = true }.buttonStyle(SoftButtonStyle())
                             .sheet(isPresented: $sharing) { ShareSheet(items: [file]).presentationDetents([.medium, .large]) }
-                        Button("Tentar abrir o Scarlet direto") { updates.openInScarlet(update) }.font(.caption).frame(maxWidth: .infinity)
                     }
                 case .failed(let message):
                     Text(message).font(.caption).foregroundStyle(Tone.rose.ink)

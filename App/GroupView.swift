@@ -8,6 +8,7 @@ struct GroupView: View {
     @ObservedObject var service = GroupService.shared
     @State private var tab = "Ranking"
     @State private var posting = false
+    @State private var myProfile = false
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -24,12 +25,13 @@ struct GroupView: View {
         .background(paper).navigationTitle(service.group?.name ?? "Grupo")
         .toolbar {
             if service.group != nil && tab == "Feed" { Button { posting = true } label: { Image(systemName: "plus.app") }.accessibilityLabel("Nova postagem") }
-            if let group = service.group { Menu { Text("Código: \(group.code)"); ShareLink(item: "Entra no meu grupo do MDL com o código \(group.code)") { Label("Convidar", systemImage: "square.and.arrow.up") }
+            if let group = service.group { Menu { Text("Código: \(group.code)"); Button("Meu perfil", systemImage: "person.crop.circle") { myProfile = true }; ShareLink(item: "Entra no meu grupo do MDL com o código \(group.code)") { Label("Convidar", systemImage: "square.and.arrow.up") }
                 Button("Sair do grupo", role: .destructive) { Task { await service.run { try await service.leave() } } } } label: { Image(systemName: "person.2") } }
         }
         .refreshable { await service.run { try await service.refresh() } }
         .task { service.configure(updates.config); service.scheduleSync(store.db); await service.run { try await service.refresh() } }
         .sheet(isPresented: $posting) { NewPost() }
+        .sheet(isPresented: $myProfile) { if let me = service.userID { ProfileView(memberID: me) } }
     }
 
     private var notConfigured: some View {
@@ -97,6 +99,7 @@ struct RankingBoard: View {
     @ObservedObject var service = GroupService.shared
     var full = false
     @State private var shown = false
+    @State private var profile: String?
     var weekend: Bool { [1, 7].contains(Calendar.current.component(.weekday, from: .now)) }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -116,6 +119,7 @@ struct RankingBoard: View {
             }
         }
         .onAppear { withAnimation(.spring(duration: 0.8, bounce: 0.2).delay(0.1)) { shown = true } }
+        .sheet(item: Binding(get: { profile.map(ProfileID.init) }, set: { profile = $0?.id })) { ProfileView(memberID: $0.id) }
     }
     private func board(title: String, rows: [(MemberProfile, Int)], max: Int, crown: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -126,6 +130,7 @@ struct RankingBoard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("\(index + 1)º").font(.subheadline.weight(.bold)).foregroundStyle(index == 0 ? Tone.sand.ink : muted).frame(width: 30, alignment: .leading)
+                        Avatar(member: m, size: 28)
                         Text(m.name + (m.id == service.userID ? " (você)" : "")).font(.subheadline.weight(.semibold)).foregroundStyle(ink)
                         if index == 0 && p > 0 { Image(systemName: "crown.fill").font(.caption).foregroundStyle(Tone.sand.ink) }
                         Spacer()
@@ -136,35 +141,43 @@ struct RankingBoard: View {
                             .overlay(alignment: .leading) { Capsule().fill(Color(hex: m.color)).frame(width: geo.size.width * (shown ? min(1, Double(p) / Double(max)) : 0)) }
                     }.frame(height: 10)
                 }
+                .contentShape(Rectangle())
+                .onTapGesture { profile = m.id }
+                .accessibilityAddTraits(.isButton).accessibilityHint("Abre o perfil")
             }
         }.panel()
     }
 }
 
+struct ProfileID: Identifiable { var id: String }
+
 struct PostCard: View {
     @ObservedObject var service = GroupService.shared
     var post: FeedPost
     @State private var image: UIImage?
+    @State private var showProfile = false
     var author: MemberProfile? { service.members.first { $0.id == post.user_id } }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Circle().fill(Color(hex: author?.color ?? "#999999")).frame(width: 34, height: 34)
-                    .overlay(Text(String((author?.name ?? "?").prefix(1))).font(.subheadline.bold()).foregroundStyle(.white))
+                Avatar(member: author, size: 34).onTapGesture { showProfile = true }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(author?.name ?? "Alguém").font(.subheadline.weight(.semibold)).foregroundStyle(ink)
+                    Text(author?.name ?? "Alguém").font(.subheadline.weight(.semibold)).foregroundStyle(ink).onTapGesture { showProfile = true }
                     if let date = post.date { Text(date, style: .relative).font(.caption).foregroundStyle(muted) + Text(" atrás").font(.caption).foregroundStyle(muted) }
                 }
                 Spacer()
                 if post.user_id == service.userID { Menu { Button("Apagar", role: .destructive) { Task { await service.run { try await service.delete(post) } } } } label: { Image(systemName: "ellipsis").foregroundStyle(muted).frame(width: 32, height: 32) } }
             }
-            ZStack {
-                RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Tone.gray.fill)
-                if let image { Image(uiImage: image).resizable().scaledToFill().transition(.opacity) } else { ProgressView() }
-            }.frame(height: 340).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            // A largura vem do card; a foto preenche e o excesso é cortado (não alarga a tela).
+            Color.clear.frame(maxWidth: .infinity).frame(height: 340)
+                .background(Tone.gray.fill)
+                .overlay { if let image { Image(uiImage: image).resizable().scaledToFill().transition(.opacity) } else { ProgressView() } }
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .contentShape(Rectangle())
             if !post.caption.isEmpty { Text(post.caption).font(.subheadline).foregroundStyle(ink) }
         }.panel()
         .task { let loaded = await service.image(post.image_path); withAnimation(.easeOut(duration: 0.3)) { image = loaded } }
+        .sheet(isPresented: $showProfile) { ProfileView(memberID: post.user_id) }
     }
 }
 

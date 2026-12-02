@@ -94,3 +94,14 @@ final class LifePlanTests: XCTestCase {
         XCTAssertNil(PlanBuilder.minutes("25:00"))
     }
 }
+extension LifePlanTests {
+    func testActivitiesBecomeHabitsOnTheirDays() {
+        var a = typical
+        a.habits = [HabitChoice(name: "Academia", goal: 1, area: 1, days: [2, 4, 6])]
+        let h = PlanBuilder.habits(a)
+        let work = h.first { $0.name == "Trabalho" }
+        XCTAssertEqual(work?.weekdays, Array(2...6))
+        XCTAssertEqual(work?.symbol, "briefcase.fill")
+        XCTAssertEqual(h.filter { $0.name == "Academia" }.count, 1)   // não duplica o que já é hábito
+    }
+}

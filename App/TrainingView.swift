@@ -9,6 +9,8 @@ struct TrainingHome: View {
     @State private var period = "Semana"
     @State private var summary: Workout?
     @State private var live = false
+    @State private var logging: Routine?
+    @State private var deleting: Workout?
     var data: TrainingData { store.db.training ?? TrainingData() }
 
     var body: some View {
@@ -42,6 +44,10 @@ struct TrainingHome: View {
         .sheet(item: $editing) { RoutineEditor(routine: $0) }
         .sheet(isPresented: $choosingSplit) { SplitPicker { template in store.save { db in var t = db.training ?? TrainingData(); t.split = template?.title; if let template { t.routines = template.routines }; db.training = t } } }
         .sheet(item: $summary) { WorkoutSummary(workout: $0) }
+        .sheet(item: $logging) { LogWorkoutSheet(routine: $0) }
+        .confirmationDialog("Excluir este treino do histórico?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+            Button("Excluir treino", role: .destructive) { if let w = deleting { delete(w) }; deleting = nil }
+        }
         .fullScreenCover(isPresented: $live) { ActiveWorkout { finished in live = false; if let finished { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { summary = finished } } } }
     }
 
@@ -84,7 +90,11 @@ struct TrainingHome: View {
                         Button("Excluir", role: .destructive) { store.save { $0.training?.routines.removeAll { $0.id == routine.id } } }
                     } label: { Image(systemName: "ellipsis").foregroundStyle(muted).frame(width: 36, height: 36) }
                 }
-                Button("Iniciar treino") { start(routine) }.buttonStyle(SoftButtonStyle()).disabled(data.active != nil)
+                HStack(spacing: 10) {
+                    Button("Treinar agora") { start(routine) }.buttonStyle(SoftButtonStyle()).disabled(data.active != nil)
+                        .accessibilityIdentifier("Iniciar treino")
+                    Button("Registrar feito") { logging = routine }.buttonStyle(SoftButtonStyle(prominent: false))
+                }
             }.panel()
             .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
         }
@@ -109,9 +119,10 @@ struct TrainingHome: View {
                     }.panel()
                 }.buttonStyle(PressScale())
                 .contextMenu { Button("Excluir treino", systemImage: "trash", role: .destructive) { delete(w) } }
+                .modifier(SwipeToDelete { deleting = w })
                 .transition(.asymmetric(insertion: .opacity, removal: .move(edge: .leading).combined(with: .opacity)))
             }
-            Text("Segure um treino para excluir.").font(.caption).foregroundStyle(muted)
+            Text("Arraste um treino para a esquerda para excluir.").font(.caption).foregroundStyle(muted)
         }
     }
     private func delete(_ w: Workout) {
@@ -462,5 +473,92 @@ struct WorkoutSummary: View {
     }
     private func metric(_ value: String, _ title: String) -> some View {
         VStack(spacing: 4) { Text(value).font(.system(.title3, design: .rounded).bold()).foregroundStyle(ink); Text(title).font(.caption).foregroundStyle(muted) }.frame(maxWidth: .infinity)
+    }
+}
+
+/// Arrastar para a esquerda revela a lixeira; passando do ponto, pede confirmação.
+struct SwipeToDelete: ViewModifier {
+    var onDelete: () -> Void
+    @State private var offset: CGFloat = 0
+    func body(content: Content) -> some View {
+        ZStack(alignment: .trailing) {
+            RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color(red: 0.92, green: 0.30, blue: 0.30))
+                .overlay(alignment: .trailing) { Image(systemName: "trash.fill").font(.title3).foregroundStyle(.white).padding(.trailing, 26) }
+                .opacity(offset < -4 ? 1 : 0)
+            content.offset(x: offset)
+        }
+        .simultaneousGesture(DragGesture(minimumDistance: 24)
+            .onChanged { v in if abs(v.translation.width) > abs(v.translation.height) * 1.5 { offset = min(0, v.translation.width) } }
+            .onEnded { v in
+                let pass = v.translation.width < -110
+                withAnimation(.spring(duration: 0.3)) { offset = 0 }
+                if pass { onDelete() }
+            })
+        .sensoryFeedback(.impact(weight: .medium), trigger: offset < -110)
+        .accessibilityAction(named: "Excluir", onDelete)
+    }
+}
+
+/// Registrar um treino que já foi feito (sem cronômetro).
+struct LogWorkoutSheet: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) var dismiss
+    @State private var workout: Workout
+    @State private var start = Date.now.addingTimeInterval(-3 * 3600)
+    @State private var minutes = 60
+    init(routine: Routine) {
+        var w = TrainingMath.start(routine, info: ExerciseDB.info, at: .now)
+        for i in w.exercises.indices { for j in w.exercises[i].sets.indices { w.exercises[i].sets[j].done = true } }
+        _workout = State(initialValue: w)
+    }
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    DatePicker("Começou", selection: $start, in: ...Date.now)
+                    Stepper("Duração: \(minutes) min", value: $minutes, in: 10...240, step: 5)
+                    Toggle("Treino intenso", isOn: $workout.vigorous).tint(accent)
+                }
+                ForEach($workout.exercises) { $ex in
+                    Section(ex.name) {
+                        ForEach($ex.sets) { $set in
+                            HStack {
+                                Text("Série \((ex.sets.firstIndex { $0.id == set.id } ?? 0) + 1)").font(.subheadline).foregroundStyle(muted).frame(width: 64, alignment: .leading)
+                                TextField("kg", value: $set.weight, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                                TextField("reps", value: $set.reps, format: .number).keyboardType(.numberPad).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                                Toggle("", isOn: $set.done).labelsHidden().tint(accent)
+                            }
+                        }
+                    }
+                }
+            }
+            .softBackground().navigationTitle("Registrar treino").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Salvar") { save() }.fontWeight(.semibold).disabled(workout.doneSets == 0) }
+            }
+        }
+    }
+    private func save() {
+        var w = workout
+        w.start = start
+        w.end = start.addingTimeInterval(Double(minutes) * 60)
+        w.exercises = w.exercises.map { var e = $0; e.sets = e.sets.filter(\.done); return e }.filter { !$0.sets.isEmpty }
+        w.kcal = TrainingMath.calories(weightKg: Double(store.db.profile.weight.replacingOccurrences(of: ",", with: ".")), start: w.start, end: w.end ?? w.start, vigorous: w.vigorous)
+        let finished = w
+        store.save { db in
+            var t = db.training ?? TrainingData(); t.workouts.append(finished); db.training = t
+            // Marca o hábito de treino no dia em que o treino foi feito.
+            let cal = Calendar.current
+            if let habit = db.habits.first(where: { $0.enabled && ["academia", "treino", "musculação"].contains($0.role.lowercased()) }) {
+                let key = Database.key(finished.start, cal)
+                var day = db.day(finished.start)
+                if day.plan.contains(where: { $0.id == habit.id }) && day.count(habit) < day.target(habit) {
+                    day.entries.append(Entry(habit: habit.id, time: finished.start, loggedAt: .now))
+                    db.days[key] = day
+                }
+            }
+        }
+        dismiss()
     }
 }

@@ -21,7 +21,8 @@ struct Today: View {
     }
     func relatedSlot(_ h:Habit)->Slot? {
         let names=["Acordar":"Água e cama","Higiene":"Banho e higiene","Sono":"Dormir","Academia":"Atividade física","Leitura":"Leitura","Comunicação":"Comunicação","Trabalho":"Trabalho"]
-        return store.db.slots.first{$0.title==names[h.role] && $0.applies(date)}
+        let title=names[h.role] ?? h.role
+        return store.db.slots.first{$0.title.caseInsensitiveCompare(title) == .orderedSame && $0.applies(date)}
     }
     var d: Day {store.db.day(date)}
     var key: String {Database.key(date,.current)}

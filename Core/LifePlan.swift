@@ -180,6 +180,14 @@ enum PlanBuilder {
         if !a.meals.isEmpty {
             list.append(Habit(name: "Alimentação", symbol: "fork.knife", unit: "refeições planejadas", goal: a.meals.count, area: 1))
         }
+        // Cada atividade fixa da agenda também vira um card em Hoje (marcar "feito" vale ponto).
+        for block in a.activities {
+            let name = block.title.trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty, !list.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }),
+                  !a.habits.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else { continue }
+            let days = Array(Set(block.days.filter { (1...7).contains($0) })).sorted()
+            list.append(Habit(name: name, symbol: activitySymbol(name), unit: "feito", goal: 1, area: activityArea(name), weekdays: days.isEmpty ? Array(1...7) : days))
+        }
         for choice in a.habits {
             let name = choice.name.trimmingCharacters(in: .whitespaces)
             guard !name.isEmpty, !list.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else { continue }
@@ -189,6 +197,20 @@ enum PlanBuilder {
                               area: max(0, min(choice.area, 5)), weekdays: days.isEmpty ? Array(1...7) : days, limit: choice.limit))
         }
         return list
+    }
+
+    static func activitySymbol(_ name: String) -> String {
+        let n = name.lowercased()
+        if n.contains("trabalh") || n.contains("projeto") || n.contains("negócio") || n.contains("freela") || n.contains("estágio") { return "briefcase.fill" }
+        if n.contains("estud") || n.contains("faculdade") || n.contains("curso") || n.contains("escola") || n.contains("idioma") || n.contains("inglês") { return "book.closed.fill" }
+        if n.contains("corr") || n.contains("academia") || n.contains("treino") || n.contains("esporte") || n.contains("futebol") { return "figure.run" }
+        if n.contains("leitura") || n.contains("ler") { return "book.fill" }
+        if n.contains("amigo") || n.contains("famíl") || n.contains("sair") || n.contains("igreja") { return "person.2.fill" }
+        return "checkmark.circle"
+    }
+    static func activityArea(_ name: String) -> Int {
+        let s = activitySymbol(name)
+        switch s { case "briefcase.fill", "book.closed.fill", "book.fill": return 2; case "figure.run": return 1; case "person.2.fill": return 4; default: return 3 }
     }
 
     /// Converte "07:30" em minutos.

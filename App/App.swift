@@ -20,6 +20,17 @@ import LocalAuthentication
                     db = Database()
                 }
                 UserDefaults.standard.set(true,forKey:"mdl.reset101")
+                // 1.0.6: atividades fixas da rotina viram cards em Hoje (uma vez, sem refazer a configuração).
+                if let plan = db.lifePlan, !UserDefaults.standard.bool(forKey:"mdl.activityHabits") {
+                    let missing = PlanBuilder.habits(plan).filter { h in h.unit == "feito" && !db.habits.contains { $0.name.caseInsensitiveCompare(h.name) == .orderedSame } }
+                    if !missing.isEmpty {
+                        db.habits += missing
+                        let key = Database.key(.now,.current)
+                        if var today = db.days[key] { today.plan += missing.filter { $0.weekdays.contains(Calendar.current.component(.weekday,from:.now)) }; db.days[key] = today }
+                        try? JSONEncoder().encode(db).write(to:url,options:[.atomic,.completeFileProtection])
+                    }
+                    UserDefaults.standard.set(true,forKey:"mdl.activityHabits")
+                }
             }
         } catch { locked = true; issue = "Falha ao abrir os dados locais. O arquivo foi preservado." }
     }

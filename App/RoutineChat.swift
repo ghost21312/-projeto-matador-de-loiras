@@ -163,6 +163,8 @@ struct RoutineChat: View {
      "goals":[{"area":0 a 5,"text":"meta curta e objetiva","current":5,"target":8}],
      "habits":[{"name":"curto","symbol":"SF Symbol","unit":"vez|min|páginas|copos|porções","goal":número por dia,"area":0 a 5,"days":[1,...,7],"limit":false}]}
     Áreas: 0 Felicidade, 1 Saúde, 2 Propósito/carreira/estudo, 3 Disciplina, 4 Relacionamentos, 5 Financeiro. Café é hábito com "limit": true.
+    Hábitos são coisas DIÁRIAS e pequenas. Coisas que não são de todo dia (investir, cortar cabelo, pagar contas, faxina)
+    entram como atividade no dia da semana certo, ou com "days" só nesses dias — nunca como hábito diário.
     No máximo 10 atividades e 8 hábitos. Títulos curtos, sem frases motivacionais.
     """
 

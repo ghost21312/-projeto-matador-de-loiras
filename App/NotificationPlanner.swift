@@ -102,31 +102,34 @@ enum NotificationPlanner {
 }
 
 /// Recebe toques e ações das notificações e mostra banners com o app aberto.
-@MainActor final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
+/// Usa as versões com completionHandler: as versões async numa classe @MainActor derrubam o app
+/// quando o iOS chama o delegate fora da thread principal (ao tocar na notificação com o app fechado).
+final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
     static let shared=NotificationHandler()
     weak var store:Store?
 
-    nonisolated func userNotificationCenter(_ center:UNUserNotificationCenter,willPresent notification:UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner,.sound,.list]
+    func userNotificationCenter(_ center:UNUserNotificationCenter,willPresent notification:UNNotification,withCompletionHandler completionHandler:@escaping (UNNotificationPresentationOptions)->Void) {
+        completionHandler([.banner,.sound,.list])
     }
-    nonisolated func userNotificationCenter(_ center:UNUserNotificationCenter,didReceive response:UNNotificationResponse) async {
+    func userNotificationCenter(_ center:UNUserNotificationCenter,didReceive response:UNNotificationResponse,withCompletionHandler completionHandler:@escaping ()->Void) {
         let request=response.notification.request
         let action=response.actionIdentifier
         let slotID=request.content.userInfo["slot"] as? String
-        await MainActor.run {
+        DispatchQueue.main.async {
             switch action {
             case NotificationPlanner.snooze: NotificationPlanner.snoozeAgain(request)
-            case NotificationPlanner.done: self.complete(slotID)
+            case NotificationPlanner.done: MainActor.assumeIsolated { self.complete(slotID) }
             default: break
             }
+            completionHandler()
         }
     }
-    private func complete(_ slotID:String?) {
+    @MainActor private func complete(_ slotID:String?) {
         guard let store,let slotID,let slot=store.db.slots.first(where:{$0.id.uuidString==slotID}),let habit=NotificationPlanner.habit(for:slot.title,in:store.db) else{return}
         let key=Database.key(.now,.current)
         var day=store.db.day(.now)
         guard day.plan.contains(where:{$0.id==habit.id}) else{return}
-        day.entries.append(Entry(habit:habit.id,time:.now))
+        day.entries.append(Entry(habit:habit.id,time:.now,loggedAt:.now))
         store.save{$0.days[key]=day}
     }
 }

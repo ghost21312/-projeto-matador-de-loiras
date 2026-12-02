@@ -3,7 +3,7 @@ Notas: linhas da mensagem do commit que começam com "- ". "[obrigatória]" marc
 import json, os, sys, datetime
 path = sys.argv[1].split("/", 1)[1] if sys.argv[1].startswith("updates/") else sys.argv[1]
 msg = os.environ.get("MESSAGE", "")
-mandatory = "[obrigatória]" in msg or "[obrigatoria]" in msg
+mandatory = True  # toda versão nova é obrigatória (pedido do dono)
 msg = msg.replace("[obrigatória]", "").replace("[obrigatoria]", "")
 lines = [l.strip() for l in msg.splitlines() if l.strip() and not l.startswith(("Co-Authored-By", "Claude-Session"))]
 notes = [l[2:].strip() for l in lines if l.startswith("- ")][:6] or lines[:1]
