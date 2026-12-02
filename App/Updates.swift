@@ -12,11 +12,16 @@ struct UpdateManifest: Codable, Equatable {
     var ipaPlain: URL?
     /// Variante de teste de push (assinatura ad-hoc com aps-environment).
     var ipaPush: URL?
+    /// Versão completa para quem instala por SideInstaller/SideStore (com extensão).
+    var ipaFull: URL?
+    /// Instalado por outro assinador (SideInstaller/SideStore muda o identificador do app).
+    static var sideInstalled: Bool { (Bundle.main.bundleIdentifier ?? "br.personal.mdl") != "br.personal.mdl" }
     var page: URL?
     /// IPA certo para este app: quem instalou a variante com extensão continua com ela.
     /// Padrão: a versão simples (instala com o Scarlet). A completa (tela de bloqueio ao vivo) só quando a pessoa ativa
     /// em Configurações → Atividades ao vivo, e volta sozinha para a simples se a instalação da completa não pegar.
     var download: URL {
+        if Self.sideInstalled { return ipaFull ?? ipaLive ?? ipa }
         let d = UserDefaults.standard
         let wantsLive = d.bool(forKey: "mdl.update.live") && !d.bool(forKey: "mdl.update.liveFailed")
         return wantsLive ? (ipaLive ?? ipaPlain ?? ipa) : (ipaPlain ?? ipa)
@@ -193,11 +198,17 @@ struct UpdateOverlay: View {
                 }
                 switch updates.phase {
                 case .idle:
+                    if UpdateManifest.sideInstalled {
+                        Button { updates.install(update) } label: { Label("Baixar atualização", systemImage: "arrow.down.circle.fill") }
+                            .buttonStyle(SoftButtonStyle())
+                        Text("Depois de baixar, toque em Outras opções e escolha o SideInstaller (ou salve em Arquivos e importe nele). Seus dados continuam.").font(.caption).foregroundStyle(muted)
+                    } else {
                     Button { updates.openInScarlet(update) } label: { Label("Atualizar pelo Scarlet", systemImage: "arrow.down.app.fill") }
                         .buttonStyle(SoftButtonStyle())
                     Text("Abre o Scarlet já instalando a versão nova. Seus dados continuam.").font(.caption).foregroundStyle(muted)
                     Button("Não abriu? Baixar e salvar em Arquivos") { updates.install(update) }
                         .font(.subheadline).frame(maxWidth: .infinity).foregroundStyle(accentInk)
+                    }
                     if UserDefaults.standard.integer(forKey: "mdl.update.triedBuild") >= update.build {
                         Text("Já tentou e o card voltou? Toque em Atualizar de novo: agora vai a versão simples, que o Scarlet instala.").font(.caption).foregroundStyle(muted)
                     }

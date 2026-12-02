@@ -7,6 +7,7 @@ struct Onboarding: View {
     @Environment(\.accessibilityReduceMotion) var reduce
     @Environment(\.dismiss) var dismiss
     var redoing = false
+    @State private var restoring = false
     @StateObject private var permissions = PermissionCenter()
 
     enum Step: Hashable {
@@ -180,6 +181,12 @@ struct Onboarding: View {
             TextField("Seu nome", text: $profile.name).font(.title2.weight(.semibold)).textContentType(.givenName).submitLabel(.done)
                 .padding(18).background(.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous)).shadow(color: .black.opacity(0.05), radius: 10, y: 4)
                 .onSubmit { if canContinue { go(1) } }.accessibilityIdentifier("nome")
+            if !redoing {
+                Button { restoring = true } label: {
+                    Label("Já usava o Medellin? Receber transferência", systemImage: "arrow.counterclockwise.circle").font(.subheadline.weight(.semibold))
+                }.padding(.top, 6)
+                .sheet(isPresented: $restoring) { NavigationStack { BackupView().toolbar { Button("Fechar") { restoring = false } } }.environmentObject(store) }
+            }
         }
     }
 

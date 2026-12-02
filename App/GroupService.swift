@@ -41,6 +41,13 @@ struct SharedPlan: Codable, Equatable, Identifiable {
 
     var me: MemberProfile? { members.first { $0.id == userID } }
 
+    /// Depois de restaurar um backup de outra instalação: volta a ser a mesma pessoa no grupo.
+    func adoptRestoredSession() {
+        access = nil
+        userID = UserDefaults.standard.string(forKey: "mdl.group.user")
+        if let data = UserDefaults.standard.data(forKey: "mdl.group.info") { group = try? JSONDecoder().decode(GroupInfo.self, from: data) }
+        Task { try? await refresh() }
+    }
     func configure(_ config: RemoteConfig) {
         let url = UserDefaults.standard.string(forKey: "mdl.group.url").flatMap { $0.isEmpty ? nil : $0 } ?? config.supabaseURL
         let k = UserDefaults.standard.string(forKey: "mdl.group.key").flatMap { $0.isEmpty ? nil : $0 } ?? config.supabaseKey

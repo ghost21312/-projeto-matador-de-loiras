@@ -157,9 +157,7 @@ struct ProfileView: View {
                 let kind = importing ?? "avatar"
                 importing = nil
                 guard case .success(let url) = result else { return }
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                guard let data = try? Data(contentsOf: url) else { service.problem = "Não foi possível abrir o arquivo."; return }
+                guard let data = FileReader.read(url) else { service.problem = "Não foi possível abrir o arquivo (se estiver no iCloud, espere baixar e tente de novo)."; return }
                 use(data, kind: kind)
             }
             .photosPicker(isPresented: $pickingAvatar, selection: $avatarItem, matching: .images)

@@ -38,6 +38,13 @@ import BackgroundTasks
             }
         } catch { locked = true; issue = "Falha ao abrir os dados locais. O arquivo foi preservado." }
     }
+    /// Recarrega do disco (depois de receber uma transferência completa).
+    func reloadFromDisk() {
+        guard let data = try? Data(contentsOf: url), let loaded = try? JSONDecoder().decode(Database.self, from: data) else { return }
+        locked = false
+        db = loaded
+        replan(immediately: true)
+    }
     func save(_ change: (inout Database) -> Void) {
         guard !locked else { return }
         var next = db
