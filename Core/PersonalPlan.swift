@@ -6,8 +6,7 @@ enum PersonalPlan {
         FoodSearch.normalize(name).split(separator: " ").first == "arthur"
     }
 
-    /// Rotina combinada: acorda 6:00, corrida 6:30–7:30 todo dia (volta e banho até 8:30),
-    /// leitura e estudo 8:30–12:00 (seg a sex), almoço 12:00, academia seg a sex,
+    /// Rotina combinada: acorda 6:00, corrida 6:30–7:30 todo dia, café da manhã 7:45, compromissos da manhã a partir de 8:30, almoço 12:00, academia seg a sex,
     /// água todo dia, abdômen na segunda e investir uma vez por semana.
     static func arthur(_ original: LifePlanAnswers) -> LifePlanAnswers {
         var a = original
@@ -16,9 +15,18 @@ enum PersonalPlan {
         func has(_ title: String, _ key: String) -> Bool { FoodSearch.normalize(title).contains(key) }
         a.activities.removeAll { has($0.title, "corr") || has($0.title, "invest") || has($0.title, "banho") || has($0.title, "leitura") }
         a.activities.append(PlanBlock(title: "Corrida", start: 6 * 60 + 30, duration: 60, days: Array(1...7)))
-        a.activities.append(PlanBlock(title: "Leitura e estudo", start: 8 * 60 + 30, duration: 210, days: Array(2...6)))
+        // Volta da praia e banho até ~8:30: o que começava antes disso (ex.: trabalho às 8:00) passa para 8:30, mantendo o fim.
+        for i in a.activities.indices where !has(a.activities[i].title, "corr") && (6 * 60..<8 * 60 + 30).contains(a.activities[i].start) {
+            let end = a.activities[i].start + a.activities[i].duration
+            a.activities[i].start = 8 * 60 + 30
+            a.activities[i].duration = max(30, end - a.activities[i].start)
+        }
         for i in a.activities.indices where has(a.activities[i].title, "academia") || has(a.activities[i].title, "treino") {
             a.activities[i].days = Array(2...6)
+        }
+        // Café da manhã depois da corrida.
+        for i in a.meals.indices where (has(a.meals[i].title, "cafe") || has(a.meals[i].title, "manha")) && a.meals[i].start < 7 * 60 + 45 {
+            a.meals[i].start = 7 * 60 + 45; a.meals[i].duration = min(a.meals[i].duration, 30)
         }
         if let i = a.meals.firstIndex(where: { has($0.title, "almo") }) { a.meals[i].start = 12 * 60 }
         else { a.meals.append(PlanBlock(title: "Almoço", start: 12 * 60, duration: 45, days: Array(1...7))) }

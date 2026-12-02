@@ -52,15 +52,24 @@ final class PersonalPlanTests: XCTestCase {
     func testArthurRoutine() {
         var a = LifePlanAnswers()
         a.wake = 7 * 60; a.sleep = 23 * 60
-        a.meals = [PlanBlock(title: "Almoço", start: 13 * 60, duration: 45, days: Array(1...7))]
-        a.activities = [PlanBlock(title: "Investir", start: 20 * 60, duration: 30, days: Array(1...7)),
+        a.meals = [PlanBlock(title: "Café da manhã", start: 6 * 60 + 30, duration: 30, days: Array(1...7)),
+                   PlanBlock(title: "Almoço", start: 13 * 60, duration: 45, days: Array(1...7))]
+        a.activities = [PlanBlock(title: "Trabalho", start: 8 * 60, duration: 240, days: Array(2...6)),
+                        PlanBlock(title: "Leitura e estudo", start: 8 * 60 + 30, duration: 210, days: Array(2...6)),
+                        PlanBlock(title: "Investir", start: 20 * 60, duration: 30, days: Array(1...7)),
                         PlanBlock(title: "Academia", start: 17 * 60, duration: 90, days: [2, 4, 6])]
         let out = PersonalPlan.arthur(a)
         XCTAssertEqual(out.wake, 360)
         let plan = PlanBuilder.build(out)
         let run = plan.slots.first { $0.title == "Corrida" }
         XCTAssertEqual(run?.start, 390); XCTAssertEqual(run?.duration, 60); XCTAssertEqual(run?.days, Array(1...7))
-        XCTAssertEqual(plan.slots.first { $0.title == "Leitura e estudo" }?.start, 510)
+        XCTAssertNil(plan.slots.first { $0.title == "Leitura e estudo" })
+        XCTAssertEqual(plan.slots.first { $0.title == "Café da manhã" }?.start, 465)
+        let work = plan.slots.filter { $0.title == "Trabalho" }.sorted { $0.start < $1.start }
+        XCTAssertEqual(work.first?.start, 510)
+        let again = PersonalPlan.arthur(out)
+        XCTAssertEqual(again.activities.map { "\($0.title)@\($0.start)" }.sorted(), out.activities.map { "\($0.title)@\($0.start)" }.sorted(), "aplicar de novo não muda nada")
+        XCTAssertEqual(again.meals.map(\.start), out.meals.map(\.start))
         XCTAssertEqual(plan.slots.first { $0.title == "Almoço" }?.start, 720)
         XCTAssertTrue(plan.conflicts.isEmpty, "\(plan.conflicts)")
         let invest = plan.habits.first { $0.name == "Investir" }

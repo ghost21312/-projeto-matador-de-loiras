@@ -17,7 +17,8 @@ enum PersonalMigration {
             defaults.set(true, forKey: "mdl.investWeekly")
         }
         // 1.0.8: rotina e treino do Arthur.
-        if PersonalPlan.isArthur(db.profile.name), !defaults.bool(forKey: "mdl.arthur.v1") {
+        if PersonalPlan.isArthur(db.profile.name), !defaults.bool(forKey: "mdl.arthur.v2") {
+            let first = !defaults.bool(forKey: "mdl.arthur.v1")
             if let original = db.lifePlan {
                 let a = PersonalPlan.arthur(original)
                 let built = PlanBuilder.build(a)
@@ -38,6 +39,7 @@ enum PersonalMigration {
                 db.notify = notify
                 refreshToday(&db)
             }
+            if first {
             var t = db.training ?? TrainingData()
             t.split = SplitTemplate.arthur.title
             t.routines = SplitTemplate.arthurRoutines
@@ -47,7 +49,9 @@ enum PersonalMigration {
                 t.workouts.append(PersonalPlan.arthurPushLog(start: start, info: ExerciseDB.info))
             }
             db.training = t
+            }
             defaults.set(true, forKey: "mdl.arthur.v1")
+            defaults.set(true, forKey: "mdl.arthur.v2")
             changed = true
         }
         return changed

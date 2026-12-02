@@ -23,8 +23,20 @@ struct Today: View {
     }
     func relatedSlot(_ h:Habit)->Slot? {
         let names=["Acordar":"Água e cama","Higiene":"Banho e higiene","Sono":"Dormir","Academia":"Atividade física","Leitura":"Leitura","Comunicação":"Comunicação","Trabalho":"Trabalho"]
+        let today=store.db.slots.filter{$0.applies(date)}.sorted{$0.start<$1.start}
+        if let own=today.first(where:{$0.title.caseInsensitiveCompare(h.role) == .orderedSame || $0.title.caseInsensitiveCompare(h.name) == .orderedSame}){return own}
         let title=names[h.role] ?? h.role
-        return store.db.slots.first{$0.title.caseInsensitiveCompare(title) == .orderedSame && $0.applies(date)}
+        if let mapped=today.first(where:{$0.title.caseInsensitiveCompare(title) == .orderedSame}){return mapped}
+        // Academia/treino: o bloco de treino da agenda, seja qual for o nome.
+        if ["academia","treino","musculação"].contains(h.role.lowercased()) {
+            return today.first{ let t=FoodSearch.normalize($0.title); return t.contains("academia") || t.contains("treino") || t.contains("musculacao") }
+        }
+        return nil
+    }
+    /// Ordem do dia: pelo horário na agenda; sem horário no meio; Sono por último.
+    func sortKey(_ h:Habit)->Int {
+        if h.role == "Sono" { return 5000 }
+        return relatedSlot(h)?.start ?? 2000
     }
     var d: Day {store.db.day(date)}
     var key: String {Database.key(date,.current)}
@@ -112,6 +124,7 @@ struct Today: View {
                 header.padding(.bottom,6)
                 ForEach([false,true],id:\.self) { done in
                     let items=d.plan.filter { (!$0.limit && d.count($0)>=d.target($0)) == done }
+                        .enumerated().sorted { (sortKey($0.element),$0.offset) < (sortKey($1.element),$1.offset) }.map(\.element)
                     if done && !items.isEmpty {Text("Concluídos").font(.subheadline.weight(.semibold)).foregroundStyle(muted).padding(.top,10).padding(.leading,4)}
                     ForEach(items) { h in
                         row(h,done:done)
