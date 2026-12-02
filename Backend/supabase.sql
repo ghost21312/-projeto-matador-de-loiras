@@ -275,3 +275,8 @@ create table if not exists public.news (
 alter table public.news enable row level security;
 drop policy if exists "ler notícias" on public.news;
 create policy "ler notícias" on public.news for select using (auth.uid() is not null);
+
+-- Matérias resumidas (jornal no app), cache por link.
+create table if not exists public.news_articles (url text primary key, body jsonb not null, created_at timestamptz not null default now());
+alter table public.news_articles enable row level security;
+delete from public.news;

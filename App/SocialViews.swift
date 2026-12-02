@@ -74,53 +74,145 @@ struct DiscoverView: View {
     }
 }
 
-// MARK: - Notícias do nicho, atualizadas a cada 2 h
-struct NewsView: View {
-    @ObservedObject var social = SocialStore.shared
-    @AppStorage("mdl.city") private var city = ""
-    @State private var reading: NewsItem?
-    @State private var topic = "corrida"
-    static let names = ["corrida": "Corrida", "academia": "Academia", "dieta": "Dieta", "livros": "Livros"]
-    var topics: [String] { ["corrida", "academia", "dieta", "livros"] + social.news.keys.filter { $0.hasPrefix("cidade:") } }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(topics, id: \.self) { t in Chip(title: Self.names[t] ?? (city.isEmpty ? "Minha cidade" : city), selected: topic == t) { topic = t } }
-                }
-            }
-            if let t = social.news[topic], let date = ISO8601DateFormatter.flexible(t.fetched_at) {
-                Text("Atualizado \(date.formatted(.relative(presentation: .named)))").font(.caption).foregroundStyle(muted)
-            }
-            if social.newsLoading && social.news.isEmpty { HStack { ProgressView(); Text("Buscando as melhores notícias…").foregroundStyle(muted) }.panel() }
-            ForEach(social.news[topic]?.items ?? []) { n in
-                Button { reading = n } label: { NewsCard(item: n) }.buttonStyle(PressScale())
-            }
-            if !social.newsLoading && (social.news[topic]?.items ?? []).isEmpty && !social.news.isEmpty {
-                Text("Sem notícias novas nesse tema agora.").font(.subheadline).foregroundStyle(muted)
-            }
+// MARK: - Jornal: notícias do nicho (corrida, academia, dieta, livros e região), atualizadas a cada 2 h
+extension String {
+    /// Corrige entidades HTML que sobraram (ex.: "N&#250;bia").
+    var htmlDecoded: String {
+        guard contains("&") else { return self }
+        var out = self
+        while let r = out.range(of: "&#[0-9]+;", options: .regularExpression) {
+            let n = Int(out[r].dropFirst(2).dropLast()) ?? 32
+            out.replaceSubrange(r, with: String(UnicodeScalar(UInt32(n)).map(Character.init) ?? " "))
         }
-        .task { await social.loadNews(city: city) }
-        .refreshable { await social.loadNews(city: city) }
-        .sheet(item: $reading) { n in if let url = URL(string: n.link) { SafariView(url: url).ignoresSafeArea() } }
+        for (k, v) in ["&amp;": "&", "&quot;": "\"", "&#39;": "'", "&apos;": "'", "&lt;": "<", "&gt;": ">", "&nbsp;": " "] { out = out.replacingOccurrences(of: k, with: v) }
+        return out
     }
 }
 
-struct NewsCard: View {
+struct NewsView: View {
+    @ObservedObject var social = SocialStore.shared
+    @AppStorage("mdl.city") private var city = ""
+    @State private var topic = "todas"
+    static let names = ["corrida": "Corrida", "academia": "Academia", "dieta": "Dieta", "livros": "Livros"]
+    static func name(_ t: String) -> String { names[t] ?? (t.hasPrefix("cidade:") ? String(t.dropFirst(7)).capitalized : t) }
+    var regionKeys: [String] { social.news.keys.filter { $0.hasPrefix("cidade:") }.sorted() }
+    var topics: [String] { ["todas"] + regionKeys + ["corrida", "academia", "dieta", "livros"] }
+    var items: [NewsItem] {
+        if topic != "todas" { return social.news[topic]?.items ?? [] }
+        // Capa: destaques de cada editoria, intercalados (região primeiro).
+        let lists = (regionKeys + ["corrida", "academia", "dieta", "livros"]).map { social.news[$0]?.items ?? [] }
+        var out: [NewsItem] = []
+        for i in 0..<8 { for l in lists where i < l.count && !out.contains(where: { $0.link == l[i].link }) { out.append(l[i]) } }
+        return out
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Jornal MDL").font(.system(size: 34, weight: .black, design: .serif)).foregroundStyle(ink)
+                let updated = social.news.values.compactMap { ISO8601DateFormatter.flexible($0.fetched_at) }.max()
+                Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalized + (updated.map { " · atualizado \($0.formatted(.relative(presentation: .named)))" } ?? ""))
+                    .font(.caption).foregroundStyle(muted)
+                Rectangle().fill(ink).frame(height: 2).padding(.top, 6)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) { ForEach(topics, id: \.self) { t in Chip(title: t == "todas" ? "Capa" : Self.name(t), selected: topic == t) { withAnimation { topic = t } } } }
+            }
+            if social.newsLoading && social.news.isEmpty { HStack { ProgressView(); Text("Montando o jornal de hoje…").foregroundStyle(muted) }.panel() }
+            let list = items
+            if let hero = list.first {
+                NavigationLink { NewsArticleView(item: hero) } label: { NewsHero(item: hero) }.buttonStyle(PressScale())
+            }
+            ForEach(list.dropFirst()) { n in
+                NavigationLink { NewsArticleView(item: n) } label: { NewsRow(item: n) }.buttonStyle(PressScale())
+            }
+            if !social.newsLoading && list.isEmpty && !social.news.isEmpty { Text("Sem notícias novas nessa editoria agora.").font(.subheadline).foregroundStyle(muted) }
+        }
+        .task { if social.news.isEmpty { await social.loadNews(city: city) } }
+    }
+}
+
+private struct NewsImage: View {
+    var url: String?
+    var body: some View {
+        Color.clear.overlay {
+            if let s = url, let u = URL(string: s) {
+                AsyncImage(url: u) { p in if let i = p.image { i.resizable().scaledToFill() } else { Tone.gray.fill } }
+            } else { LinearGradient(colors: [mint, lilac], startPoint: .topLeading, endPoint: .bottomTrailing).overlay(Image(systemName: "newspaper").font(.largeTitle).foregroundStyle(muted)) }
+        }.clipped()
+    }
+}
+
+struct NewsHero: View {
     var item: NewsItem
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let s = item.image, let url = URL(string: s) {
-                Color.clear.frame(height: 170).overlay {
-                    AsyncImage(url: url) { phase in
-                        if let image = phase.image { image.resizable().scaledToFill() } else { Tone.gray.fill }
-                    }
-                }.clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            }
-            Text(item.title).font(.headline).foregroundStyle(ink).multilineTextAlignment(.leading)
-            if !item.summary.isEmpty { Text(item.summary).font(.subheadline).foregroundStyle(muted).lineLimit(3).multilineTextAlignment(.leading) }
-            if let src = item.source, !src.isEmpty { Text(src).font(.caption.weight(.semibold)).foregroundStyle(accentInk) }
+            NewsImage(url: item.image).frame(height: 210).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            Text(NewsView.name(item.topic).uppercased()).font(.caption.weight(.heavy)).tracking(1).foregroundStyle(accentInk)
+            Text(item.title.htmlDecoded).font(.system(size: 24, weight: .bold, design: .serif)).foregroundStyle(ink).multilineTextAlignment(.leading)
+            if !item.summary.isEmpty { Text(item.summary.htmlDecoded).font(.system(.body, design: .serif)).foregroundStyle(muted).lineLimit(4).multilineTextAlignment(.leading) }
+            if let src = item.source, !src.isEmpty { Text(src.htmlDecoded).font(.caption.weight(.semibold)).foregroundStyle(muted) }
         }.panel()
+    }
+}
+
+struct NewsRow: View {
+    var item: NewsItem
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(NewsView.name(item.topic).uppercased()).font(.caption2.weight(.heavy)).tracking(1).foregroundStyle(accentInk)
+                Text(item.title.htmlDecoded).font(.system(size: 17, weight: .semibold, design: .serif)).foregroundStyle(ink).lineLimit(3).multilineTextAlignment(.leading)
+                if !item.summary.isEmpty { Text(item.summary.htmlDecoded).font(.caption).foregroundStyle(muted).lineLimit(2).multilineTextAlignment(.leading) }
+            }
+            Spacer(minLength: 0)
+            NewsImage(url: item.image).frame(width: 92, height: 92).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }.panel()
+    }
+}
+
+/// Matéria dentro do app: resumo em formato de jornal e botão para o site original no fim.
+struct NewsArticleView: View {
+    var item: NewsItem
+    @ObservedObject var social = SocialStore.shared
+    @State private var body_: ArticleBody?
+    @State private var loading = true
+    @State private var site = false
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                NewsImage(url: item.image).frame(height: 240)
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(NewsView.name(item.topic).uppercased()).font(.caption.weight(.heavy)).tracking(1).foregroundStyle(accentInk)
+                    Text(item.title.htmlDecoded).font(.system(size: 28, weight: .bold, design: .serif)).foregroundStyle(ink)
+                    if let lead = body_?.lead, !lead.isEmpty { Text(lead).font(.system(.title3, design: .serif).italic()).foregroundStyle(muted) }
+                    HStack(spacing: 6) {
+                        if let src = item.source, !src.isEmpty { Text(src.htmlDecoded).fontWeight(.semibold) }
+                        if let d = item.date.flatMap(Self.date) { Text("·"); Text(d.formatted(date: .abbreviated, time: .shortened)) }
+                    }.font(.caption).foregroundStyle(muted)
+                    Rectangle().fill(Tone.gray.fill).frame(height: 1)
+                    if loading { HStack { ProgressView(); Text("Preparando a matéria…").font(.subheadline).foregroundStyle(muted) } }
+                    let paragraphs = body_?.paragraphs ?? []
+                    if paragraphs.isEmpty && !loading {
+                        Text(item.summary.isEmpty ? "Resumo indisponível para esta matéria." : item.summary.htmlDecoded).font(.system(.body, design: .serif)).foregroundStyle(ink).lineSpacing(5)
+                    }
+                    ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, p in
+                        Text(p).font(.system(.body, design: .serif)).foregroundStyle(ink).lineSpacing(5)
+                    }
+                    if body_?.ok == true { Text("Resumo feito por IA a partir da matéria original.").font(.caption2).foregroundStyle(muted) }
+                }.padding(.horizontal, 20)
+            }.padding(.bottom, 100)
+        }
+        .background(paper).ignoresSafeArea(edges: .top)
+        .safeAreaInset(edge: .bottom) {
+            Button { site = true } label: { Label("Ler a matéria completa no site", systemImage: "safari") }
+                .buttonStyle(SoftButtonStyle()).padding(.horizontal, 20).padding(.vertical, 10).background(paper.opacity(0.96))
+        }
+        .sheet(isPresented: $site) { if let url = URL(string: item.link) { SafariView(url: url).ignoresSafeArea() } }
+        .task { body_ = await social.article(item); loading = false }
+    }
+    static func date(_ s: String) -> Date? {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return f.date(from: s) ?? ISO8601DateFormatter.flexible(s)
     }
 }
 
@@ -131,37 +223,46 @@ struct SafariView: UIViewControllerRepresentable {
     func updateUIViewController(_ c: SFSafariViewController, context: Context) {}
 }
 
-/// Destaques de notícias no Hoje (3 primeiras).
+/// Destaques no Hoje: toque abre o jornal completo.
 struct NewsHighlights: View {
     @ObservedObject var social = SocialStore.shared
     @AppStorage("mdl.city") private var city = ""
-    @State private var reading: NewsItem?
+    @State private var open = false
     var body: some View {
-        let items = ["corrida", "academia", "dieta", "livros"].compactMap { social.news[$0]?.items.first }
-        VStack(alignment: .leading, spacing: 10) {
-            if !items.isEmpty {
-                HStack { Text("Notícias do dia").font(.headline).foregroundStyle(ink); Spacer(); Image(systemName: "newspaper").foregroundStyle(accentInk) }
-                ForEach(items.prefix(3)) { n in
-                    Button { reading = n } label: {
+        let keys = social.news.keys.filter { $0.hasPrefix("cidade:") }.sorted() + ["corrida", "academia", "dieta", "livros"]
+        let items = keys.compactMap { social.news[$0]?.items.first }
+        Button { open = true } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                if !items.isEmpty {
+                    HStack {
+                        Text("Notícias do dia").font(.headline).foregroundStyle(ink); Spacer()
+                        Text("Abrir jornal").font(.caption.weight(.semibold)).foregroundStyle(accentInk)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(accentInk)
+                    }
+                    ForEach(items.prefix(3)) { n in
                         HStack(spacing: 12) {
-                            if let s = n.image, let url = URL(string: s) {
-                                AsyncImage(url: url) { p in if let i = p.image { i.resizable().scaledToFill() } else { Tone.gray.fill } }
-                                    .frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            }
+                            NewsImage(url: n.image).frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(NewsView.names[n.topic] ?? "").font(.caption2.weight(.bold)).foregroundStyle(accentInk)
-                                Text(n.title).font(.subheadline.weight(.semibold)).foregroundStyle(ink).lineLimit(2).multilineTextAlignment(.leading)
+                                Text(NewsView.name(n.topic)).font(.caption2.weight(.bold)).foregroundStyle(accentInk)
+                                Text(n.title.htmlDecoded).font(.subheadline.weight(.semibold)).foregroundStyle(ink).lineLimit(2).multilineTextAlignment(.leading)
                             }
                             Spacer(minLength: 0)
                         }
-                    }.buttonStyle(.plain)
+                    }
                 }
             }
-        }
-        .padding(items.isEmpty ? 0 : 18).frame(maxWidth: .infinity, alignment: .leading)
-        .background { if !items.isEmpty { RoundedRectangle(cornerRadius: 24, style: .continuous).fill(.white).shadow(color: .black.opacity(0.05), radius: 10, y: 4) } }
+            .padding(items.isEmpty ? 0 : 18).frame(maxWidth: .infinity, alignment: .leading)
+            .background { if !items.isEmpty { RoundedRectangle(cornerRadius: 24, style: .continuous).fill(.white).shadow(color: .black.opacity(0.05), radius: 10, y: 4) } }
+        }.buttonStyle(PressScale())
         .task { if social.news.isEmpty { await social.loadNews(city: city) } }
-        .sheet(item: $reading) { n in if let url = URL(string: n.link) { SafariView(url: url).ignoresSafeArea() } }
+        .fullScreenCover(isPresented: $open) {
+            NavigationStack {
+                ScrollView { NewsView().padding(.horizontal, 16).padding(.bottom, 30) }
+                    .background(paper)
+                    .refreshable { await social.loadNews(city: city) }
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fechar") { open = false } } }
+            }
+        }
     }
 }
 

@@ -13,8 +13,10 @@ const TOPICS: Record<string, string> = {
 };
 type Item = { title: string; summary: string; link: string; image?: string; source?: string; date?: string; topic: string };
 
-const decode = (s: string) => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&quot;/g, '"')
-  .replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ").trim();
+const entities = (s: string) => s.replace(/&amp;/g, "&").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n))
+  .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+  .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ");
+const decode = (s: string) => entities(entities(s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")).replace(/<[^>]+>/g, "")).trim();
 const tag = (x: string, t: string) => { const m = x.match(new RegExp(`<${t}[^>]*>([\\s\\S]*?)</${t}>`, "i")); return m ? decode(m[1]) : ""; };
 
 async function rss(query: string, topic: string): Promise<Item[]> {
@@ -65,14 +67,48 @@ async function pick(items: Item[], label: string): Promise<Item[]> {
   } catch { return items.slice(0, 8); }
 }
 
+/// Matéria em formato de jornal: lê a página e a IA escreve linha fina + 3–4 parágrafos (cache por link).
+async function summarize(url: string, title: string) {
+  const db = { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, "Content-Type": "application/json" };
+  const hit = await (await fetch(`${URL_BASE}/rest/v1/news_articles?select=body&url=eq.${encodeURIComponent(url)}`, { headers: db })).json().catch(() => []);
+  if (Array.isArray(hit) && hit[0]?.body) return hit[0].body;
+  let text = "";
+  try {
+    const r = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)" }, redirect: "follow" });
+    const html = await r.text();
+    const paras = [...html.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)].map((m) => decode(m[1])).filter((p) => p.length > 60);
+    text = paras.join("\n").slice(0, 9000);
+  } catch { /* sem texto */ }
+  if (!KEY || text.length < 200) return { lead: "", paragraphs: [], ok: false };
+  try {
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent", {
+      method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": KEY },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: "Você é redator de um jornal brasileiro. Reescreva a matéria em português, fiel ao texto (sem inventar), em tom de jornal. Responda só JSON: {\"lead\":\"linha fina de 1 frase\",\"paragraphs\":[\"3 a 5 parágrafos curtos com o essencial: o quê, quem, quando, onde e por que importa\"]}" }] },
+        contents: [{ role: "user", parts: [{ text: `Título: ${title}\n\n${text}` }] }],
+        generationConfig: { temperature: 0.3, responseMimeType: "application/json" },
+      }),
+    });
+    const data = await r.json();
+    const out = JSON.parse(data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? "").join("") ?? "{}");
+    const body = { lead: String(out.lead ?? ""), paragraphs: (out.paragraphs ?? []).map(String).slice(0, 6), ok: true };
+    await fetch(`${URL_BASE}/rest/v1/news_articles`, { method: "POST", headers: { ...db, Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ url, body }) });
+    return body;
+  } catch { return { lead: "", paragraphs: [], ok: false }; }
+}
+
 Deno.serve(async (req) => {
   const auth = req.headers.get("Authorization") ?? "";
   const who = await fetch(`${URL_BASE}/auth/v1/user`, { headers: { apikey: ANON, Authorization: auth } });
   if (!who.ok) return json({ error: { message: "Sessão inválida." } }, 401);
   let city = "";
-  try { city = String((await req.json()).city ?? "").replace(/[^\p{L} \-]/gu, "").slice(0, 40).trim(); } catch { /* sem cidade */ }
+  let article = "", title = "";
+  try { const b = await req.json(); city = String(b.city ?? "").replace(/[^\p{L} \-]/gu, "").slice(0, 40).trim(); article = String(b.article ?? ""); title = String(b.title ?? "").slice(0, 300); } catch { /* sem corpo */ }
+  if (article.startsWith("http")) return json(await summarize(article.slice(0, 1000), title));
   const topics: Record<string, string> = { ...TOPICS };
-  if (city) topics["cidade:" + city.toLowerCase()] = `corrida ${city}`;
+  // Região: notícias do nicho na cidade/estado (padrão: Espírito Santo).
+  const region = city || "Espírito Santo";
+  topics["cidade:" + region.toLowerCase()] = `(corrida OR maratona OR academia OR nutrição OR saúde OR livro) ${region}`;
   const db = { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, "Content-Type": "application/json" };
   const keys = Object.keys(topics);
   const cached = await (await fetch(`${URL_BASE}/rest/v1/news?select=topic,items,fetched_at&topic=in.(${keys.map((k) => `"${k}"`).join(",")})`, { headers: db })).json() as { topic: string; items: Item[]; fetched_at: string }[];

@@ -23,6 +23,7 @@ struct NewsItem: Codable, Identifiable, Equatable, Hashable {
     var id: String { link }
 }
 struct NewsTopic: Codable, Equatable { var items: [NewsItem]; var fetched_at: String }
+struct ArticleBody: Codable, Equatable { var lead: String; var paragraphs: [String]; var ok: Bool? }
 
 extension ISO8601DateFormatter {
     static func flexible(_ s: String) -> Date? {
@@ -195,6 +196,19 @@ extension ISO8601DateFormatter {
     }
 
     // MARK: Notícias
+    private var articles: [String: ArticleBody] = [:]
+    /// Matéria resumida (o servidor lê o site e a IA escreve em formato de jornal; fica em cache).
+    func article(_ item: NewsItem) async -> ArticleBody? {
+        if let cached = articles[item.link] { return cached }
+        guard let (url, headers) = try? await service.functionRequest("news") else { return nil }
+        var r = URLRequest(url: url, timeoutInterval: 45); r.httpMethod = "POST"
+        for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["article": item.link, "title": item.title])
+        guard let (data, _) = try? await URLSession.shared.data(for: r), let body = try? JSONDecoder().decode(ArticleBody.self, from: data) else { return nil }
+        articles[item.link] = body
+        return body
+    }
     func loadNews(city: String?) async {
         guard service.configured, !newsLoading else { return }
         newsLoading = true; defer { newsLoading = false }
