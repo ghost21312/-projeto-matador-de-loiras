@@ -380,7 +380,13 @@ struct LiveActivitySettings: View {
                     Button("Abrir Ajustes") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
                 }
             } header: { Text("Status") }
-            Section("No MDL") {
+            Section {
+                Toggle("Baixar a versão completa nas atualizações", isOn: Binding(get: { UserDefaults.standard.bool(forKey: "mdl.update.live") },
+                                                                                  set: { UserDefaults.standard.set($0, forKey: "mdl.update.live"); UserDefaults.standard.set(false, forKey: "mdl.update.liveFailed") }))
+                Text("Experimental: a versão completa traz a tela de bloqueio ao vivo, mas o Scarlet pode não instalar (o app continua na versão anterior). Se isso acontecer, o Medellin volta sozinho para a versão simples.")
+                    .font(.caption).foregroundStyle(muted)
+            } header: { Text("Versão do app") }
+            Section("No Medellin") {
                 Toggle("Ativar atividades ao vivo", isOn: $enabled)
                 Toggle("Corrida na tela de bloqueio", isOn: $run).disabled(!enabled)
                 Toggle("Academia na tela de bloqueio", isOn: $workout).disabled(!enabled)

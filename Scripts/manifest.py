@@ -10,6 +10,7 @@ notes = [l[2:].strip() for l in lines if l.startswith("- ")][:6] or lines[:1]
 base = "https://raw.githubusercontent.com/ghost21312/mdl-updates/main/"
 print(json.dumps({
     "build": int(os.environ["BUILD"]), "version": os.environ["VERSION"], "ipa": base + path,
+    **({"ipaPush": base + os.environ["PUSH"]} if os.environ.get("PUSH") else {}),
     **({"ipaPlain": base + os.environ["PLAIN"].split("/", 1)[1] if os.environ["PLAIN"].startswith("updates/") else base + os.environ["PLAIN"]} if os.environ.get("PLAIN") else {}),
     **({"ipaLive": base + os.environ["LIVE"].split("/", 1)[1] if os.environ["LIVE"].startswith("updates/") else base + os.environ["LIVE"]} if os.environ.get("LIVE") else {}),
     "page": "https://github.com/ghost21312/mdl-updates", "notes": notes, "mandatory": mandatory,

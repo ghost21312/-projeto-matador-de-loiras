@@ -301,3 +301,15 @@ begin
 end $$;
 drop trigger if exists invite_rate_limit on public.run_invites;
 create trigger invite_rate_limit before insert on public.run_invites for each row execute function public.invite_rate_limit();
+
+-- 1.0.15: aparelhos para push remoto (APNs) e diagnóstico.
+create table if not exists public.push_devices (
+  token text primary key check (char_length(token) between 32 and 200),
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  env text not null default 'production' check (env in ('development','production')),
+  bundle text not null default '',
+  updated_at timestamptz not null default now()
+);
+alter table public.push_devices enable row level security;
+drop policy if exists "meus aparelhos" on public.push_devices;
+create policy "meus aparelhos" on public.push_devices for all using (user_id = auth.uid()) with check (user_id = auth.uid());

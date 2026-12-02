@@ -110,6 +110,7 @@ struct Settings: View {
                 NavigationLink{UpdatesView()}label:{LabeledContent{if updates.available{Text("Nova versão").foregroundStyle(accentInk)}}label:{Label("Atualizações",systemImage:"arrow.down.circle")}}
                 NavigationLink{NotificationSettings()}label:{Label("Notificações e alarmes",systemImage:"bell")}
                 NavigationLink{LiveActivitySettings()}label:{Label("Atividades ao vivo",systemImage:"bolt.horizontal.circle")}
+                NavigationLink{PushDiagnosticsView()}label:{Label("Diagnóstico de push",systemImage:"antenna.radiowaves.left.and.right")}
                 #if canImport(AlarmKit)
                 if #available(iOS 26.0,*){NavigationLink{Alarms()}label:{Label("Alarmes",systemImage:"alarm")}}
                 #endif

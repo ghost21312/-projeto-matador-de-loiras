@@ -10,10 +10,17 @@ struct UpdateManifest: Codable, Equatable {
     var ipaLive: URL?
     /// Variante sem extensões (se o Scarlet recusar a completa).
     var ipaPlain: URL?
+    /// Variante de teste de push (assinatura ad-hoc com aps-environment).
+    var ipaPush: URL?
     var page: URL?
     /// IPA certo para este app: quem instalou a variante com extensão continua com ela.
-    /// Versão completa (com tela de bloqueio ao vivo), a não ser que a pessoa tenha escolhido a simples.
-    var download: URL { UserDefaults.standard.bool(forKey: "mdl.update.plain") ? (ipaPlain ?? ipa) : (ipaLive ?? ipa) }
+    /// Padrão: a versão simples (instala com o Scarlet). A completa (tela de bloqueio ao vivo) só quando a pessoa ativa
+    /// em Configurações → Atividades ao vivo, e volta sozinha para a simples se a instalação da completa não pegar.
+    var download: URL {
+        let d = UserDefaults.standard
+        let wantsLive = d.bool(forKey: "mdl.update.live") && !d.bool(forKey: "mdl.update.liveFailed")
+        return wantsLive ? (ipaLive ?? ipaPlain ?? ipa) : (ipaPlain ?? ipa)
+    }
     var notes: [String]
     var mandatory: Bool
     var published: Date?
@@ -46,6 +53,9 @@ struct RemoteConfig: Codable, Equatable {
     /// Atualização maior que o build instalado e não adiada pelo usuário (obrigatórias nunca são adiadas).
     var pending: UpdateManifest? {
         guard let latest, latest.build > installedBuild else { return nil }
+        // Tentou a completa e o app continua no build antigo: usa a simples dali em diante (evita o loop).
+        let d = UserDefaults.standard
+        if d.integer(forKey: "mdl.update.triedBuild") >= latest.build, d.bool(forKey: "mdl.update.triedLive") { d.set(true, forKey: "mdl.update.liveFailed") }
         return latest.mandatory || latest.build > skipped ? latest : nil
     }
     var available: Bool { (latest?.build ?? 0) > installedBuild }
@@ -114,7 +124,11 @@ struct RemoteConfig: Codable, Equatable {
     }
     /// Tenta o atalho do Scarlet; o caminho garantido é o menu Compartilhar com o arquivo baixado.
     func openInScarlet(_ update: UpdateManifest, plain: Bool = false) {
-        UserDefaults.standard.set(plain, forKey: "mdl.update.plain")
+        let d = UserDefaults.standard
+        if plain { d.set(true, forKey: "mdl.update.liveFailed") }
+        // Lembra a tentativa: se o app abrir de novo com o build antigo, a versão completa não instalou.
+        d.set(update.build, forKey: "mdl.update.triedBuild")
+        d.set(update.download == update.ipaLive && update.ipaLive != update.ipaPlain, forKey: "mdl.update.triedLive")
         guard let scarlet = URL(string: "scarlet://install=" + update.download.absoluteString) else { return }
         UIApplication.shared.open(scarlet)
     }
@@ -184,9 +198,8 @@ struct UpdateOverlay: View {
                     Text("Abre o Scarlet já instalando a versão nova. Seus dados continuam.").font(.caption).foregroundStyle(muted)
                     Button("Não abriu? Baixar e salvar em Arquivos") { updates.install(update) }
                         .font(.subheadline).frame(maxWidth: .infinity).foregroundStyle(accentInk)
-                    if update.ipaPlain != nil {
-                        Button("Deu erro no Scarlet? Instalar versão simples") { updates.openInScarlet(update, plain: true) }
-                            .font(.caption).frame(maxWidth: .infinity).foregroundStyle(muted)
+                    if UserDefaults.standard.integer(forKey: "mdl.update.triedBuild") >= update.build {
+                        Text("Já tentou e o card voltou? Toque em Atualizar de novo: agora vai a versão simples, que o Scarlet instala.").font(.caption).foregroundStyle(muted)
                     }
                 case .downloading:
                     VStack(alignment: .leading, spacing: 8) {

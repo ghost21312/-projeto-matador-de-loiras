@@ -67,6 +67,12 @@ jobs:
           # que exigem App Groups/Family Controls e costumam impedir a instalação.
           rm -rf Payload/MDL.app/PlugIns Payload/MDL.app/Extensions
           ditto -c -k --keepParent Payload "$GITHUB_WORKSPACE/MDL-Scarlet.ipa"
+          # Variante de teste de push: assinatura ad-hoc só com aps-environment. Assinadores que preservam os
+          # entitlements do binário podem liberar o registro no APNs; o diagnóstico no app mostra se funcionou.
+          mkdir -p "$RUNNER_TEMP/push" && ditto Payload "$RUNNER_TEMP/push/Payload"
+          codesign --force --sign - --entitlements "$GITHUB_WORKSPACE/Signing/Push.entitlements" --timestamp=none "$RUNNER_TEMP/push/Payload/MDL.app"
+          codesign -d --entitlements - "$RUNNER_TEMP/push/Payload/MDL.app" || true
+          (cd "$RUNNER_TEMP/push" && ditto -c -k --keepParent Payload "$GITHUB_WORKSPACE/MDL-Scarlet-Push.ipa")
           unzip -l "$GITHUB_WORKSPACE/MDL-Scarlet.ipa" | grep -c "Payload/MDL.app/MDL$"
       - uses: actions/upload-artifact@v4
         with:
@@ -75,6 +81,7 @@ jobs:
             MDL-sem-assinatura.ipa
             MDL-Scarlet.ipa
             MDL-Scarlet-Live.ipa
+            MDL-Scarlet-Push.ipa
   release:
     # Publica o IPA sem assinatura numa Release "ipa-latest" para baixar direto pelo navegador.
     needs: [build, device]
@@ -95,7 +102,7 @@ jobs:
         run: |
           set -eu
           gh release delete ipa-latest --cleanup-tag --yes || true
-          gh release create ipa-latest MDL-Scarlet.ipa MDL-Scarlet-Live.ipa MDL-sem-assinatura.ipa --target "$GITHUB_SHA" --prerelease \
+          gh release create ipa-latest MDL-Scarlet.ipa MDL-Scarlet-Live.ipa MDL-Scarlet-Push.ipa MDL-sem-assinatura.ipa --target "$GITHUB_SHA" --prerelease \
             --title "MDL – IPA sem assinatura (${GITHUB_REF_NAME} @ ${GITHUB_SHA::7})" \
             --notes "IPA gerado pelo CI a partir de ${GITHUB_SHA}. Scarlet/ESign/Feather: use MDL-Scarlet.ipa (sem extensões). Sideloadly/AltStore/Xcode: MDL-sem-assinatura.ipa. Veja INSTALAR.md."
       - name: Publicar atualização no app (mdl-updates)

@@ -70,6 +70,7 @@ import BackgroundTasks
     @StateObject var store = Store.shared
     @StateObject var updates = UpdateCenter()
     @ObservedObject var router = AppRouter.shared
+    @UIApplicationDelegateAdaptor(PushAppDelegate.self) var pushDelegate
     @Environment(\.scenePhase) private var phase
     @State private var appLocked = false
     @State private var photoCheckIn = false
