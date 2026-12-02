@@ -31,6 +31,9 @@ import LocalAuthentication
                     }
                     UserDefaults.standard.set(true,forKey:"mdl.activityHabits")
                 }
+                if db.first != nil, PersonalMigration.run(&db) {
+                    try? JSONEncoder().encode(db).write(to:url,options:[.atomic,.completeFileProtection])
+                }
             }
         } catch { locked = true; issue = "Falha ao abrir os dados locais. O arquivo foi preservado." }
     }

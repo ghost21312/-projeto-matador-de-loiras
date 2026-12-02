@@ -120,6 +120,7 @@ struct Today: View {
                             .transition(.opacity.combined(with:.scale(scale:0.97)))
                     }
                 }
+                NavigationLink(destination:HabitManager()){HStack(spacing:14){IconBadge(symbol:"checklist",tone:.blue);VStack(alignment:.leading,spacing:2){Text("Meu plano completo").font(.headline).foregroundStyle(ink);Text("Tudo que está configurado, por frequência, e o que está desativado").font(.caption).foregroundStyle(muted)};Spacer();Image(systemName:"chevron.right").foregroundStyle(muted)}}.panel().padding(.top,8)
                 Toggle(isOn:Binding(get:{d.reduced},set:{value in edit{$0.reduced=value}})){Label{Text("Modo reduzido")}icon:{IconBadge(symbol:"leaf.fill",tone:.green,size:32)}}.tint(accent).panel().padding(.top,8)
                 if Calendar.current.isDateInToday(date),let next=store.db.slots.filter({$0.applies(date) && $0.start > Calendar.current.component(.hour,from:.now)*60+Calendar.current.component(.minute,from:.now)}).min(by:{$0.start<$1.start}){NavigationLink(destination:Agenda()){HStack(spacing:14){IconBadge(symbol:"clock.fill",tone:.lilac);VStack(alignment:.leading,spacing:2){Text("A seguir").font(.caption).foregroundStyle(muted);Text(next.title).font(.headline).foregroundStyle(ink)};Spacer();Text(next.clock).font(.subheadline.monospacedDigit()).foregroundStyle(muted)}}.panel()}
             }.padding().animation(reduce ? nil : .spring(duration:0.35),value:updates.pending)

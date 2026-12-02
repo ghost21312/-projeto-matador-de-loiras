@@ -92,25 +92,31 @@ struct Settings: View {
     @State private var redo=false
     var body: some View {
         List {
-            #if canImport(AlarmKit)
-            if #available(iOS 26.0,*){NavigationLink("Alarmes"){Alarms()}}
-            #endif
-            NavigationLink{UpdatesView()}label:{LabeledContent("Atualizações"){if updates.available{Text("Nova versão").foregroundStyle(accentInk)}}}
-            NavigationLink("Notificações e alarmes"){NotificationSettings()}
-            NavigationLink("Controle digital e foco"){Control()}
-            NavigationLink("Evolução e avaliações"){Evolution()}
-            NavigationLink("Inteligência artificial"){AISettings()}
-            NavigationLink("Backup e restauração"){BackupView()}
-            NavigationLink("Meus hábitos"){HabitManager()}
-            NavigationLink("Lembretes"){HabitReminders()}
-            if !updates.isDisabled("experiencia") {NavigationLink("Registrar experiência"){ExperienceView()}}
-            NavigationLink("Financeiro e carreira"){Finance()}
-            NavigationLink("Comunicação"){Communication()}
-            NavigationLink("Progressão de 90 dias"){ProgressionView()}
-            NavigationLink("Aparência e autocuidado"){CareView()}
-            Button("Editar perfil, metas e hábitos"){show=true}
-            Button("Refazer configuração inicial"){redo=true}
-            if FileManager.default.fileExists(atPath:store.url.path) { ShareLink(item:store.url){Label("Exportar dados pessoais",systemImage:"square.and.arrow.up")} }
+            Section("Minha rotina") {
+                NavigationLink{HabitManager()}label:{Label("Meu plano: hábitos e metas",systemImage:"checklist")}
+                Button{show=true}label:{Label("Editar perfil, metas e áreas",systemImage:"person.crop.circle")}
+                NavigationLink{HabitReminders()}label:{Label("Lembretes",systemImage:"bell.badge")}
+                NavigationLink{ProgressionView()}label:{Label("Progressão de 90 dias",systemImage:"stairs")}
+                NavigationLink{Evolution()}label:{Label("Evolução e avaliações",systemImage:"chart.bar")}
+            }
+            Section("Cuidados e vida") {
+                NavigationLink{CareView()}label:{Label("Aparência e autocuidado (pele, cabelo…)",systemImage:"sparkles")}
+                NavigationLink{Finance()}label:{Label("Financeiro e carreira",systemImage:"banknote")}
+                NavigationLink{Communication()}label:{Label("Comunicação",systemImage:"waveform")}
+                NavigationLink{Control()}label:{Label("Controle digital e foco",systemImage:"iphone.slash")}
+                if !updates.isDisabled("experiencia") {NavigationLink{ExperienceView()}label:{Label("Registrar experiência",systemImage:"star")}}
+            }
+            Section("App") {
+                NavigationLink{UpdatesView()}label:{LabeledContent{if updates.available{Text("Nova versão").foregroundStyle(accentInk)}}label:{Label("Atualizações",systemImage:"arrow.down.circle")}}
+                NavigationLink{NotificationSettings()}label:{Label("Notificações e alarmes",systemImage:"bell")}
+                #if canImport(AlarmKit)
+                if #available(iOS 26.0,*){NavigationLink{Alarms()}label:{Label("Alarmes",systemImage:"alarm")}}
+                #endif
+                NavigationLink{AISettings()}label:{Label("Inteligência artificial",systemImage:"sparkle")}
+                NavigationLink{BackupView()}label:{Label("Backup e restauração",systemImage:"externaldrive")}
+                Button{redo=true}label:{Label("Refazer configuração inicial",systemImage:"arrow.counterclockwise")}
+                if FileManager.default.fileExists(atPath:store.url.path) { ShareLink(item:store.url){Label("Exportar dados pessoais",systemImage:"square.and.arrow.up")} }
+            }
             Section("Armazenamento"){Text("Os registros ficam neste iPhone. O arquivo exportado contém seus dados pessoais.")}
         }.softBackground().navigationTitle("Configurações").sheet(isPresented:$show){Setup()}.fullScreenCover(isPresented:$redo){Onboarding(redoing:true).environmentObject(store).environmentObject(updates)}
     }

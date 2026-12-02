@@ -13,6 +13,11 @@ struct FeedPost: Codable, Equatable, Identifiable { var id: String; var user_id:
     }
 }
 
+/// Treino publicado no grupo para os outros copiarem.
+struct SharedPlan: Codable, Equatable, Identifiable {
+    var id: String; var user_id: String; var name: String; var days: Int; var routines: [Routine]; var created_at: String
+}
+
 /// Cliente do servidor do grupo (Supabase: Auth anônimo + PostgREST + Storage).
 @MainActor final class GroupService: ObservableObject {
     static let shared = GroupService()
@@ -22,6 +27,7 @@ struct FeedPost: Codable, Equatable, Identifiable { var id: String; var user_id:
     @Published private(set) var scores: [ScoreRow] = []
     @Published private(set) var posts: [FeedPost] = []
     @Published private(set) var statuses: [DailyStatus] = []
+    @Published private(set) var plans: [SharedPlan] = []
     private var media = NSCache<NSString, NSData>()
     @Published var problem: String?
     @Published var busy = false
@@ -159,7 +165,25 @@ struct FeedPost: Codable, Equatable, Identifiable { var id: String; var user_id:
         let feed = try await rest("posts?select=id,user_id,caption,image_path,created_at&group_id=eq.\(group.id)&order=created_at.desc&limit=60", [FeedPost].self)
         let weekAgo = Database.key(Calendar.current.date(byAdding: .day, value: -7, to: .now) ?? .now, .current)
         let status = (try? await rest("daily_status?select=user_id,day,points,done,workout&group_id=eq.\(group.id)&day=gte.\(weekAgo)", [DailyStatus].self)) ?? []
-        withAnimation(.spring(duration: 0.4)) { members = profiles; scores = rows; posts = feed; statuses = status }
+        let shared = (try? await rest("shared_plans?select=id,user_id,name,days,routines,created_at&group_id=eq.\(group.id)&order=created_at.desc&limit=40", [SharedPlan].self)) ?? plans
+        withAnimation(.spring(duration: 0.4)) { members = profiles; scores = rows; posts = feed; statuses = status; plans = shared }
+    }
+
+    /// Publica (ou atualiza, se já houver um com o mesmo nome) o treino no grupo.
+    func share(name: String, days: Int, routines: [Routine]) async throws {
+        guard let group, let userID else { throw Failure.notConfigured }
+        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(routines))
+        if let old = plans.first(where: { $0.user_id == userID && $0.name == name }) {
+            _ = try await raw("rest/v1/shared_plans?id=eq.\(old.id)", method: "PATCH", json: ["days": days, "routines": json], headers: ["Prefer": "return=minimal"])
+        } else {
+            _ = try await raw("rest/v1/shared_plans", method: "POST", json: ["group_id": group.id, "user_id": userID, "name": name, "days": days, "routines": json],
+                              headers: ["Prefer": "return=minimal"])
+        }
+        try await refresh()
+    }
+    func deletePlan(_ plan: SharedPlan) async throws {
+        _ = try await raw("rest/v1/shared_plans?id=eq.\(plan.id)", method: "DELETE")
+        try await refresh()
     }
 
     /// Envia os pontos de hoje e dos dois dias anteriores (que ainda podem mudar até o prazo).

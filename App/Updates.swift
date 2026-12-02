@@ -6,7 +6,11 @@ struct UpdateManifest: Codable, Equatable {
     var build: Int
     var version: String
     var ipa: URL
+    /// Variante com a extensão de widgets (card ao vivo na tela de bloqueio).
+    var ipaLive: URL?
     var page: URL?
+    /// IPA certo para este app: quem instalou a variante com extensão continua com ela.
+    var download: URL { LiveSession.extensionInstalledAnywhere ? (ipaLive ?? ipa) : ipa }
     var notes: [String]
     var mandatory: Bool
     var published: Date?
@@ -83,7 +87,7 @@ struct RemoteConfig: Codable, Equatable {
     func install(_ update:UpdateManifest) {
         guard phase != .downloading else { return }
         phase = .downloading; progress = 0
-        let task = URLSession.shared.downloadTask(with: update.ipa) { [weak self] temp, response, error in
+        let task = URLSession.shared.downloadTask(with: update.download) { [weak self] temp, response, error in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             var result: Phase
             if let temp, status == 200 {
@@ -107,7 +111,7 @@ struct RemoteConfig: Codable, Equatable {
     }
     /// Tenta o atalho do Scarlet; o caminho garantido é o menu Compartilhar com o arquivo baixado.
     func openInScarlet(_ update: UpdateManifest) {
-        guard let scarlet = URL(string: "scarlet://install=" + update.ipa.absoluteString) else { return }
+        guard let scarlet = URL(string: "scarlet://install=" + update.download.absoluteString) else { return }
         UIApplication.shared.open(scarlet)
     }
     func reset() { phase = .idle; progress = 0 }

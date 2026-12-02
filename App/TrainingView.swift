@@ -14,7 +14,14 @@ struct TrainingHome: View {
     @State private var runSummary: RunRecord?
     @ObservedObject private var tracker = RunTracker.shared
     @State private var deleting: Workout?
+    @State private var briefing = false
+    @State private var expanded: Set<UUID> = []
     var data: TrainingData { store.db.training ?? TrainingData() }
+    /// Próximo treino do rodízio; nil se já treinou hoje.
+    var nextRoutine: Routine? {
+        if data.workouts.contains(where: { Calendar.current.isDateInToday($0.start) }) { return nil }
+        return TrainingMath.next(data.routines, after: data.workouts)
+    }
 
     var body: some View {
         ScrollView {
@@ -34,6 +41,8 @@ struct TrainingHome: View {
                 }
                 runCard
                 routines
+                LoadsCard(workouts: data.workouts)
+                GroupPlansCard()
                 VStack(alignment: .leading, spacing: 12) {
                     HStack { Text("Músculos treinados").font(.headline).foregroundStyle(ink); Spacer() }
                     Picker("Período", selection: $period) { ForEach(["Hoje", "Semana", "Mês", "Ano", "Tudo"], id: \.self) { Text($0) } }.pickerStyle(.segmented)
@@ -50,6 +59,7 @@ struct TrainingHome: View {
         .sheet(item: $summary) { WorkoutSummary(workout: $0) }
         .sheet(item: $logging) { LogWorkoutSheet(routine: $0) }
         .sheet(item: $runSummary) { RunSummary(run: $0) }
+        .sheet(isPresented: $briefing) { PlanBriefView(title: data.split ?? "Meu treino", author: nil, days: TrainingPlanDays.days(store.db), routines: data.routines, onUse: nil) }
         .runLauncher($running)
         .confirmationDialog("Excluir este treino do histórico?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             Button("Excluir treino", role: .destructive) { if let w = deleting { delete(w) }; deleting = nil }
@@ -99,8 +109,10 @@ struct TrainingHome: View {
         HStack {
             Text("Rotinas").font(.title3.bold()).foregroundStyle(ink)
             Spacer()
+            if !data.routines.isEmpty { Button("Resumo") { briefing = true }.font(.subheadline.weight(.semibold)).padding(.trailing, 8) }
             Button(data.routines.isEmpty ? "Escolher divisão" : "Trocar divisão") { choosingSplit = true }.font(.subheadline.weight(.semibold))
         }
+        if let split = data.split, !data.routines.isEmpty { Text(split).font(.subheadline).foregroundStyle(muted).padding(.top, -10) }
         if data.routines.isEmpty {
             VStack(spacing: 12) {
                 IconBadge(symbol: "dumbbell.fill", tone: .green, size: 54)
@@ -114,8 +126,16 @@ struct TrainingHome: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(routine.name).font(.headline).foregroundStyle(ink)
-                        Text(routine.exercises.map(\.name).prefix(4).joined(separator: ", ") + (routine.exercises.count > 4 ? "…" : "")).font(.caption).foregroundStyle(muted).lineLimit(2)
+                        HStack(spacing: 8) {
+                            Text(routine.name).font(.headline).foregroundStyle(ink)
+                            if nextRoutine?.id == routine.id {
+                                Text("PRÓXIMO").font(.system(size: 10, weight: .heavy)).tracking(0.6).foregroundStyle(.white)
+                                    .padding(.horizontal, 8).padding(.vertical, 3).background(accent, in: Capsule())
+                            } else if let today = data.workouts.last(where: { Calendar.current.isDateInToday($0.start) }), today.routine == routine.name {
+                                Label("Feito hoje", systemImage: "checkmark").font(.caption.weight(.bold)).foregroundStyle(accentInk)
+                            }
+                        }
+                        Text(routine.detail.isEmpty ? routine.exercises.map(\.name).prefix(4).joined(separator: ", ") : routine.detail).font(.caption).foregroundStyle(muted).lineLimit(2)
                     }
                     Spacer()
                     Menu {
@@ -123,12 +143,20 @@ struct TrainingHome: View {
                         Button("Excluir", role: .destructive) { store.save { $0.training?.routines.removeAll { $0.id == routine.id } } }
                     } label: { Image(systemName: "ellipsis").foregroundStyle(muted).frame(width: 36, height: 36) }
                 }
+                if expanded.contains(routine.id) { RoutineList(routine: routine).transition(.opacity.combined(with: .move(edge: .top))) }
+                Button {
+                    withAnimation(.spring(duration: 0.35)) { if expanded.contains(routine.id) { expanded.remove(routine.id) } else { expanded.insert(routine.id) } }
+                } label: {
+                    Label(expanded.contains(routine.id) ? "Esconder exercícios" : "Ver \(routine.exercises.count) exercícios", systemImage: expanded.contains(routine.id) ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold)).foregroundStyle(accentInk)
+                }.buttonStyle(.plain)
                 HStack(spacing: 10) {
                     Button("Treinar agora") { start(routine) }.buttonStyle(SoftButtonStyle()).disabled(data.active != nil)
                         .accessibilityIdentifier("Iniciar treino")
                     Button("Registrar feito") { logging = routine }.buttonStyle(SoftButtonStyle(prominent: false))
                 }
-            }.panel()
+            }.panel(nextRoutine?.id == routine.id ? mint.opacity(0.45) : .white)
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(nextRoutine?.id == routine.id ? accent.opacity(0.6) : .clear, lineWidth: 1.5))
             .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
         }
     }
@@ -289,7 +317,10 @@ struct ActiveWorkout: View {
     @State private var confirmDiscard = false
     @State private var finishedSets = 0
     @State private var confirmShort = false
+    @State private var progressOf: ExerciseRef?
     var workout: Workout? { store.db.training?.active }
+    /// Treinos anteriores (para mostrar a carga da última vez).
+    var history: [Workout] { store.db.training?.workouts ?? [] }
 
     var body: some View {
         NavigationStack {
@@ -297,7 +328,12 @@ struct ActiveWorkout: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         header(workout)
-                        ForEach(workout.exercises.indices, id: \.self) { i in exerciseCard(workout, i) }
+                        ForEach(workout.exercises.indices, id: \.self) { i in
+                            if let g = workout.exercises[i].group, i == 0 || workout.exercises[i - 1].group != g {
+                                Text(g).font(.title3.bold()).foregroundStyle(ink).padding(.top, i == 0 ? 0 : 8)
+                            }
+                            exerciseCard(workout, i)
+                        }
                         Button { adding = true } label: { Label("Adicionar exercício", systemImage: "plus") }.buttonStyle(SoftButtonStyle(prominent: false))
                         Button("Descartar treino", role: .destructive) { confirmDiscard = true }.frame(maxWidth: .infinity).padding(.top, 6)
                     }.padding().padding(.bottom, restEnd == nil ? 20 : 110)
@@ -320,13 +356,15 @@ struct ActiveWorkout: View {
                     }
                 }
                 .confirmationDialog(workout.doneSets == 0 ? "Nenhuma série marcada. Descartar este treino?" : "Treino com menos de 1 minuto. Descartar?", isPresented: $confirmShort, titleVisibility: .visible) {
-                    Button("Descartar treino", role: .destructive) { setRest(nil); store.save { $0.training?.active = nil }; onFinish(nil) }
+                    Button("Descartar treino", role: .destructive) { setRest(nil); LiveSession.end(); store.save { $0.training?.active = nil }; onFinish(nil) }
                     Button("Salvar mesmo assim") { finish() }
                 }
                 .confirmationDialog("Descartar este treino?", isPresented: $confirmDiscard, titleVisibility: .visible) {
-                    Button("Descartar", role: .destructive) { store.save { $0.training?.active = nil }; onFinish(nil) }
+                    Button("Descartar", role: .destructive) { setRest(nil); LiveSession.end(); store.save { $0.training?.active = nil }; onFinish(nil) }
                 }
                 .sensoryFeedback(.success, trigger: finishedSets)
+                .sheet(item: $progressOf) { ExerciseProgressView(ref: $0) }
+                .onAppear { if !LiveSession.running { LiveSession.start(kind: "treino", title: workout.routine, state: liveState(workout)) } }
             } else {
                 ContentUnavailableView("Nenhum treino em andamento", systemImage: "dumbbell").toolbar { Button("Fechar") { onFinish(nil) } }
             }
@@ -358,29 +396,33 @@ struct ActiveWorkout: View {
                 }
                 Spacer()
                 Menu {
+                    Button("Ver progresso de carga", systemImage: "chart.line.uptrend.xyaxis") { progressOf = ExerciseRef(id: ex.exercise, name: ex.name) }
                     Button("Remover exercício", role: .destructive) { update { $0.exercises.remove(at: i) } }
                 } label: { Image(systemName: "ellipsis").foregroundStyle(muted).frame(width: 32, height: 32) }
             }
+            let previous = TrainingMath.previous(ex.exercise, in: history, before: w.start)
             HStack {
-                Text("Série").frame(width: 40, alignment: .leading); Text("kg").frame(maxWidth: .infinity); Text("Reps").frame(maxWidth: .infinity); Spacer().frame(width: 44)
+                Text("Série").frame(width: 34, alignment: .leading); Text("Anterior").frame(width: 66); Text("kg").frame(maxWidth: .infinity); Text("Reps").frame(maxWidth: .infinity); Spacer().frame(width: 44)
             }.font(.caption.weight(.semibold)).foregroundStyle(muted)
-            ForEach(ex.sets.indices, id: \.self) { j in setRow(i, j, ex.sets[j]) }
+            ForEach(ex.sets.indices, id: \.self) { j in setRow(w, i, j, ex.sets[j], previous: previous) }
             Button { update { w in let last = w.exercises[i].sets.last; w.exercises[i].sets.append(WorkoutSet(weight: last?.weight, reps: last?.reps ?? 10)) } } label: {
                 Label("Adicionar série", systemImage: "plus").font(.subheadline.weight(.medium)).frame(maxWidth: .infinity).padding(.vertical, 8).background(Tone.gray.fill, in: Capsule())
             }.buttonStyle(PressScale()).foregroundStyle(ink)
         }.panel()
     }
 
-    private func setRow(_ i: Int, _ j: Int, _ set: WorkoutSet) -> some View {
-        HStack {
-            Text("\(j + 1)").font(.subheadline.weight(.semibold)).frame(width: 40, alignment: .leading).foregroundStyle(ink)
-            TextField("–", value: Binding(get: { set.weight }, set: { v in update { $0.exercises[i].sets[j].weight = v } }), format: .number)
-                .keyboardType(.decimalPad).multilineTextAlignment(.center).padding(.vertical, 8).background(paper, in: RoundedRectangle(cornerRadius: 10)).frame(maxWidth: .infinity)
-                .accessibilityLabel("Carga da série \(j + 1)")
+    private func setRow(_ w: Workout, _ i: Int, _ j: Int, _ set: WorkoutSet, previous: [WorkoutSet]?) -> some View {
+        let ghost = TrainingMath.ghostWeight(sets: w.exercises[i].sets, index: j, previous: previous)
+        let last = previous.flatMap { j < $0.count ? $0[j] : nil }
+        return HStack {
+            Text("\(j + 1)").font(.subheadline.weight(.semibold)).frame(width: 34, alignment: .leading).foregroundStyle(ink)
+            Text(last.map { "\(Self.kg($0.weight)) × \($0.reps)" } ?? "–").font(.caption.monospacedDigit()).foregroundStyle(muted).lineLimit(1).minimumScaleFactor(0.7).frame(width: 66)
+            GhostWeightField(value: set.weight, ghost: ghost, label: "Carga da série \(j + 1)") { v in update { $0.exercises[i].sets[j].weight = v } }
+                .frame(maxWidth: .infinity)
             TextField("–", value: Binding(get: { set.reps }, set: { v in update { $0.exercises[i].sets[j].reps = max(0, v) } }), format: .number)
                 .keyboardType(.numberPad).multilineTextAlignment(.center).padding(.vertical, 8).background(paper, in: RoundedRectangle(cornerRadius: 10)).frame(maxWidth: .infinity)
                 .accessibilityLabel("Repetições da série \(j + 1)")
-            Button { toggle(i, j) } label: {
+            Button { toggle(i, j, ghost: ghost) } label: {
                 Image(systemName: "checkmark").font(.subheadline.weight(.bold)).foregroundStyle(set.done ? .white : muted)
                     .frame(width: 36, height: 36).background(set.done ? accent : Tone.gray.fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .scaleEffect(set.done ? 1.05 : 1)
@@ -400,7 +442,7 @@ struct ActiveWorkout: View {
             }
             TimelineView(.periodic(from: .now, by: 0.5)) { ctx in
                 ProgressView(value: max(0, min(1, end.timeIntervalSince(ctx.date) / Double(max(1, restTotal))))).tint(accent)
-                    .onChange(of: ctx.date >= end) { _, over in if over { restEnd = nil } }
+                    .onChange(of: ctx.date >= end) { _, over in if over { setRest(nil) } }
             }
             HStack(spacing: 10) {
                 Button("−15 s") { setRest(end.addingTimeInterval(-15)) }
@@ -413,11 +455,24 @@ struct ActiveWorkout: View {
     private func update(_ change: (inout Workout) -> Void) {
         store.save { db in guard var w = db.training?.active else { return }; change(&w); db.training?.active = w }
     }
-    private func toggle(_ i: Int, _ j: Int) {
+    static func kg(_ v: Double?) -> String {
+        guard let v else { return "–" }
+        return v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v).replacingOccurrences(of: ".", with: ",")
+    }
+    /// Estado do card ao vivo: próximo exercício/série e séries feitas.
+    private func liveState(_ w: Workout, restEnd: Date? = nil, restTotal: Int? = nil) -> LiveSessionAttributes.ContentState {
+        var headline = "Treino concluído? Toque em Finalizar"
+        for ex in w.exercises { if let k = ex.sets.firstIndex(where: { !$0.done }) { headline = "\(ex.name) · série \(k + 1) de \(ex.sets.count)"; break } }
+        return .init(clockStart: w.start, pausedElapsed: nil, restEnd: restEnd, restTotal: restTotal.map(Double.init),
+                     headline: headline, detail: "\(w.doneSets) séries feitas · \(Int(w.volume)) kg de volume")
+    }
+    private func toggle(_ i: Int, _ j: Int, ghost: Double?) {
         var nowDone = false, rest = 90
         update { w in
             w.exercises[i].sets[j].done.toggle()
             nowDone = w.exercises[i].sets[j].done
+            // Marcou sem digitar: vale a carga fantasma (a da série anterior ou da última vez).
+            if nowDone && w.exercises[i].sets[j].weight == nil { w.exercises[i].sets[j].weight = ghost }
             w.exercises[i].sets[j].doneAt = nowDone ? .now : nil
             rest = w.exercises[i].rest
         }
@@ -428,6 +483,7 @@ struct ActiveWorkout: View {
         restEnd = end
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: ["mdl.rest"])
+        if let w = workout { LiveSession.update(liveState(w, restEnd: end, restTotal: end.map { _ in restTotal })) }
         guard let end, end > .now else { return }
         let content = UNMutableNotificationContent()
         content.title = "Descanso terminou"; content.body = "Próxima série."; content.sound = .default
@@ -436,6 +492,7 @@ struct ActiveWorkout: View {
     private func finish() {
         guard var w = workout else { return }
         setRest(nil)
+        LiveSession.end()
         w.end = .now
         w.exercises = w.exercises.map { var e = $0; e.sets = e.sets.filter(\.done); return e }.filter { !$0.sets.isEmpty }
         let kg = Double(store.db.profile.weight.replacingOccurrences(of: ",", with: "."))

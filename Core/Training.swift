@@ -56,6 +56,10 @@ struct RoutineExercise: Codable, Equatable, Identifiable {
     var sets: [SetPlan]
     var rest = 90
     var notes = ""
+    /// Seção da rotina (ex.: "Peito", "Ombro", "Tríceps").
+    var group: String?
+    /// Exercício sugerido pelo app para completar o treino.
+    var suggested: Bool?
 }
 struct Routine: Codable, Equatable, Identifiable {
     var id = UUID()
@@ -79,6 +83,7 @@ struct WorkoutExercise: Codable, Equatable, Identifiable {
     var secondary: [Muscle]
     var sets: [WorkoutSet]
     var rest = 90
+    var group: String?
 }
 struct Workout: Codable, Equatable, Identifiable {
     var id = UUID()
@@ -128,8 +133,93 @@ enum TrainingMath {
         Workout(routine: routine.name, start: date, exercises: routine.exercises.map { item in
             let ex = info(item.exercise)
             return WorkoutExercise(exercise: item.exercise, name: item.name, primary: ex?.primary ?? [], secondary: ex?.secondary ?? [],
-                                   sets: item.sets.map { WorkoutSet(weight: $0.weight, reps: $0.reps) }, rest: item.rest)
+                                   sets: item.sets.map { WorkoutSet(weight: $0.weight, reps: $0.reps) }, rest: item.rest, group: item.group)
         })
+    }
+
+    // MARK: Cargas: última vez, carga "fantasma" e progressão
+    /// Séries feitas na última vez em que o exercício apareceu (antes de `before`).
+    static func previous(_ exercise: String, in workouts: [Workout], before: Date) -> [WorkoutSet]? {
+        for w in workouts.filter({ $0.start < before }).sorted(by: { $0.start > $1.start }) {
+            if let ex = w.exercises.first(where: { $0.exercise == exercise }) {
+                let done = ex.sets.filter(\.done)
+                if !done.isEmpty { return done }
+            }
+        }
+        return nil
+    }
+    /// Carga sugerida para a série `index`: a já digitada numa série anterior deste treino;
+    /// senão a da mesma série na última vez.
+    static func ghostWeight(sets: [WorkoutSet], index: Int, previous: [WorkoutSet]?) -> Double? {
+        if index > 0, let typed = sets.prefix(index).last(where: { $0.weight != nil })?.weight { return typed }
+        guard let previous, !previous.isEmpty else { return nil }
+        return (index < previous.count ? previous[index] : previous[previous.count - 1]).weight
+    }
+    /// 1RM estimado (Epley, 1985): carga × (1 + reps/30).
+    static func oneRM(weight: Double, reps: Int) -> Double { reps <= 1 ? weight : weight * (1 + Double(reps) / 30) }
+
+    struct LiftPoint: Equatable { var date: Date; var weight: Double; var reps: Int; var oneRM: Double }
+    /// Melhor série (maior 1RM estimado) de cada treino com o exercício, em ordem de data.
+    static func progress(_ exercise: String, in workouts: [Workout]) -> [LiftPoint] {
+        workouts.sorted { $0.start < $1.start }.compactMap { w in
+            let sets = w.exercises.filter { $0.exercise == exercise }.flatMap(\.sets).filter { $0.done && ($0.weight ?? 0) > 0 }
+            guard let best = sets.max(by: { oneRM(weight: $0.weight ?? 0, reps: $0.reps) < oneRM(weight: $1.weight ?? 0, reps: $1.reps) }), let kg = best.weight else { return nil }
+            return LiftPoint(date: w.start, weight: kg, reps: best.reps, oneRM: oneRM(weight: kg, reps: best.reps))
+        }
+    }
+    struct Tracked: Identifiable, Equatable { var id: String; var name: String; var last: LiftPoint; var change: Double?; var sessions: Int }
+    /// Exercícios com carga registrada, do mais recente para o mais antigo, com a variação da carga máxima em relação à vez anterior.
+    static func tracked(_ workouts: [Workout]) -> [Tracked] {
+        var names: [String: String] = [:]
+        var lastDate: [String: Date] = [:]
+        for w in workouts { for e in w.exercises where e.sets.contains(where: { $0.done && ($0.weight ?? 0) > 0 }) {
+            names[e.exercise] = e.name; lastDate[e.exercise] = max(lastDate[e.exercise] ?? .distantPast, w.start)
+        } }
+        return names.keys.compactMap { id -> Tracked? in
+            let points = progress(id, in: workouts)
+            guard let last = points.last else { return nil }
+            let change = points.count > 1 ? last.weight - points[points.count - 2].weight : nil
+            return Tracked(id: id, name: names[id] ?? id, last: last, change: change, sessions: points.count)
+        }.sorted { ($0.last.date, $0.name) > ($1.last.date, $1.name) }
+    }
+
+    // MARK: Rodízio e resumo do plano
+    /// Próxima rotina do rodízio (depois da última feita). Sem histórico: a primeira.
+    static func next(_ routines: [Routine], after workouts: [Workout]) -> Routine? {
+        guard !routines.isEmpty else { return nil }
+        guard let last = workouts.sorted(by: { $0.start > $1.start }).first(where: { w in routines.contains { $0.name == w.routine } }),
+              let i = routines.firstIndex(where: { $0.name == last.routine }) else { return routines[0] }
+        return routines[(i + 1) % routines.count]
+    }
+
+    struct Brief: Equatable {
+        struct Session: Equatable { var name: String; var exercises: Int; var sets: Int; var minutes: Int; var groups: [String] }
+        var sessions: [Session]
+        /// Séries por semana em cada músculo (principal = 1, secundário = 0,5).
+        var weekly: [Muscle: Double]
+        var perWeek: Double
+        var low: [Muscle] { weekly.filter { $0.value > 0 && $0.value < 10 }.keys.sorted() }
+        var high: [Muscle] { weekly.filter { $0.value > 20 }.keys.sorted() }
+    }
+    /// Resumo para explicar um plano: séries e tempo por sessão e séries semanais por músculo
+    /// considerando `days` treinos por semana em rodízio.
+    static func brief(_ routines: [Routine], days: Int, info: (String) -> ExerciseInfo?) -> Brief {
+        let perWeek = routines.isEmpty ? 0 : Double(days) / Double(routines.count)
+        var weekly: [Muscle: Double] = [:]
+        let sessions = routines.map { r -> Brief.Session in
+            let sets = r.exercises.reduce(0) { $0 + $1.sets.count }
+            // Cada série ≈ 40 s de execução + o descanso.
+            let seconds = r.exercises.reduce(0) { $0 + $1.sets.count * (40 + $1.rest) }
+            for e in r.exercises {
+                let ex = info(e.exercise)
+                for m in ex?.primary ?? [] { weekly[m, default: 0] += Double(e.sets.count) * perWeek }
+                for m in ex?.secondary ?? [] { weekly[m, default: 0] += Double(e.sets.count) * perWeek * 0.5 }
+            }
+            var groups: [String] = []
+            for g in r.exercises.compactMap(\.group) where !groups.contains(g) { groups.append(g) }
+            return .init(name: r.name, exercises: r.exercises.count, sets: sets, minutes: Int((Double(seconds) / 60).rounded()), groups: groups)
+        }
+        return Brief(sessions: sessions, weekly: weekly, perWeek: perWeek)
     }
 }
 
@@ -137,20 +227,21 @@ private extension Double { var roundedDown: Int { Int(self.rounded(.down)) } }
 
 // MARK: - Divisões prontas
 enum SplitTemplate: String, CaseIterable, Identifiable {
-    case abc, ppl, upperLower
+    case abc, ppl, arthur, upperLower
     var id: String { rawValue }
     var title: String {
-        switch self { case .abc: "ABC"; case .ppl: "Push / Pull / Legs"; case .upperLower: "Upper / Lower" }
+        switch self { case .abc: "ABC"; case .ppl: "Push / Pull / Legs"; case .arthur: "PPL do Arthur"; case .upperLower: "Upper / Lower" }
     }
     var summary: String {
         switch self {
         case .abc: "A: peito, ombro e tríceps · B: costas e bíceps · C: pernas e abdômen"
         case .ppl: "Push: empurrar (peito, ombro, tríceps) · Pull: puxar (costas, bíceps) · Legs: pernas"
+        case .arthur: "Push: peito, ombro e tríceps · Pull: costas e bíceps · Legs: pernas e abdômen · 3x12, em rodízio de segunda a sexta"
         case .upperLower: "Upper: parte de cima · Lower: parte de baixo · alterna 4x por semana"
         }
     }
     var frequency: String {
-        switch self { case .abc: "3 a 6x por semana"; case .ppl: "3 a 6x por semana"; case .upperLower: "4x por semana" }
+        switch self { case .abc: "3 a 6x por semana"; case .ppl: "3 a 6x por semana"; case .arthur: "5x por semana (seg a sex)"; case .upperLower: "4x por semana" }
     }
     typealias Item = (String, String, Int, Int)
     private static func items(_ list: [Item]) -> [RoutineExercise] {
@@ -164,6 +255,52 @@ enum SplitTemplate: String, CaseIterable, Identifiable {
     static let legs: [Item] = [("Barbell_Squat", "Agachamento livre", 4, 8), ("Leg_Press", "Leg press", 3, 12), ("Romanian_Deadlift", "Levantamento terra romeno", 3, 10), ("Leg_Extensions", "Cadeira extensora", 3, 12), ("Lying_Leg_Curls", "Mesa flexora", 3, 12), ("Standing_Calf_Raises", "Panturrilha em pé", 4, 15)]
     static let abs: [Item] = [("Hanging_Leg_Raise", "Elevação de pernas na barra", 3, 12), ("Plank", "Prancha", 3, 1)]
 
+    /// Exercício com seção, carga e descanso.
+    private static func item(_ id: String, _ name: String, _ group: String, sets: Int = 3, reps: Int = 12, kg: Double? = nil,
+                             rest: Int = 90, suggested: Bool = false, notes: String = "") -> RoutineExercise {
+        RoutineExercise(exercise: id, name: name, sets: Array(repeating: SetPlan(reps: reps, weight: kg), count: sets), rest: rest,
+                        notes: notes, group: group, suggested: suggested ? true : nil)
+    }
+    /// Treino do Arthur (PPL). Os marcados como sugeridos completam a sessão.
+    static let arthurRoutines: [Routine] = [
+        Routine(name: "Push", detail: "Peito, ombro e tríceps", exercises: [
+            item("Incline_Dumbbell_Press", "Supino inclinado com halteres", "Peito", rest: 120),
+            item("Cable_Crossover", "Crossover na polia alta", "Peito"),
+            item("Low_Cable_Crossover", "Crossover na polia baixa (peito superior)", "Peito"),
+            item("Seated_Dumbbell_Press", "Desenvolvimento sentado com halteres", "Ombro", rest: 120),
+            item("Front_Dumbbell_Raise", "Elevação frontal sentado", "Ombro", rest: 60),
+            item("Machine_Shoulder_Military_Press", "Desenvolvimento na máquina", "Ombro", notes: "Carga total das anilhas (ex.: 2 de 10 = 20 kg)."),
+            item("Side_Lateral_Raise", "Elevação lateral", "Ombro", reps: 15, rest: 60, suggested: true,
+                 notes: "Sugestão: os desenvolvimentos e a frontal já pegam a parte da frente do ombro; a lateral dá largura."),
+            item("Triceps_Pushdown", "Tríceps na polia com barra W", "Tríceps", rest: 60),
+            item("Cable_Rope_Overhead_Triceps_Extension", "Tríceps francês na polia (barra W)", "Tríceps", rest: 60),
+            item("Dips_-_Triceps_Version", "Paralelas no Gravitron (tríceps)", "Tríceps", reps: 10, suggested: true,
+                 notes: "Sugestão para fechar o tríceps com um exercício composto."),
+        ]),
+        Routine(name: "Pull", detail: "Costas e bíceps", exercises: [
+            item("Pullups", "Barra fixa no Gravitron", "Costas", rest: 120),
+            item("Wide-Grip_Lat_Pulldown", "Puxada alta na polia", "Costas"),
+            item("Seated_Cable_Rows", "Remada baixa com triângulo", "Costas"),
+            item("Face_Pull", "Face pull", "Costas", reps: 15, rest: 60, suggested: true,
+                 notes: "Sugestão: posterior de ombro e postura, que o Push não trabalha."),
+            item("Machine_Preacher_Curls", "Rosca Scott na máquina", "Bíceps", notes: "Última série até a falha."),
+            item("Hammer_Curls", "Rosca martelo", "Bíceps", rest: 60, suggested: true),
+            item("Incline_Dumbbell_Curl", "Rosca inclinada com halteres", "Bíceps", rest: 60, suggested: true),
+        ]),
+        Routine(name: "Legs", detail: "Pernas e abdômen", exercises: [
+            item("Smith_Machine_Squat", "Agachamento no Smith", "Quadríceps", reps: 10, rest: 150,
+                 notes: "Comece leve para aprender o movimento: desça até a coxa ficar paralela ao chão."),
+            item("Leg_Press", "Leg press", "Quadríceps", rest: 120),
+            item("Leg_Extensions", "Cadeira extensora", "Quadríceps"),
+            item("Romanian_Deadlift", "Stiff (terra romeno)", "Posteriores e glúteos", reps: 10, rest: 120,
+                 notes: "Coluna reta, desça a barra rente às pernas até sentir alongar atrás da coxa."),
+            item("Seated_Leg_Curl", "Cadeira flexora", "Posteriores e glúteos"),
+            item("Standing_Calf_Raises", "Panturrilha em pé", "Panturrilha", reps: 15, rest: 60),
+            item("Cable_Crunch", "Abdominal na polia", "Abdômen", reps: 15, rest: 60),
+            item("Hanging_Leg_Raise", "Elevação de pernas na barra", "Abdômen", rest: 60),
+        ]),
+    ]
+
     var routines: [Routine] {
         let s = Self.self
         switch self {
@@ -175,6 +312,8 @@ enum SplitTemplate: String, CaseIterable, Identifiable {
             return [Routine(name: "Push", detail: "Peito, ombro e tríceps", exercises: s.items(s.chest + s.shoulders + s.triceps)),
                     Routine(name: "Pull", detail: "Costas, bíceps e posterior de ombro", exercises: s.items(s.back + s.biceps)),
                     Routine(name: "Legs", detail: "Quadríceps, posteriores, glúteos e panturrilhas", exercises: s.items(s.legs))]
+        case .arthur:
+            return Self.arthurRoutines
         case .upperLower:
             return [Routine(name: "Upper A", detail: "Peito, costas, ombros e braços", exercises: s.items([s.chest[0], s.back[1], s.shoulders[0], s.back[0], s.biceps[0], s.triceps[0]])),
                     Routine(name: "Lower A", detail: "Pernas com ênfase em quadríceps", exercises: s.items([s.legs[0], s.legs[1], s.legs[3], s.legs[4], s.legs[5], s.abs[0]])),

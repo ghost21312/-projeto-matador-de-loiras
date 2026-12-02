@@ -12,6 +12,11 @@ import MapKit
     @Published private(set) var distance = 0.0
     @Published private(set) var start: Date?
     @Published var problem: String?
+    /// Última posição (também antes de começar, para o mapa já mostrar onde você está).
+    @Published private(set) var fix: CLLocation?
+    private var previewing = false
+    private var lastLive = Date.distantPast
+    private var announcedKm = 0
     private var pausedTotal = 0.0
     private var pausedAt: Date?
     private var lastSaved = Date.distantPast
@@ -44,8 +49,49 @@ import MapKit
         return d > 100 ? t / (d / 1000) : nil
     }
 
+    /// Liga o GPS só para mostrar a posição no mapa antes de começar (sem gravar).
+    func prepare() {
+        guard state == .idle else { return }
+        if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }
+        previewing = true
+        manager.startUpdatingLocation()
+    }
+    func stopPreview() {
+        guard state == .idle else { return }
+        previewing = false
+        manager.stopUpdatingLocation()
+    }
+    /// Qualidade do sinal antes de começar.
+    var signal: String {
+        guard let fix, abs(fix.timestamp.timeIntervalSinceNow) < 20 else { return "Procurando GPS…" }
+        return fix.horizontalAccuracy <= 12 ? "GPS pronto" : (fix.horizontalAccuracy <= 30 ? "GPS ok" : "GPS fraco")
+    }
+
+    private func liveState(_ now: Date = .now) -> LiveSessionAttributes.ContentState {
+        let elapsed = self.elapsed(at: now)
+        let km = String(format: "%.2f km", distance / 1000).replacingOccurrences(of: ".", with: ",")
+        let avg = distance > 50 ? elapsed / (distance / 1000) : nil
+        return .init(clockStart: now.addingTimeInterval(-elapsed), pausedElapsed: state == .paused ? elapsed : nil, restEnd: nil, restTotal: nil,
+                     headline: km, detail: "Ritmo \(RunMath.pace(currentPace)) /km · média \(RunMath.pace(avg)) /km")
+    }
+    private func pushLive(alert: String? = nil) {
+        lastLive = .now
+        LiveSession.update(liveState(), alert: alert)
+    }
+    /// A cada km: atualiza o card ao vivo com alerta, ou manda uma notificação se não houver card.
+    private func announceKm() {
+        let km = Int(distance / 1000)
+        guard km > announcedKm else { return }
+        announcedKm = km
+        let split = RunMath.splits(points).last.map { RunMath.pace($0) } ?? "–:––"
+        let text = "\(km) km · \(RunMath.clock(elapsed())) · último km em \(split)"
+        if LiveSession.running { pushLive(alert: text) } else { LiveSession.notify("mdl.run.km", title: "Corrida", body: text, sound: true) }
+    }
+
     func begin() {
         problem = nil
+        previewing = false
+        announcedKm = 0
         switch manager.authorizationStatus {
         case .notDetermined: manager.requestWhenInUseAuthorization()
         case .denied, .restricted: problem = "Permita a localização para o MDL nos Ajustes (Privacidade → Serviços de Localização)."; return
@@ -58,11 +104,13 @@ import MapKit
         manager.showsBackgroundLocationIndicator = true
         manager.startUpdatingLocation()
         saveDraft()
+        LiveSession.start(kind: "corrida", title: "Corrida", state: liveState())
     }
     func pause() {
         guard state == .running else { return }
         pausedAt = .now; state = .paused
         saveDraft()
+        pushLive()
     }
     func resume() {
         guard state == .paused, let p = pausedAt else { return }
@@ -71,6 +119,7 @@ import MapKit
         manager.showsBackgroundLocationIndicator = true
         manager.startUpdatingLocation()
         saveDraft()
+        if LiveSession.running { pushLive() } else { LiveSession.start(kind: "corrida", title: "Corrida", state: liveState()) }
     }
     /// Encerra e devolve o registro (nil se for curto demais).
     func finish(weightKg: Double?) -> RunRecord? {
@@ -83,6 +132,8 @@ import MapKit
     }
     func discard() { manager.stopUpdatingLocation(); manager.allowsBackgroundLocationUpdates = false; reset() }
     private func reset() {
+        LiveSession.end()
+        previewing = false
         state = .idle; start = nil; points = []; distance = 0; pausedTotal = 0; pausedAt = nil
         try? FileManager.default.removeItem(at: Self.draftURL)
     }
@@ -91,6 +142,7 @@ import MapKit
         let fresh = locations.filter { $0.horizontalAccuracy > 0 && $0.horizontalAccuracy <= 30 && abs($0.timestamp.timeIntervalSinceNow) < 10 }
         guard !fresh.isEmpty else { return }
         Task { @MainActor in
+            self.fix = fresh.last
             guard self.state == .running else { return }
             for l in fresh {
                 let p = RunPoint(lat: l.coordinate.latitude, lon: l.coordinate.longitude, alt: l.altitude, t: self.elapsed(at: l.timestamp))
@@ -103,11 +155,13 @@ import MapKit
                 self.points.append(p)
             }
             if Date.now.timeIntervalSince(self.lastSaved) > 15 { self.saveDraft() }
+            self.announceKm()
+            if Date.now.timeIntervalSince(self.lastLive) > 10 { self.pushLive() }
         }
     }
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         Task { @MainActor in
-            if self.state == .running, [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus) { manager.startUpdatingLocation() }
+            if self.state == .running || self.previewing, [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus) { manager.startUpdatingLocation() }
             if [.denied, .restricted].contains(manager.authorizationStatus), self.state != .idle {
                 self.problem = "Sem permissão de localização a corrida não é registrada. Ative nos Ajustes."
             }
@@ -128,6 +182,7 @@ import MapKit
         start = d.start; points = d.points; distance = d.distance; pausedTotal = d.pausedTotal
         pausedAt = d.pausedAt ?? .now   // volta pausada; a pessoa toca em Continuar
         state = .paused
+        announcedKm = Int(d.distance / 1000)
     }
 }
 
@@ -145,8 +200,27 @@ struct RunView: View {
                 if tracker.points.count > 1 {
                     MapPolyline(coordinates: tracker.points.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }).stroke(Color(red: 0.98, green: 0.42, blue: 0.13), lineWidth: 5)
                 }
+                if let first = tracker.points.first {
+                    Annotation("Início", coordinate: CLLocationCoordinate2D(latitude: first.lat, longitude: first.lon)) {
+                        Circle().fill(accent).frame(width: 14, height: 14).overlay(Circle().stroke(.white, lineWidth: 3))
+                    }
+                }
             }
-            .mapControls { MapUserLocationButton() }
+            .mapStyle(.standard(pointsOfInterest: .excludingAll))
+            .mapControls { MapUserLocationButton(); MapCompass() }
+            .overlay(alignment: .top) {
+                if tracker.state == .idle {
+                    Label(tracker.signal, systemImage: tracker.fix == nil ? "location.slash" : "location.fill")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(tracker.fix == nil ? muted : accentInk)
+                        .padding(.horizontal, 14).padding(.vertical, 8).background(.regularMaterial, in: Capsule()).padding(.top, 60)
+                }
+            }
+            .onAppear { tracker.prepare() }
+            .onDisappear { tracker.stopPreview() }
+            // Primeira posição: centraliza o mapa em você (antes não havia permissão/posição).
+            .onChange(of: tracker.fix == nil) { _, missing in
+                if !missing { withAnimation { camera = .userLocation(followsHeading: false, fallback: .automatic) } }
+            }
             .frame(maxHeight: .infinity)
             VStack(spacing: 16) {
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
@@ -199,6 +273,7 @@ struct RunView: View {
 struct RunSummary: View {
     @Environment(\.dismiss) var dismiss
     var run: RunRecord
+    @State private var shareImage: SharedImage?
     var coordinates: [CLLocationCoordinate2D] { run.points.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) } }
     var body: some View {
         NavigationStack {
@@ -231,11 +306,15 @@ struct RunSummary: View {
                             }
                         }.panel()
                     }
+                    Button { Task { shareImage = await RunShareImage.make(run) } } label: {
+                        Label("Compartilhar imagem do percurso", systemImage: "square.and.arrow.up")
+                    }.buttonStyle(SoftButtonStyle())
                     Text("Calorias pela equação de corrida do ACSM (estimativa). Distância e ritmo pelo GPS do iPhone.").font(.caption2).foregroundStyle(muted)
                 }.padding(20)
             }
             .background(paper).navigationTitle("Corrida").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Fechar") { dismiss() } }
+            .sheet(item: $shareImage) { ShareSheet(items: [$0.image]) }
         }
     }
     private func tile(_ value: String, _ title: String) -> some View {
@@ -280,3 +359,79 @@ struct RunLauncher: ViewModifier {
     }
 }
 extension View { func runLauncher(_ isPresented: Binding<Bool>) -> some View { modifier(RunLauncher(isPresented: isPresented)) } }
+
+struct SharedImage: Identifiable { let id = UUID(); var image: UIImage }
+
+/// Imagem do percurso para Stories (1080 × 1920), estilo Strava: mapa com a rota e os números.
+enum RunShareImage {
+    static let orange = UIColor(red: 0.98, green: 0.42, blue: 0.13, alpha: 1)
+    @MainActor static func make(_ run: RunRecord) async -> SharedImage? {
+        let coords = run.points.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
+        let mapSize = CGSize(width: 1080, height: 1300)
+        var routeImage: UIImage?
+        if coords.count > 1 {
+            let lats = coords.map(\.latitude), lons = coords.map(\.longitude)
+            let center = CLLocationCoordinate2D(latitude: (lats.min()! + lats.max()!) / 2, longitude: (lons.min()! + lons.max()!) / 2)
+            let span = MKCoordinateSpan(latitudeDelta: max(0.004, (lats.max()! - lats.min()!) * 1.5), longitudeDelta: max(0.004, (lons.max()! - lons.min()!) * 1.5))
+            let options = MKMapSnapshotter.Options()
+            options.region = MKCoordinateRegion(center: center, span: span)
+            options.size = mapSize
+            options.scale = 1
+            options.pointOfInterestFilter = .excludingAll
+            options.traitCollection = UITraitCollection(userInterfaceStyle: .light)
+            if let snap = try? await MKMapSnapshotter(options: options).start() {
+                routeImage = UIGraphicsImageRenderer(size: mapSize, format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }()).image { ctx in
+                    snap.image.draw(at: .zero)
+                    let path = UIBezierPath()
+                    for (i, c) in coords.enumerated() { let p = snap.point(for: c); i == 0 ? path.move(to: p) : path.addLine(to: p) }
+                    path.lineWidth = 12; path.lineCapStyle = .round; path.lineJoinStyle = .round
+                    UIColor.white.withAlphaComponent(0.9).setStroke(); let halo = path.copy() as! UIBezierPath; halo.lineWidth = 20; halo.stroke()
+                    orange.setStroke(); path.stroke()
+                    for (c, color) in [(coords.first!, UIColor(red: 0.29, green: 0.75, blue: 0.42, alpha: 1)), (coords.last!, UIColor.red)] {
+                        let p = snap.point(for: c)
+                        let dot = UIBezierPath(ovalIn: CGRect(x: p.x - 16, y: p.y - 16, width: 32, height: 32))
+                        UIColor.white.setFill(); dot.fill()
+                        color.setFill(); UIBezierPath(ovalIn: CGRect(x: p.x - 10, y: p.y - 10, width: 20, height: 20)).fill()
+                    }
+                }
+            }
+        }
+        let card = RunShareCard(run: run, map: routeImage).frame(width: 1080, height: 1920)
+        let renderer = ImageRenderer(content: card)
+        renderer.scale = 1
+        return renderer.uiImage.map { SharedImage(image: $0) }
+    }
+}
+
+struct RunShareCard: View {
+    var run: RunRecord
+    var map: UIImage?
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                if let map { Image(uiImage: map).resizable().scaledToFill() } else { Color(white: 0.92) }
+                LinearGradient(colors: [.clear, .white], startPoint: .center, endPoint: .bottom)
+            }.frame(width: 1080, height: 1300).clipped()
+            VStack(alignment: .leading, spacing: 40) {
+                Text(run.start.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute()).capitalized)
+                    .font(.system(size: 38, weight: .semibold)).foregroundStyle(.black.opacity(0.5))
+                HStack(alignment: .firstTextBaseline, spacing: 60) {
+                    big(String(format: "%.2f", run.distance / 1000).replacingOccurrences(of: ".", with: ","), "km")
+                    big(RunMath.pace(run.paceSecondsPerKm), "/km")
+                    big(RunMath.clock(run.duration), "tempo")
+                }
+                HStack {
+                    Text("MDL").font(.system(size: 44, weight: .black, design: .rounded)).foregroundStyle(Color(red: 0.98, green: 0.42, blue: 0.13))
+                    Spacer()
+                    if let kcal = run.kcal { Text("≈ \(kcal) kcal · \(Int(run.elevationGain)) m de subida").font(.system(size: 32, weight: .medium)).foregroundStyle(.black.opacity(0.5)) }
+                }
+            }.padding(.horizontal, 70).frame(maxHeight: .infinity, alignment: .top).padding(.top, 10)
+        }.background(Color.white)
+    }
+    private func big(_ v: String, _ unit: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(v).font(.system(size: 92, weight: .heavy, design: .rounded)).foregroundStyle(.black).minimumScaleFactor(0.5).lineLimit(1)
+            Text(unit).font(.system(size: 32, weight: .semibold)).foregroundStyle(.black.opacity(0.45))
+        }
+    }
+}

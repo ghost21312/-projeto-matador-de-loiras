@@ -162,3 +162,24 @@ create policy "atualizar meu status" on public.daily_status for update using (us
 -- Trocar a própria foto/banner (upsert no storage).
 drop policy if exists "atualizar minhas fotos" on storage.objects;
 create policy "atualizar minhas fotos" on storage.objects for update using (bucket_id = 'feed' and owner = auth.uid());
+
+-- Treinos compartilhados no grupo: quem publica é o autor; os outros copiam para o app deles.
+create table if not exists public.shared_plans (
+  id uuid primary key default gen_random_uuid(),
+  group_id uuid not null references public.groups on delete cascade,
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  name text not null check (char_length(name) between 1 and 80),
+  days int not null default 5 check (days between 1 and 7),
+  routines jsonb not null check (jsonb_typeof(routines) = 'array' and pg_column_size(routines) < 200000),
+  created_at timestamptz not null default now()
+);
+create index if not exists shared_plans_group on public.shared_plans (group_id, created_at desc);
+alter table public.shared_plans enable row level security;
+drop policy if exists "treinos do grupo" on public.shared_plans;
+create policy "treinos do grupo" on public.shared_plans for select using (public.is_member(group_id));
+drop policy if exists "publicar meu treino" on public.shared_plans;
+create policy "publicar meu treino" on public.shared_plans for insert with check (user_id = auth.uid() and public.is_member(group_id));
+drop policy if exists "atualizar meu treino" on public.shared_plans;
+create policy "atualizar meu treino" on public.shared_plans for update using (user_id = auth.uid()) with check (user_id = auth.uid() and public.is_member(group_id));
+drop policy if exists "apagar meu treino" on public.shared_plans;
+create policy "apagar meu treino" on public.shared_plans for delete using (user_id = auth.uid());
