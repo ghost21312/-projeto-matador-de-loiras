@@ -121,7 +121,7 @@ struct PushDiagnosticsView: View {
                     row("Perfil", provision.name ?? "–")
                     row("Equipe", provision.team ?? "–")
                     row("App ID", provision.appID ?? "–")
-                    if let e = provision.expires { row("Vence em", e.formatted(date: .abbreviated, time: .omitted)) }
+                    if let e = provision.expires { row("Vence em", e.formatted(date: .abbreviated, time: .shortened)) }
                     row("aps-environment", provision.apsEnvironment ?? "ausente", ok: provision.apsEnvironment != nil)
                     DisclosureGroup("Permissões do perfil (\(provision.entitlementKeys.count))") {
                         ForEach(provision.entitlementKeys, id: \.self) { Text($0).font(.caption.monospaced()) }
@@ -180,5 +180,39 @@ struct PushDiagnosticsView: View {
     }
     static func status(_ s: UNAuthorizationStatus) -> String {
         switch s { case .authorized: "Autorizada"; case .denied: "Negada"; case .provisional: "Provisória"; case .ephemeral: "Temporária"; default: "Não pedida" }
+    }
+}
+
+/// Instalação pelo SideInstaller/SideStore: avisa antes da assinatura de 7 dias vencer.
+enum SigningReminder {
+    static var expires: Date? { UpdateManifest.sideInstalled ? ProvisionInfo.load().expires : nil }
+    static func schedule() {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: ["mdl.sign.1d", "mdl.sign.3h"])
+        guard let end = expires, end > .now else { return }
+        for (id, before, title) in [("mdl.sign.1d", 24.0 * 3600, "Renove o Medellin amanhã"), ("mdl.sign.3h", 3.0 * 3600, "O Medellin vence em 3 horas")] {
+            let at = end.addingTimeInterval(-before)
+            guard at > .now else { continue }
+            let c = UNMutableNotificationContent()
+            c.title = title
+            c.body = "Abra o LocalDevVPN, toque em Conectar e atualize no SideInstaller. Seus dados continuam."
+            c.sound = .default; c.interruptionLevel = .timeSensitive; c.userInfo = ["route": "hoje"]
+            center.add(UNNotificationRequest(identifier: id, content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: at.timeIntervalSinceNow, repeats: false)))
+        }
+    }
+}
+
+/// Card no Hoje quando faltam 2 dias ou menos para a assinatura vencer.
+struct SigningCard: View {
+    var body: some View {
+        if let end = SigningReminder.expires, end.timeIntervalSinceNow < 2 * 86400 {
+            HStack(alignment: .top, spacing: 12) {
+                IconBadge(symbol: "clock.badge.exclamationmark", tone: .sand, size: 40)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Renove o Medellin até \(end.formatted(.dateTime.weekday(.wide).hour().minute()))").font(.headline).foregroundStyle(ink)
+                    Text("Abra o LocalDevVPN → Conectar → atualize no SideInstaller. Leva 1 minuto e seus dados continuam.").font(.subheadline).foregroundStyle(muted)
+                }
+            }.panel(sand)
+        }
     }
 }

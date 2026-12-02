@@ -169,7 +169,7 @@ struct Today: View {
                     if let notice=updates.config.notice, !notice.isEmpty { NoticeCard(text:notice) }
                 }
                 if Calendar.current.isDateInToday(date) && GroupService.shared.group != nil { RankingBoard() }
-                if Calendar.current.isDateInToday(date) { InvitesStrip() }
+                if Calendar.current.isDateInToday(date) { SigningCard(); InvitesStrip() }
                 if tracker.state != .idle {
                     Button{running=true}label:{
                         HStack(spacing:12){

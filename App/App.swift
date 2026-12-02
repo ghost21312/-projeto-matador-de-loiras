@@ -114,6 +114,7 @@ import BackgroundTasks
                 switch phase {
                 case .active:
                     NotificationHandler.shared.store = store
+                    SigningReminder.schedule()
                     GroupService.shared.configure(updates.config)
                     store.replan(immediately:true)
                     photoCheckIn = store.db.first != nil && !Store.uiTesting && store.db.care.photosPending(at:.now)
