@@ -10,4 +10,7 @@ struct Meal:Codable,Identifiable {
     var carbs=0.0
     var fat=0.0
     var fiber:Double?
+    var sugar:Double?
+    var saturated:Double?
+    var sodium:Double?
 }

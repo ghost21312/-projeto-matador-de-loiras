@@ -124,11 +124,32 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
+/// "Salvar em Arquivos" direto (o caminho que funciona com o Scarlet).
+struct SaveToFiles: UIViewControllerRepresentable {
+    var file: URL
+    var done: (Bool) -> Void
+    func makeCoordinator() -> Coordinator { Coordinator(done: done) }
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forExporting: [file], asCopy: true)
+        picker.delegate = context.coordinator
+        return picker
+    }
+    func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        var done: (Bool) -> Void
+        init(done: @escaping (Bool) -> Void) { self.done = done }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { done(true) }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { done(false) }
+    }
+}
+
 /// Card de atualização na frente da tela, com barra de progresso.
 struct UpdateOverlay: View {
     @EnvironmentObject var updates: UpdateCenter
     var update: UpdateManifest
     @State private var sharing = false
+    @State private var saving = false
+    @State private var saved = false
     @State private var appeared = false
     var body: some View {
         ZStack {
@@ -163,12 +184,15 @@ struct UpdateOverlay: View {
                 case .ready(let file):
                     VStack(alignment: .leading, spacing: 10) {
                         Label("Download concluído", systemImage: "checkmark.circle.fill").font(.subheadline.weight(.semibold)).foregroundStyle(accentInk)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("1. Toque em Instalar e escolha o Scarlet.").font(.caption).foregroundStyle(ink)
-                            Text("2. Se o Scarlet abrir sem instalar: toque em Instalar de novo, escolha Salvar em Arquivos e importe o arquivo pelo Scarlet.").font(.caption).foregroundStyle(ink)
-                            Text("Seus dados continuam. O app fecha durante a instalação; depois é só abrir de novo.").font(.caption).foregroundStyle(muted)
-                        }
-                        Button("Instalar") { sharing = true }.buttonStyle(SoftButtonStyle())
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label("Toque em Salvar em Arquivos e confirme em Salvar.", systemImage: "1.circle.fill")
+                            Label("Abra o Scarlet, toque em + e escolha o arquivo do MDL que acabou de salvar.", systemImage: "2.circle.fill")
+                            Text("Seus dados continuam. Depois de instalar é só abrir o MDL de novo.").foregroundStyle(muted)
+                        }.font(.caption).foregroundStyle(ink)
+                        Button { saving = true } label: { Label("Salvar em Arquivos", systemImage: "folder.fill") }.buttonStyle(SoftButtonStyle())
+                            .sheet(isPresented: $saving) { SaveToFiles(file: file) { ok in saved = ok }.ignoresSafeArea() }
+                        if saved { Label("Arquivo salvo. Agora abra o Scarlet → + → arquivo do MDL.", systemImage: "checkmark.circle.fill").font(.caption.weight(.semibold)).foregroundStyle(accentInk) }
+                        Button("Outras opções (compartilhar)") { sharing = true }.font(.subheadline).frame(maxWidth: .infinity).foregroundStyle(muted)
                             .sheet(isPresented: $sharing) { ShareSheet(items: [file]).presentationDetents([.medium, .large]) }
                     }
                 case .failed(let message):

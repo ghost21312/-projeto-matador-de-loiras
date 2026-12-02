@@ -18,6 +18,10 @@ struct FoodItem: Codable, Identifiable, Hashable {
     var f: Double?
     var fb: Double?
     var m: [FoodMeasure]
+    /// Açúcares (g), gordura saturada (g) e sódio (mg), por 100 g, quando conhecidos.
+    var su: Double? = nil
+    var sf: Double? = nil
+    var na: Double? = nil
     var name: String { n }
     var usable: Bool { k != nil }
     /// Porção sugerida: a do Guia Alimentar, ou "unidade", ou a primeira medida, ou 100 g.

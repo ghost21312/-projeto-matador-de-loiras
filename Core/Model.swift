@@ -90,6 +90,8 @@ struct Database: Codable {
     var notify: NotifyPrefs?
     var training: TrainingData?
     var runs: [RunRecord]?
+    /// Alimentos montados pela IA (histórico: na próxima busca aparecem sem gastar IA).
+    var customFoods: [FoodItem]?
     /// Metas de nutrição calculadas no onboarding (kcal e macros).
     var nutritionPlan: NutritionPlanData?
     var focusSessions: [FocusSession]?

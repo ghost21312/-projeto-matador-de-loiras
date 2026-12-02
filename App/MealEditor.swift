@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 /// Base de alimentos embutida (TACO 4ª ed. + medidas caseiras do IBGE).
 enum FoodDB {
@@ -8,6 +9,8 @@ enum FoodDB {
         return list.filter(\.usable)
     }()
 }
+
+struct PlateRequest: Identifiable, Hashable { var id = UUID(); var image: UIImage?; var text: String? }
 
 /// Alimento escolhido para adicionar (da TACO, de um produto ou de um registro anterior).
 struct FoodChoice: Identifiable, Hashable {
@@ -30,9 +33,17 @@ struct MealEditor: View {
     @State private var searchingProducts = false
     @State private var productIssue = ""
     @FocusState private var focused: Bool
+    @EnvironmentObject var updates: UpdateCenter
+    @State private var plate: PlateRequest?
+    @State private var camera = false
+    @State private var describing = false
+    @State private var libraryItem: PhotosPickerItem?
+    @State private var aiBusy = false
+    @State private var aiIssue = ""
     let groups = ["Café da manhã", "Almoço", "Lanche", "Jantar"]
 
     var results: [FoodItem] { FoodSearch.search(query, in: FoodDB.all) }
+    var history: [FoodItem] { FoodAI.saved(query, in: store.db.customFoods ?? []) }
     var recents: [Meal] {
         var seen = Set<String>()
         return store.db.meals.sorted { $0.date > $1.date }.filter { seen.insert($0.name.lowercased()).inserted }.prefix(8).map { $0 }
@@ -52,6 +63,7 @@ struct MealEditor: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) { ForEach(groups, id: \.self) { g in Chip(title: g, selected: meal.group == g) { meal.group = g } } }
                     }
+                    aiButtons
                     searchBar
                     if query.trimmingCharacters(in: .whitespaces).isEmpty { suggestions } else { resultList }
                     Button { manual = true } label: {
@@ -69,8 +81,39 @@ struct MealEditor: View {
                 PortionView(choice: choice, group: meal.group, date: meal.date) { dismiss() }
             }
             .navigationDestination(isPresented: $manual) { ManualMealForm(meal: meal) { dismiss() } }
+            .navigationDestination(item: $plate) { r in PlateAnalysisView(image: r.image, description: r.text, group: meal.group, date: meal.date) { dismiss() } }
+            .fullScreenCover(isPresented: $camera) { CameraPicker { image in camera = false; if let image { plate = PlateRequest(image: image) } }.ignoresSafeArea() }
+            .sheet(isPresented: $describing) { DescribeMealSheet { text in plate = PlateRequest(text: text) } }
+            .onChange(of: libraryItem) { _, item in
+                guard let item else { return }
+                Task { if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) { plate = PlateRequest(image: image) }; libraryItem = nil }
+            }
             .onAppear { focused = true }
             .onChange(of: query) { _, _ in products = []; productIssue = "" }
+        }
+    }
+
+    /// Foto do prato e descrição por texto (IA), bem à vista.
+    private var aiButtons: some View {
+        HStack(spacing: 10) {
+            Button { if UIImagePickerController.isSourceTypeAvailable(.camera) { camera = true } } label: {
+                VStack(spacing: 6) {
+                    Image(systemName: "camera.fill").font(.title2)
+                    Text("Foto do prato").font(.subheadline.weight(.semibold))
+                }.frame(maxWidth: .infinity).padding(.vertical, 16).foregroundStyle(.white)
+                .background(LinearGradient(colors: [accent, Color(red: 0.2, green: 0.62, blue: 0.5)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }.buttonStyle(PressScale())
+            .overlay(alignment: .topTrailing) {
+                PhotosPicker(selection: $libraryItem, matching: .images) { Image(systemName: "photo.on.rectangle").font(.caption.bold()).foregroundStyle(.white).padding(8) }
+                    .accessibilityLabel("Escolher foto da galeria")
+            }
+            Button { describing = true } label: {
+                VStack(spacing: 6) {
+                    Image(systemName: "text.bubble.fill").font(.title2)
+                    Text("Descrever").font(.subheadline.weight(.semibold))
+                }.frame(maxWidth: .infinity).padding(.vertical, 16).foregroundStyle(Tone.lilac.ink)
+                .background(lilac, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }.buttonStyle(PressScale())
         }
     }
 
@@ -88,6 +131,15 @@ struct MealEditor: View {
     }
 
     @ViewBuilder private var suggestions: some View {
+        if let saved = store.db.customFoods, !saved.isEmpty {
+            Text("Seu histórico").font(.headline).foregroundStyle(ink)
+            VStack(spacing: 0) {
+                ForEach(saved.prefix(8), id: \.n) { f in
+                    historyRow(f)
+                    if f.n != saved.prefix(8).last?.n { Divider() }
+                }
+            }.panel()
+        }
         if !recents.isEmpty {
             Text("Recentes").font(.headline).foregroundStyle(ink)
             VStack(spacing: 0) {
@@ -120,10 +172,57 @@ struct MealEditor: View {
         }
     }
 
+    private func historyRow(_ f: FoodItem) -> some View {
+        let portion = f.defaultMeasure
+        let n = Nutrients.per100(f).scaled(grams: portion.g)
+        return row(title: f.n, subtitle: "\(Int(n.kcal.rounded())) kcal · \(portion.n == "g" ? "100 \(f.liquid ? "ml" : "g")" : "\(portion.n)")", symbol: "sparkles") {
+            chosen = FoodChoice(name: f.n, detail: "Do seu histórico", per100: f, defaultGrams: nil)
+        }
+    }
+
+    /// Monta o alimento com a IA (ex.: "café com leite") e abre a quantidade.
+    @MainActor private func buildWithAI() async {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard q.count >= 3, !aiBusy else { return }
+        aiBusy = true; aiIssue = ""
+        defer { aiBusy = false }
+        Gemini.consent = true
+        do {
+            let r = try await FoodAIService.analyze(image: nil, description: q, model: updates.config.aiModel)
+            if r.items.count == 1, let f = r.items.first {
+                let item = f.item
+                chosen = FoodChoice(name: f.name, detail: "Montado pela IA · fica no seu histórico", per100: item, defaultGrams: f.measures.isEmpty ? f.grams : nil)
+            } else if r.items.isEmpty { aiIssue = r.summary.isEmpty ? "A IA não reconheceu. Tente escrever de outro jeito." : r.summary }
+            else { plate = PlateRequest(text: q) }
+        } catch { aiIssue = error.localizedDescription }
+    }
+
     @ViewBuilder private var resultList: some View {
         let list = results
+        let saved = history
+        if !saved.isEmpty {
+            Text("Seu histórico").font(.headline).foregroundStyle(ink)
+            VStack(spacing: 0) {
+                ForEach(saved, id: \.n) { f in historyRow(f); if f.n != saved.last?.n { Divider() } }
+            }.panel()
+        }
+        if Gemini.available && !Store.uiTesting {
+            Button { Task { await buildWithAI() } } label: {
+                HStack(spacing: 12) {
+                    if aiBusy { ProgressView() } else { Image(systemName: "sparkles").foregroundStyle(Tone.lilac.ink) }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Montar “\(query.trimmingCharacters(in: .whitespaces))” com IA").font(.subheadline.weight(.semibold)).foregroundStyle(ink)
+                        Text(aiBusy ? "Calculando calorias e macros…" : "Calorias, macros e medidas como copo, xícara ou copo Stanley").font(.caption).foregroundStyle(muted)
+                    }
+                    Spacer()
+                }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                .background(lilac, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Tone.lilac.ink.opacity(0.35), lineWidth: 1))
+            }.buttonStyle(PressScale()).disabled(aiBusy)
+            if !aiIssue.isEmpty { Text(aiIssue).font(.caption).foregroundStyle(Tone.rose.ink) }
+        }
         if list.isEmpty {
-            Text("Nada encontrado na tabela. Tente outra palavra ou busque em produtos de marca.").font(.subheadline).foregroundStyle(muted)
+            Text("Nada na tabela TACO com esse nome. Use “Montar com IA” acima ou busque em produtos de marca.").font(.subheadline).foregroundStyle(muted)
         } else {
             VStack(spacing: 0) {
                 ForEach(list) { f in
@@ -257,6 +356,7 @@ struct PortionView: View {
                     }.foregroundStyle(ink)
                     Text(isBase ? "Em \(unit.n)." : "\(Self.amount(amount)) × \(unit.n) = \(Self.amount(grams)) \(choice.per100.liquid ? "ml" : "g")").font(.caption).foregroundStyle(muted)
                 }.panel()
+                details
                 Toggle("Salvar nos favoritos", isOn: $favorite).tint(accent).panel()
             }.padding(20).padding(.bottom, 80)
         }
@@ -268,6 +368,20 @@ struct PortionView: View {
         .navigationTitle("Quantidade").navigationBarTitleDisplayMode(.inline)
         .sensoryFeedback(.selection, trigger: unit)
     }
+    /// Demais nutrientes (como no MyFitnessPal), quando conhecidos.
+    @ViewBuilder private var details: some View {
+        let f = choice.per100, r = grams / 100
+        let rows: [(String, String)] = [("Fibras", f.fb.map { "\(Self.amount(($0 * r * 10).rounded() / 10)) g" }), ("Açúcares", f.su.map { "\(Self.amount(($0 * r * 10).rounded() / 10)) g" }),
+                                        ("Gordura saturada", f.sf.map { "\(Self.amount(($0 * r * 10).rounded() / 10)) g" }), ("Sódio", f.na.map { "\(Int(($0 * r).rounded())) mg" })]
+            .compactMap { name, v in v.map { (name, $0) } }
+        if !rows.isEmpty {
+            VStack(spacing: 8) {
+                ForEach(rows, id: \.0) { row in
+                    HStack { Text(row.0).foregroundStyle(muted); Spacer(); Text(row.1).fontWeight(.semibold).foregroundStyle(ink) }.font(.subheadline)
+                }
+            }.panel()
+        }
+    }
     private func macro(_ name: String, _ g: Double, _ tone: Tone) -> some View {
         VStack(spacing: 2) {
             Text("\(Self.amount((g * 10).rounded() / 10)) g").font(.headline).foregroundStyle(tone.ink).contentTransition(.numericText())
@@ -276,9 +390,12 @@ struct PortionView: View {
     }
     private func add() {
         let f = choice.per100
-        let item = Meal(name: choice.name, group: group, date: date, grams: grams, kcal: f.k ?? 0, protein: f.p ?? 0, carbs: f.cb ?? 0, fat: f.f ?? 0, fiber: f.fb)
+        let item = Meal(name: choice.name, group: group, date: date, grams: grams, kcal: f.k ?? 0, protein: f.p ?? 0, carbs: f.cb ?? 0, fat: f.f ?? 0, fiber: f.fb,
+                        sugar: f.su, saturated: f.sf, sodium: f.na)
+        let fromAI = f.c.contains("IA")
         store.save { db in
             db.meals.append(item)
+            if fromAI { db.customFoods = FoodAI.remember(f, in: db.customFoods ?? []) }
             if favorite { var saved = db.favorites ?? []; saved.removeAll { $0.name == item.name }; saved.append(item); db.favorites = saved }
         }
         if store.issue == nil { done() }
