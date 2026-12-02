@@ -27,6 +27,17 @@ struct Today: View {
         if let own=today.first(where:{$0.title.caseInsensitiveCompare(h.role) == .orderedSame || $0.title.caseInsensitiveCompare(h.name) == .orderedSame}){return own}
         let title=names[h.role] ?? h.role
         if let mapped=today.first(where:{$0.title.caseInsensitiveCompare(title) == .orderedSame}){return mapped}
+        let role=FoodSearch.normalize(h.role)
+        let meals=Set((store.db.lifePlan?.meals ?? []).map{FoodSearch.normalize($0.title)})
+        let mealSlots=today.filter{meals.contains(FoodSearch.normalize($0.title)) || ["cafe da manha","almoco","jantar","lanche"].contains{FoodSearch.normalize($0.title).contains($0)}}
+        // Alimentação: a próxima refeição ainda não registrada (ou a primeira do dia).
+        if role.contains("aliment") || role.contains("refei") {
+            let done=d.count(h)
+            return mealSlots.indices.contains(done) ? mealSlots[done] : mealSlots.last
+        }
+        // Água: começa ao acordar. Café: junto do café da manhã.
+        if role.contains("agua") { return today.first{$0.title=="Água e cama"} ?? today.first }
+        if role.hasPrefix("cafe") { return mealSlots.first{FoodSearch.normalize($0.title).contains("cafe")} ?? today.first{$0.title=="Água e cama"} }
         // Academia/treino: o bloco de treino da agenda, seja qual for o nome.
         if ["academia","treino","musculação"].contains(h.role.lowercased()) {
             return today.first{ let t=FoodSearch.normalize($0.title); return t.contains("academia") || t.contains("treino") || t.contains("musculacao") }
