@@ -128,6 +128,7 @@ import BackgroundTasks
                     await updates.check()
                     if updates.pending != nil { updates.presented = true }
                     updates.notifyIfNew(appOpen: true); updates.clearReminderIfCurrent()
+                    if !Store.uiTesting { await HealthSync.shared.sync(into: store) }
                     if let u = updates.pending { Inbox.shared.add(id: "update.\(u.build)", title: "Medellin \(u.version) disponível", body: u.notes.first ?? "Confira as novidades desta versão.", route: "updates") }
                     GroupService.shared.configure(updates.config)
                     GroupService.shared.scheduleSync(store.db)

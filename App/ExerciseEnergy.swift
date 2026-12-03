@@ -24,7 +24,10 @@ enum ExerciseEnergy {
         let extras = (db.extras ?? []).map { e in
             ExerciseBurn(id: "e" + e.id.uuidString, date: e.date, title: (e.emoji.map { $0 + " " } ?? "") + e.title, detail: "\(e.minutes) min" + (e.intensity.map { " · \($0)" } ?? ""), kcal: e.kcal ?? 0, kind: .extra)
         }
-        return (runs + gym + extras).sorted { $0.date > $1.date }
+        let watch = (db.watchWorkouts ?? []).map { w in
+            ExerciseBurn(id: "h" + w.id, date: w.start, title: "⌚️ " + w.kind, detail: "\(w.minutes) min" + (w.avgHeartRate.map { " · \($0) bpm" } ?? "") + (w.source.map { " · \($0)" } ?? ""), kcal: w.kcal ?? 0, kind: w.kind == "Musculação" ? .gym : .extra)
+        }
+        return (runs + gym + extras + watch).sorted { $0.date > $1.date }
     }
     /// Média diária de exercício nos 7 dias antes de `day` (hoje não entra, para a meta não mudar no meio do dia).
     /// Nos primeiros dias de uso divide pelos dias que existem.

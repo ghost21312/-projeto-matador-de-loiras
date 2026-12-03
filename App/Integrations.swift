@@ -20,6 +20,7 @@ struct IntegrationsView: View {
                             on: account.signedIn)
                     }.buttonStyle(.plain)
                 }
+                group("Saúde e relógio") { HealthCard() }
                 group("Música") { spotifyCard }
                 group("Apple") {
                     ForEach(Permission.available) { p in

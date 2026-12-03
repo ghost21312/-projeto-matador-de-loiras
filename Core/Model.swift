@@ -112,6 +112,9 @@ struct Database: Codable {
     var fasts: [FastingSession]?
     /// Meta semanal de corrida (km).
     var weeklyRunKm: Double?
+    /// Do Apple Saúde (relógio/pulseira): noites de sono e treinos que não foram feitos pelo app.
+    var sleepNights: [SleepNight]?
+    var watchWorkouts: [WatchWorkout]?
     /// Metas de nutrição calculadas no onboarding (kcal e macros).
     var nutritionPlan: NutritionPlanData?
     var focusSessions: [FocusSession]?
