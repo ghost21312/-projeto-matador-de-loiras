@@ -51,7 +51,8 @@ struct HabitChoice: Codable, Equatable, Identifiable {
     var area: Int
     var days: [Int]
     var limit: Bool
-    enum CodingKeys: String, CodingKey { case name, symbol, unit, goal, area, days, limit }
+    var perWeek: Int? = nil
+    enum CodingKeys: String, CodingKey { case name, symbol, unit, goal, area, days, limit, perWeek }
     init(name: String, symbol: String = "checkmark.circle", unit: String = "vez", goal: Int = 1, area: Int = 1, days: [Int] = Array(1...7), limit: Bool = false) {
         self.name = name; self.symbol = symbol; self.unit = unit; self.goal = goal; self.area = area; self.days = days; self.limit = limit
     }
@@ -64,6 +65,9 @@ struct HabitChoice: Codable, Equatable, Identifiable {
         area = try c.decodeIfPresent(Int.self, forKey: .area) ?? 1
         days = try c.decodeIfPresent([Int].self, forKey: .days) ?? Array(1...7)
         limit = try c.decodeIfPresent(Bool.self, forKey: .limit) ?? false
+        perWeek = (try? c.decodeIfPresent(Int.self, forKey: .perWeek)).flatMap { $0 }.map { max(1, min($0, 7)) }
+        // "1x por semana" sem dia fixo: aparece em qualquer dia até cumprir.
+        if let n = perWeek, n < 7 { days = Array(1...7); goal = 1 } else { perWeek = nil }
     }
 }
 
@@ -194,7 +198,7 @@ enum PlanBuilder {
             let days = Array(Set(choice.days.filter { (1...7).contains($0) })).sorted()
             list.append(Habit(name: name, symbol: choice.symbol.isEmpty ? "checkmark.circle" : choice.symbol,
                               unit: choice.unit.isEmpty ? "vez" : choice.unit, goal: max(1, min(choice.goal, 1000)),
-                              area: max(0, min(choice.area, 5)), weekdays: days.isEmpty ? Array(1...7) : days, limit: choice.limit))
+                              area: max(0, min(choice.area, 5)), weekdays: days.isEmpty ? Array(1...7) : days, limit: choice.limit, perWeek: choice.perWeek))
         }
         return list
     }

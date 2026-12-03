@@ -101,6 +101,67 @@ struct AssistantProposal: Codable, Equatable {
     var ops: [AssistantOp]?
     /// type "start": emoji da atividade livre que começa agora.
     var emoji: String?
+    enum CodingKeys: String, CodingKey { case type, extra, title, blocks, habits, routines, days, remove, ops, emoji }
+}
+
+extension AssistantProposal {
+    /// Tolerante: um bloco ou hábito malformado não derruba a proposta inteira. Bloco sem horário
+    /// (ex.: "sair com amigos 1x por semana") vira hábito em vez de sumir.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        type = (try? c.decode(String.self, forKey: .type)) ?? "routine"
+        extra = try? c.decodeIfPresent(AssistantExtra.self, forKey: .extra)
+        title = try? c.decodeIfPresent(String.self, forKey: .title)
+        routines = try? c.decodeIfPresent([AssistantRoutine].self, forKey: .routines)
+        days = try? c.decodeIfPresent(Int.self, forKey: .days)
+        remove = try? c.decodeIfPresent([String].self, forKey: .remove)
+        ops = (try? c.decodeIfPresent([Lossy<AssistantOp>].self, forKey: .ops))?.compactMap(\.value)
+        emoji = try? c.decodeIfPresent(String.self, forKey: .emoji)
+        var habitList = (try? c.decodeIfPresent([Lossy<HabitChoice>].self, forKey: .habits))?.compactMap(\.value) ?? []
+        var blockList: [AssistantBlock] = []
+        for raw in (try? c.decodeIfPresent([Lossy<LooseBlock>].self, forKey: .blocks))?.compactMap(\.value) ?? [] {
+            if let b = raw.block { blockList.append(b) } else if let h = raw.habit { habitList.append(h) }
+        }
+        blocks = blockList.isEmpty ? ((try? c.decodeIfPresent([AssistantBlock].self, forKey: .blocks)) ?? nil) : blockList
+        habits = habitList.isEmpty ? nil : habitList
+    }
+}
+
+/// Decodifica um item de lista sem derrubar a lista se ele vier errado.
+struct Lossy<T: Decodable>: Decodable {
+    var value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+}
+
+/// Bloco como a IA às vezes manda: horário em texto ("19:30"), sem duração ou sem horário.
+private struct LooseBlock: Decodable {
+    var block: AssistantBlock?
+    var habit: HabitChoice?
+    enum K: String, CodingKey { case title, start, duration, days, alarm, emoji, date, perWeek }
+    init(from decoder: Decoder) throws {
+        if let b = try? AssistantBlock(from: decoder) { block = b; return }
+        let c = try decoder.container(keyedBy: K.self)
+        let title = (try? c.decode(String.self, forKey: .title)) ?? ""
+        guard !title.isEmpty else { return }
+        let days = (try? c.decodeIfPresent([Int].self, forKey: .days)) ?? nil
+        var start: Int? = (try? c.decodeIfPresent(Int.self, forKey: .start)) ?? nil
+        if start == nil, let text = (try? c.decodeIfPresent(String.self, forKey: .start)) ?? nil {
+            let parts = text.split(whereSeparator: { $0 == ":" || $0 == "h" }).compactMap { Int($0) }
+            if let h = parts.first, (0..<24).contains(h) { start = h * 60 + (parts.count > 1 ? parts[1] : 0) }
+        }
+        if let start {
+            let duration = ((try? c.decodeIfPresent(Int.self, forKey: .duration)) ?? nil) ?? 60
+            block = AssistantBlock(title: title, start: start, duration: max(5, duration), days: days ?? Array(1...7),
+                                   alarm: (try? c.decodeIfPresent(Bool.self, forKey: .alarm)) ?? nil,
+                                   emoji: (try? c.decodeIfPresent(String.self, forKey: .emoji)) ?? nil,
+                                   date: (try? c.decodeIfPresent(String.self, forKey: .date)) ?? nil)
+        } else {
+            var h = HabitChoice(name: title, days: days ?? Array(1...7))
+            if let n = (try? c.decodeIfPresent(Int.self, forKey: .perWeek)) ?? nil, n < 7 { h.perWeek = max(1, n); h.days = Array(1...7) }
+            else if let d = days, !d.isEmpty, d.count < 7 { h.perWeek = nil }
+            habit = h
+        }
+    }
 }
 
 /// Como a pessoa disse que está (fim do check-in).
@@ -174,7 +235,7 @@ enum Assistant {
     Sempre responda só com JSON: {"reply":"sua mensagem","proposal":null ou objeto}.
     Rotina: quando souber o que, que horas e quais dias, mande
     {"type":"routine","title":"resumo curto","blocks":[{"title":"Corrida","start":minutos desde 00:00,"duration":minutos,"days":[1=domingo … 7=sábado],"alarm":true|false,"emoji":"🏃"}],
-     "habits":[{"name":"...","symbol":"SF Symbol","unit":"vez|copos|min|páginas","goal":número,"area":0-5,"days":[...],"limit":false}]}
+     "habits":[{"name":"...","symbol":"SF Symbol","unit":"vez|copos|min|páginas","goal":número,"area":0-5,"days":[...],"limit":false,"perWeek":N opcional}]}
     Compromisso de um dia só (corte no barbeiro, médico, reunião): use um block com "date":"aaaa-mm-dd" (calcule a partir de Hoje do contexto) e "days":[].
     Remover/apagar/tirar algo da rotina (ex.: "apaga o teste"): mande {"type":"remove","title":"resumo","remove":["nome exato como está na agenda ou nos hábitos"]}.
     Mudar algo que já existe: mande {"type":"edit","title":"resumo","ops":[...]} com uma ou mais operações, cada uma com "summary" (frase curta do que muda) e "target" (nome atual exato, do contexto):
@@ -199,6 +260,11 @@ enum Assistant {
     Use os nomes exatamente como aparecem no contexto. Se o pedido for ambíguo (dois itens parecidos), pergunte antes.
     Nunca diga que adicionou, mudou ou apagou algo sem mandar a proposta correspondente: só o card faz a mudança.
     Use blocks para coisas com horário; habits para metas sem horário (ex.: beber 8 copos de água). Faltou horário ou dias? Pergunte antes (sem proposal).
+    Frequência sem dia fixo ("1x por semana", "3 vezes por semana", "sair com amigos uma vez na semana"): NÃO pergunte horário;
+    mande habits com "perWeek":N (ex.: {"name":"Sair com amigos","symbol":"person.3.fill","unit":"vez","goal":1,"area":4,"perWeek":1}).
+    "Todo dia" sem horário: habits com "days":[1,2,3,4,5,6,7] e sem perWeek. Dias fixos ("terça e quinta") sem horário: habits com esses "days".
+    Se a pessoa pede para pôr de volta algo que já existiu (apagado ou desligado), mande a proposal do mesmo jeito: o app religa.
+    NUNCA diga "adicionei", "coloquei" ou "pronto" sem mandar a proposal correspondente no mesmo JSON: quem aplica é o app, quando a pessoa confirma.
     Treino: peça para a pessoa descrever a divisão e cada dia (exercícios, séries, repetições, carga). Revise e PERGUNTE o que faltar
     (ex.: "não disse as séries do crucifixo: são 3x12 mesmo?"), sugerindo um padrão. Só quando estiver completo, mande
     {"type":"workout","title":"nome do treino (ex.: PPL do Theo)","days":treinos por semana,
@@ -281,6 +347,12 @@ enum Assistant {
     }
 
     /// Junta a proposta de rotina nas respostas do onboarding (substitui blocos com o mesmo nome).
+    /// Resposta que afirma ter mexido na rotina ("adicionei", "coloquei"...). Sem proposal, nada mudou de verdade.
+    static func claimsChange(_ text: String) -> Bool {
+        let t = FoodSearch.normalize(text)
+        return ["adicionei", "coloquei", "inclui ", "acrescentei", "agendei", "ja esta na sua rotina", "ja esta no seu", "deixei marcado", "programei"].contains { t.contains($0) }
+    }
+
     static func apply(_ p: AssistantProposal, to original: LifePlanAnswers) -> LifePlanAnswers {
         var a = original
         let gone = Set((p.remove ?? []).map(FoodSearch.normalize))

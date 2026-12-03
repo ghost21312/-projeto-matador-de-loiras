@@ -8,7 +8,7 @@ final class FoodTests: XCTestCase {
     }()
 
     func testDatabaseLoads() {
-        XCTAssertEqual(foods.count, 597)
+        XCTAssertEqual(foods.count, 598)
         XCTAssertGreaterThan(foods.filter { !$0.m.isEmpty }.count, 200)
     }
     func testSearchIgnoresAccentsAndRanksPrefix() {
@@ -29,5 +29,19 @@ final class FoodTests: XCTestCase {
         XCTAssertEqual(rice.defaultMeasure.n, "porção (Guia Alimentar)")
         let egg = try XCTUnwrap(foods.first { $0.n.hasPrefix("Ovo, de galinha, inteiro, cozido") })
         XCTAssertEqual(egg.m.first { $0.n == "unidade" }?.g, 45)
+    }
+}
+
+extension FoodTests {
+    func testLabelCheckCatchesWrongMilk() throws {
+        let milk = try XCTUnwrap(LabelCheck.reference(for: "Leite integral", in: foods))
+        XCTAssertEqual(milk.n, "Leite, de vaca, integral")
+        // Rótulo errado (112 kcal e 23,6 g de carboidrato por 100 g) não é leite integral.
+        XCTAssertNotNil(LabelCheck.warning(kcal: 112, carbs: 23.6, protein: 2.4, fat: 1.2, reference: milk))
+        XCTAssertNil(LabelCheck.warning(kcal: 60, carbs: 4.7, protein: 3.2, fat: 3.3, reference: milk))
+        // Copo de 240 ml + 2 fatias: café da manhã de ~270 kcal, longe de 790.
+        let bread = try XCTUnwrap(LabelCheck.reference(for: "Pão de forma", in: foods))
+        XCTAssertTrue(bread.n.hasPrefix("Pão"))
+        XCTAssertEqual(Nutrients.per100(milk).scaled(grams: 240).kcal + Nutrients.per100(bread).scaled(grams: 50).kcal, 266, accuracy: 15)
     }
 }

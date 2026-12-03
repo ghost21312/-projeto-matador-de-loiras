@@ -204,7 +204,16 @@ struct AssistantView: View {
             if let a = FreeActivityCenter.shared.current { turns[0].text += "\nAtividade livre em andamento: \(a.title) desde \(a.start.formatted(date: .omitted, time: .shortened))" }
             do {
                 let raw = try await Gemini.generate(model: updates.config.aiModel, system: Assistant.system + (checkIn ? "\n" + Assistant.checkIn : ""), turns: turns)
-                let reply = (try? JSONDecoder().decode(AssistantReply.self, from: Gemini.cleanJSON(raw))) ?? AssistantReply(reply: raw, proposal: nil)
+                let system = Assistant.system + (checkIn ? "\n" + Assistant.checkIn : "")
+                var reply = (try? JSONDecoder().decode(AssistantReply.self, from: Gemini.cleanJSON(raw))) ?? AssistantReply(reply: raw, proposal: nil)
+                // Disse que colocou mas não mandou a mudança: pede de novo, uma vez, já com a proposal.
+                if reply.proposal == nil, Assistant.claimsChange(reply.reply) {
+                    var retry = turns
+                    retry.append(.init(role: "model", text: raw))
+                    retry.append(.init(role: "user", text: "Você disse que mudou a rotina, mas não mandou a proposal. Repita a resposta com o JSON completo, incluindo \"proposal\" (hábito sem horário/N vezes por semana vai em habits com perWeek)."))
+                    if let raw2 = try? await Gemini.generate(model: updates.config.aiModel, system: system, turns: retry),
+                       let r2 = try? JSONDecoder().decode(AssistantReply.self, from: Gemini.cleanJSON(raw2)), r2.proposal != nil { reply = r2 }
+                }
                 withAnimation(.spring(duration: 0.4)) { messages.append(ChatMessage(mine: false, text: reply.reply, proposal: reply.proposal)) }
                 if let feeling = reply.feeling {
                     store.save { $0.checkins = Array((($0.checkins ?? []) + [feeling.record()]).suffix(120)) }
@@ -298,13 +307,23 @@ struct AssistantView: View {
             db.slots.append(contentsOf: oneOff)
             if let plan = db.lifePlan {
                 PersonalMigration.rebuild(&db, answers: Assistant.apply(p, to: plan), alarms: alarms)
+                // Pediu de novo = quer ver de novo: religa o que estava desligado e garante que existe.
+                let wanted = Set(((p.habits ?? []).map(\.name) + (p.blocks ?? []).map(\.title)).map(FoodSearch.normalize))
+                for i in db.habits.indices where wanted.contains(FoodSearch.normalize(db.habits[i].name)) {
+                    db.habits[i].enabled = true
+                    if let h = p.habits?.first(where: { FoodSearch.normalize($0.name) == FoodSearch.normalize(db.habits[i].name) }) { db.habits[i].perWeek = h.perWeek }
+                }
+                for h in p.habits ?? [] where !db.habits.contains(where: { FoodSearch.normalize($0.name) == FoodSearch.normalize(h.name) }) {
+                    db.apply(Habit(name: h.name, symbol: h.symbol, unit: h.unit, goal: h.goal, area: h.area, weekdays: h.days, limit: h.limit, perWeek: h.perWeek))
+                }
+                PersonalMigration.refreshToday(&db)
             } else {
                 for b in p.blocks ?? [] where b.oneOffDate == nil {
                     db.slots.append(Slot(title: b.title, start: b.start, duration: b.duration, days: b.days, remind: true, alarm: b.alarm))
                     db.apply(Habit(name: b.title, symbol: PlanBuilder.activitySymbol(b.title), unit: "feito", goal: 1, area: PlanBuilder.activityArea(b.title), weekdays: b.days))
                 }
                 for h in p.habits ?? [] {
-                    db.apply(Habit(name: h.name, symbol: h.symbol, unit: h.unit, goal: h.goal, area: h.area, weekdays: h.days, limit: h.limit))
+                    db.apply(Habit(name: h.name, symbol: h.symbol, unit: h.unit, goal: h.goal, area: h.area, weekdays: h.days, limit: h.limit, perWeek: h.perWeek))
                 }
             }
         }

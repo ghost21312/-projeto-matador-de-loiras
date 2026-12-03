@@ -16,6 +16,9 @@ struct Habit: Codable, Identifiable, Equatable {
     var enabled = true
     /// Horário rígido: só pontua cheio se marcado perto do horário da agenda (ex.: acordar, dormir).
     var strictTime: Bool?
+    /// "N vezes por semana, qualquer dia" (ex.: sair com amigos 1x/semana). Aparece até bater a meta da semana
+    /// e só conta ponto no dia em que é feito (não tira ponto nos outros dias).
+    var perWeek: Int?
 }
 struct Entry: Codable, Identifiable {
     var id = UUID()
@@ -33,7 +36,7 @@ struct Day: Codable {
     var reduced = false
     func count(_ h: Habit) -> Int { entries.filter { $0.habit == h.id }.map(\.quantity).reduce(0,+) }
     func target(_ h: Habit) -> Int { reduced && !h.limit ? max(1,h.goal/2) : h.goal }
-    var scored: [Habit] { plan.filter { !$0.limit } }
+    var scored: [Habit] { plan.filter { !$0.limit && ($0.perWeek == nil || count($0) > 0) } }
     var earned: Double { scored.reduce(0) { $0 + $1.weight * min(1,Double(count($1))/Double(max(1,target($1)))) } }
     var possible: Double { scored.map(\.weight).reduce(0,+) }
 }
@@ -195,4 +198,25 @@ struct CheckIn: Codable, Equatable, Identifiable {
     var motivation: Int?
     var summary: String
     var struggle: String?
+}
+
+
+extension Database {
+    /// Quantas vezes o hábito foi feito na semana da data.
+    func weekCount(_ h: Habit, on date: Date, calendar: Calendar = .current) -> Int {
+        guard let week = calendar.dateInterval(of: .weekOfYear, for: date) else { return 0 }
+        var n = 0
+        var d = week.start
+        while d < week.end {
+            if let stored = days[Database.key(d, calendar)] { n += stored.entries.filter { $0.habit == h.id }.map(\.quantity).reduce(0, +) }
+            guard let next = calendar.date(byAdding: .day, value: 1, to: d) else { break }
+            d = next
+        }
+        return n
+    }
+    /// Hábito semanal já cumprido em outro dia da semana some de Hoje.
+    func visible(_ h: Habit, on date: Date, calendar: Calendar = .current) -> Bool {
+        guard let n = h.perWeek else { return true }
+        return day(date, calendar: calendar).count(h) > 0 || weekCount(h, on: date, calendar: calendar) < n
+    }
 }

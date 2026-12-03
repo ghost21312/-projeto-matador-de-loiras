@@ -58,4 +58,36 @@ final class AssistantTests: XCTestCase {
         let plain = try JSONDecoder().decode(AssistantReply.self, from: Data(#"{"reply":"oi"}"#.utf8))
         XCTAssertNil(plain.feeling)
     }
+
+    func testWeeklyHabitSurvivesMalformedBlocks() throws {
+        let json = #"{"reply":"Bora!","proposal":{"type":"routine","blocks":[{"title":"Sair com amigos","days":[1,2,3,4,5,6,7],"perWeek":1},{"title":"Corrida","start":"6:30","days":[2,4]}],"habits":[{"name":"Ler","perWeek":3},{"name":"Água","goal":8,"unit":"copos"}]}}"#
+        let r = try JSONDecoder().decode(AssistantReply.self, from: Data(json.utf8))
+        let p = try XCTUnwrap(r.proposal)
+        XCTAssertEqual(p.blocks?.map(\.title), ["Corrida"])
+        XCTAssertEqual(p.blocks?.first?.start, 390)
+        let friends = try XCTUnwrap(p.habits?.first { $0.name == "Sair com amigos" })
+        XCTAssertEqual(friends.perWeek, 1)
+        XCTAssertEqual(p.habits?.first { $0.name == "Ler" }?.perWeek, 3)
+        XCTAssertNil(p.habits?.first { $0.name == "Água" }?.perWeek)
+        XCTAssertTrue(Assistant.claimsChange("Prontinho, adicionei sair com amigos 1x por semana!"))
+        XCTAssertFalse(Assistant.claimsChange("Que horas você quer correr?"))
+    }
+
+    func testWeeklyHabitScoresOnlyWhenDoneAndHidesAfterGoal() throws {
+        var db = Database()
+        let h = Habit(name: "Sair com amigos", symbol: "person.3.fill", unit: "vez", goal: 1, area: 4, perWeek: 1)
+        db.habits = [h]
+        var cal = Calendar(identifier: .gregorian); cal.firstWeekday = 1
+        let mon = cal.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 12))!
+        let wed = cal.date(byAdding: .day, value: 2, to: mon)!
+        var day = Day(plan: [h])
+        XCTAssertTrue(day.scored.isEmpty)               // não fazer hoje não tira ponto
+        XCTAssertTrue(db.visible(h, on: mon, calendar: cal))
+        day.entries.append(Entry(habit: h.id, time: mon, quantity: 1))
+        XCTAssertEqual(day.scored.count, 1)             // fez: conta
+        db.days[Database.key(mon, cal)] = day
+        XCTAssertEqual(db.weekCount(h, on: wed, calendar: cal), 1)
+        XCTAssertFalse(db.visible(h, on: wed, calendar: cal))   // meta da semana batida: some nos outros dias
+        XCTAssertTrue(db.visible(h, on: mon, calendar: cal))
+    }
 }

@@ -67,3 +67,27 @@ enum FoodSearch {
             .prefix(limit).map(\.0)
     }
 }
+
+/// Confere um rótulo (por 100 g) contra o alimento parecido da TACO: pega produto errado ou rótulo digitado errado.
+enum LabelCheck {
+    static func reference(for name: String, in items: [FoodItem]) -> FoodItem? {
+        let q = FoodSearch.normalize(name)
+        let words = q.split(separator: " ").filter { $0.count > 2 && !["com", "sem", "uht", "zero"].contains($0) }.prefix(3).joined(separator: " ")
+        // "leite integral" não é "leite integral em pó": só aceita pó/condensado se a pessoa escreveu.
+        let extras = ["po", "condensado", "cru", "crua"].filter { !q.split(separator: " ").contains(Substring($0)) }
+        return FoodSearch.search(words, in: items, limit: 10).first { item in
+            let parts = FoodSearch.normalize(item.n).split(whereSeparator: { $0 == " " || $0 == "," }).map(String.init)
+            return !extras.contains { parts.contains($0) }
+        }
+    }
+    /// Nil se o rótulo bate com a referência; senão, um aviso curto.
+    static func warning(kcal: Double, carbs: Double, protein: Double, fat: Double, reference r: FoodItem) -> String? {
+        guard let rk = r.k else { return nil }
+        let kcalOff = abs(kcal - rk) > max(40, rk * 0.4)
+        let carbsOff = abs(carbs - (r.cb ?? carbs)) > max(8, (r.cb ?? 0) * 0.6)
+        let fatOff = abs(fat - (r.f ?? fat)) > max(6, (r.f ?? 0) * 0.8)
+        guard kcalOff || carbsOff || fatOff else { return nil }
+        return "Esse rótulo não parece \(r.n): a tabela TACO dá \(Int(rk.rounded())) kcal, \(fmt(r.cb)) g de carboidrato e \(fmt(r.f)) g de gordura por 100 g. Pode ser outro produto (ex.: bebida achocolatada) ou valor digitado errado."
+    }
+    private static func fmt(_ v: Double?) -> String { String(format: "%.1f", v ?? 0).replacingOccurrences(of: ".", with: ",") }
+}

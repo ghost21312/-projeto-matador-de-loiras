@@ -169,7 +169,8 @@ struct Today: View {
                 Button(h.name){history=h}.font(.headline).foregroundStyle(ink)
                 HStack(spacing:6){
                     if let slot=relatedSlot(h){Text(slot.clock).monospacedDigit();Text("·")}
-                    Text("\(d.count(h))/\(d.target(h)) \(h.unit)").contentTransition(.numericText())
+                    if let n=h.perWeek { Text("\(store.db.weekCount(h,on:date))/\(n) na semana").contentTransition(.numericText()) }
+                    else { Text("\(d.count(h))/\(d.target(h)) \(h.unit)").contentTransition(.numericText()) }
                 }.font(.subheadline).foregroundStyle(muted)
                 if !h.limit { Text("vale \(worth(h)) pts").font(.caption2.weight(.semibold)).foregroundStyle(accentInk.opacity(0.8)) }
                 if h.role=="Água" || h.limit{
@@ -231,7 +232,7 @@ struct Today: View {
                         Button("Ver tudo"){withAnimation{router.pendingOnly=false}}.font(.subheadline) }.panel(mint.opacity(0.5))
                 }
                 ForEach(router.pendingOnly ? [false] : [false,true],id:\.self) { done in
-                    let items=d.plan.filter { (!$0.limit && d.count($0)>=d.target($0)) == done }
+                    let items=d.plan.filter { store.db.visible($0,on:date) && (!$0.limit && d.count($0)>=d.target($0)) == done }
                         .enumerated().sorted { (sortKey($0.element),$0.offset) < (sortKey($1.element),$1.offset) }.map(\.element)
                     if done && !items.isEmpty {Text("Concluídos").font(.subheadline.weight(.semibold)).foregroundStyle(muted).padding(.top,10).padding(.leading,4)}
                     if !done {

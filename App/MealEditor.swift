@@ -167,7 +167,7 @@ struct MealEditor: View {
             VStack(spacing: 8) {
                 IconBadge(symbol: "fork.knife", tone: .green, size: 48)
                 Text("Digite o nome do alimento").font(.headline).foregroundStyle(ink)
-                Text("São 597 alimentos brasileiros, com medidas como colher, xícara e unidade.").font(.subheadline).foregroundStyle(muted).multilineTextAlignment(.center)
+                Text("São 598 alimentos brasileiros, com medidas como colher, xícara e unidade.").font(.subheadline).foregroundStyle(muted).multilineTextAlignment(.center)
             }.frame(maxWidth: .infinity).padding(.vertical, 20)
         }
     }
@@ -407,6 +407,7 @@ struct ManualMealForm: View {
     @EnvironmentObject var store: Store
     @State var meal: Meal
     var done: () -> Void
+    private var reference: FoodItem? { meal.name.count < 3 ? nil : LabelCheck.reference(for: meal.name, in: FoodDB.all) }
     func field(_ title: String, _ value: Binding<Double>) -> some View {
         LabeledContent(title) { TextField(title, value: value, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing) }
     }
@@ -416,8 +417,29 @@ struct ManualMealForm: View {
             FoodLookup(meal: $meal)
             TextField("Alimento", text: $meal.name)
             if !meal.name.isEmpty { Button("Favoritar alimento") { store.save { db in var saved = db.favorites ?? []; saved.removeAll { $0.name == meal.name }; saved.append(meal); db.favorites = saved } } }
-            field("Quantidade (g)", $meal.grams)
+            field("Quantidade (g ou ml)", $meal.grams)
+            if let ref = reference, !ref.m.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(ref.m.prefix(5), id: \.self) { m in
+                            Button("\(m.n) · \(Int(m.g))") { meal.grams = m.g }.font(.caption.weight(.semibold)).buttonStyle(.bordered)
+                        }
+                    }
+                }
+            }
             Section("Rótulo por 100 g") { field("Energia (kcal)", $meal.kcal); field("Proteínas (g)", $meal.protein); field("Carboidratos (g)", $meal.carbs); field("Gorduras (g)", $meal.fat) }
+            if meal.kcal > 0, let ref = reference, let warning = LabelCheck.warning(kcal: meal.kcal, carbs: meal.carbs, protein: meal.protein, fat: meal.fat, reference: ref) {
+                Section {
+                    Label(warning, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange)
+                    Button("Usar valores da tabela (\(ref.n))") {
+                        meal.kcal = ref.k ?? 0; meal.protein = ref.p ?? 0; meal.carbs = ref.cb ?? 0; meal.fat = ref.f ?? 0; meal.fiber = ref.fb
+                    }
+                }
+            }
+            Section {
+                LabeledContent("Total desta porção") { Text("\(Int((meal.kcal * meal.grams / 100).rounded())) kcal").bold() }
+                if meal.grams > 350 { Text("\(Int(meal.grams)) g/ml é bastante: um copo comum tem ~240 ml e uma fatia de pão ~25 g.").font(.caption).foregroundStyle(.orange) }
+            }
             Button("Salvar") { store.save { $0.meals.removeAll { $0.id == meal.id }; $0.meals.append(meal) }; if store.issue == nil { done() } }
                 .disabled(meal.name.isEmpty || !(0.01...100000).contains(meal.grams) || ![meal.kcal, meal.protein, meal.carbs, meal.fat].allSatisfy { (0...10000).contains($0) })
         }.softBackground().navigationTitle("Cadastrar manualmente")
