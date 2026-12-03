@@ -26,4 +26,26 @@ final class FoodAITests: XCTestCase {
         XCTAssertEqual(FoodAI.saved("cafe com leite", in: list).first?.n, "Café com leite")
         XCTAssertTrue(FoodAI.request(description: "café", correction: "é sem açúcar", previous: nil).contains("Correção"))
     }
+
+    func testChickenFromPhotoIsCheckedAgainstTACO() {
+        let table = [
+            FoodItem(id: 1, n: "Frango, peito, sem pele, grelhado", c: "Carnes e derivados", k: 159, p: 32, cb: 0, f: 2.5, fb: nil, m: []),
+            FoodItem(id: 2, n: "Frango, peito, com pele, assado", c: "Carnes e derivados", k: 212, p: 33.4, cb: 0, f: 7.6, fb: nil, m: []),
+        ]
+        // IA exagerou a proteína por 100 g e a porção (como o "filé com 50 g de proteína").
+        let ai = AIMealResult(summary: "Filé de frango", items: [AIFood(name: "Filé de frango grelhado", grams: 220, kcal: 190, protein: 40, carbs: 0, fat: 4)])
+        let r = FoodAI.checked(ai, table: table, typedAmounts: false)
+        XCTAssertEqual(r.items[0].protein, 32)   // valor da TACO (sem pele)
+        XCTAssertEqual(r.items[0].kcal, 159)
+        XCTAssertNotNil(r.items[0].note)          // porção de 220 g pede conferência
+        // Quantidade digitada pela pessoa não é questionada; valor certo não é trocado.
+        let ok = FoodAI.checked(AIMealResult(summary: "", items: [AIFood(name: "Peito de frango grelhado", grams: 120, kcal: 160, protein: 31.5, carbs: 0, fat: 2.6)]), table: table, typedAmounts: true)
+        XCTAssertEqual(ok.items[0].protein, 31.5)
+        XCTAssertNil(ok.items[0].note)
+    }
+    func testCaloriesFollowMacros() {
+        let ai = AIMealResult(summary: "", items: [AIFood(name: "Arroz branco cozido", grams: 100, kcal: 400, protein: 2.5, carbs: 28, fat: 0.2)])
+        let r = FoodAI.checked(ai, table: [], typedAmounts: true)
+        XCTAssertEqual(r.items[0].kcal, 124)      // 4×2,5 + 4×28 + 9×0,2 = 123,8
+    }
 }

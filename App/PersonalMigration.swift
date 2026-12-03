@@ -61,6 +61,8 @@ enum PersonalMigration {
         // 1.0.21: meta automática que acompanha o exercício. Só fica fixa quem digitou um valor bem diferente do plano.
         if !defaults.bool(forKey: "mdl.energy.v3") {
             if let k = db.kcalGoal, let p = db.nutritionPlan, abs(Int(k) - p.kcal) > 300 { db.kcalManual = true }
+            // Regras do MyFitnessPal (−550 para 0,5 kg/semana; macros 50/20/30).
+            if let p = db.nutritionPlan { db.nutritionPlan = p.recalculated(); if db.kcalManual != true { db.kcalGoal = Double(p.recalculated().kcal) } }
             defaults.set(true, forKey: "mdl.energy.v3")
             changed = true
         }

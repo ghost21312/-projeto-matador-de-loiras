@@ -132,7 +132,7 @@ final class DailyFlow: XCTestCase {
         tap(app.buttons["Fechar"])
 
         app.tabBars.buttons["Nutrição"].tap()
-        XCTAssertTrue(app.staticTexts["de 2.390 kcal"].waitForExistence(timeout: 6), "meta calórica do onboarding")
+        XCTAssertTrue(app.staticTexts["de 2.370 kcal"].waitForExistence(timeout: 6), "meta calórica do onboarding")
         capture("Nutrição · Hoje")
         // Busca de alimentos (TACO): "arroz" → colher de sopa → adicionar.
         tap(app.buttons["Adicionar refeição"].firstMatch, "Adicionar refeição")

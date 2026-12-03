@@ -10,7 +10,9 @@ enum FoodAIService {
         func run(_ m: String?) async throws -> AIMealResult {
             let raw = try await Gemini.generate(model: m, system: FoodAI.system, turns: [.init(role: "user", text: text)], images: images)
             guard let result = try? JSONDecoder().decode(AIMealResult.self, from: Gemini.cleanJSON(raw)) else { throw Gemini.Failure.invalid }
-            return result
+            // Confere com a TACO e marca porções fora do comum (a IA erra mais na quantidade que no alimento).
+            let typed = [description, correction].compactMap { $0 }.joined().contains { $0.isNumber }
+            return FoodAI.checked(result, table: FoodDB.all, typedAmounts: typed)
         }
         do { return try await run(visionModel) }
         catch Gemini.Failure.quota { throw Gemini.Failure.quota }
@@ -137,6 +139,7 @@ struct PlateAnalysisView: View {
             }.foregroundStyle(ink)
             Text("P \(Int(item.scaled(item.protein).rounded())) g · C \(Int(item.scaled(item.carbs).rounded())) g · G \(Int(item.scaled(item.fat).rounded())) g" + (item.basis.map { " · \($0)" } ?? ""))
                 .font(.caption).foregroundStyle(muted)
+            if let note = item.note { Label(note, systemImage: "exclamationmark.triangle.fill").font(.caption.weight(.semibold)).foregroundStyle(.orange) }
         }.panel()
     }
 

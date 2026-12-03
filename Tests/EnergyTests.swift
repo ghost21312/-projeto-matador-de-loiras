@@ -12,32 +12,28 @@ final class EnergyTests: XCTestCase {
     func testGoalsAdjustAndMacrosAddUp() throws {
         let gain = try XCTUnwrap(Energy.plan(sex: .male, weightKg: 72, heightCm: 178, age: 19, activity: .moderate, goal: .gainMuscle))
         XCTAssertEqual(gain.tdee, 2090)          // 1743 × 1,2 (sem exercício) = 2091,6
-        XCTAssertEqual(gain.kcal, 2390)          // +300
-        XCTAssertEqual(gain.protein, 130)        // 1,8 g/kg
+        XCTAssertEqual(gain.kcal, 2370)          // +275 (0,25 kg/semana)
         let total = gain.protein * 4 + gain.fat * 9 + gain.carbs * 4
         XCTAssertLessThan(abs(total - gain.kcal), 15)
         let cut = try XCTUnwrap(Energy.plan(sex: .male, weightKg: 72, heightCm: 178, age: 19, activity: .moderate, goal: .loseFat))
-        XCTAssertEqual(cut.kcal, 1500)           // 2091,6 − 600 = 1491,6 → piso de 1500
-        XCTAssertEqual(cut.protein, 144)         // 2,0 g/kg
+        XCTAssertEqual(cut.kcal, 1540)           // 2091,6 − 550
         // Nunca abaixo do piso de segurança.
         let low = try XCTUnwrap(Energy.plan(sex: .female, weightKg: 50, heightCm: 155, age: 40, activity: .sedentary, goal: .loseFat))
         XCTAssertGreaterThanOrEqual(low.kcal, 1200)
-        // Atividade não muda a meta (exercício é gasto extra).
-        let active = try XCTUnwrap(Energy.plan(sex: .male, weightKg: 90, heightCm: 185, age: 25, activity: .veryHigh, goal: .loseFat))
-        let still = try XCTUnwrap(Energy.plan(sex: .male, weightKg: 90, heightCm: 185, age: 25, activity: .sedentary, goal: .loseFat))
-        XCTAssertEqual(active.kcal, still.kcal)
-        XCTAssertEqual(still.kcal, still.tdee - 600)
     }
 
-    func testDailyGoalCountsAverageExerciseAndNeverGoesBelowBMR() {
-        // 91 kg, 178 cm, 22 anos, perder gordura: TMB 1918, base 2300, meta antiga 1700 (abaixo da TMB).
+    func testDailyGoalLikeMyFitnessPal() {
+        // 91 kg, 178 cm, 22 anos, perder 0,5 kg/semana: base 2300 − 550 = 1750; com 870 kcal de exercício no dia = 2620.
         let p = Energy.plan(sex: .male, weightKg: 91, heightCm: 178, age: 22, activity: .high, goal: .loseFat)!
-        XCTAssertEqual(p.kcal, 1700)
-        let rest = Energy.dailyGoal(p, avgExercise: 0)
-        XCTAssertEqual(rest.kcal, 1920)            // sem exercício: não fica abaixo da TMB
-        let active = Energy.dailyGoal(p, avgExercise: 700)
-        XCTAssertEqual(active.kcal, 2230)          // 2300 + 525 − 600
-        XCTAssertEqual(active.protein, p.protein)
-        XCTAssertEqual(Energy.dailyGoal(p, avgExercise: 5000).kcal, 2600) // exercício limitado a 1200/dia
+        XCTAssertEqual(p.kcal, 1750)
+        let rest = Energy.dailyGoal(p, exercise: 0)
+        XCTAssertEqual(rest.kcal, 1750)
+        let day = Energy.dailyGoal(p, exercise: 870)
+        XCTAssertEqual(day.kcal, 2620)
+        // 50% carboidratos, 20% proteína, 30% gordura.
+        XCTAssertEqual(day.carbs, 328)
+        XCTAssertEqual(day.protein, 131)
+        XCTAssertEqual(day.fat, 87)
+        XCTAssertEqual(Energy.dailyGoal(p, exercise: 9000).kcal, 3250) // exercício limitado a 1500/dia
     }
 }
