@@ -162,3 +162,24 @@ struct CloudAccountView: View {
         do { try await work() } catch { account.message = error.localizedDescription }
     }
 }
+
+/// Card em Hoje para quem ainda não tem conta: sem conta, reinstalar ou trocar de certificado pode apagar tudo.
+struct AccountNudge: View {
+    @EnvironmentObject var store: Store
+    @ObservedObject var account = CloudAccount.shared
+    @State private var open = false
+    var body: some View {
+        Button { open = true } label: {
+            HStack(spacing: 12) {
+                IconBadge(symbol: "person.crop.circle.badge.checkmark", tone: .green, size: 38)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Crie sua conta").font(.headline).foregroundStyle(ink)
+                    Text("Usuário e senha + backup na nuvem. Se o app precisar ser reinstalado, você entra e volta tudo.").font(.caption).foregroundStyle(muted).multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").foregroundStyle(muted)
+            }
+        }.buttonStyle(.plain).panel()
+        .sheet(isPresented: $open) { NavigationStack { CloudAccountView().toolbar { Button("Fechar") { open = false } } }.environmentObject(store) }
+    }
+}
