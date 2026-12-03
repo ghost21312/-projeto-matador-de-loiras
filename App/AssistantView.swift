@@ -71,6 +71,8 @@ struct AssistantView: View {
     var autoSend = false
     /// Conversa de check-in (a IA chamou a pessoa para saber como ela está).
     var checkIn = false
+    /// Dentro da aba do leão (sem botão Fechar).
+    var embedded = false
     @StateObject private var dictation = Dictation()
     @State private var messages: [ChatMessage] = [ChatMessage(mine: false, text: "Oi! Me conta: posso registrar algo que você fez fora da rotina (ex.: “hoje surfei 2 horas”) e dar pontos extras, colocar, mudar ou apagar coisas da rotina (“muda a academia para 15:30”, “apaga o teste”, “corte amanhã às 16h”), mexer no seu treino (“troca o supino para 4x10 com 18 kg”) ou montar um treino novo — escreva ou fale no microfone.")]
     @State private var input = ""
@@ -83,19 +85,33 @@ struct AssistantView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        if messages.count == 1 && !checkIn { shortcuts }
+                        Color.clear.frame(height: 120)
                         ForEach(messages) { m in bubble(m).id(m.id) }
-                        if thinking { HStack(spacing: 8) { ProgressView(); Text("Pensando…").font(.subheadline).foregroundStyle(muted) }.id("thinking") }
+                        if messages.count == 1 && !checkIn { shortcuts }
+                        if thinking { TypingDots().id("thinking") }
                     }.padding(16)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: messages.count) { _, _ in withAnimation { proxy.scrollTo(messages.last?.id, anchor: .bottom) } }
                 .onChange(of: thinking) { _, t in if t { withAnimation { proxy.scrollTo("thinking", anchor: .bottom) } } }
             }
-            .background(paper)
+            .background(Color.black.ignoresSafeArea())
+            .overlay(alignment: .top) {
+                ZStack(alignment: .top) {
+                    LinearGradient(colors: [.black, .black.opacity(0.85), .clear], startPoint: .top, endPoint: .bottom).frame(height: 150).ignoresSafeArea(edges: .top).allowsHitTesting(false)
+                    LionHeader(thinking: thinking, listening: dictation.recording).padding(.top, 2)
+                }
+            }
             .safeAreaInset(edge: .bottom) { composer }
-            .navigationTitle("Assistente").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fechar") { dictation.stop(); dismiss() } } }
+            .toolbar(.hidden, for: .navigationBar)
+            .overlay(alignment: .topLeading) {
+                if !embedded {
+                    Button { dictation.stop(); dismiss() } label: {
+                        Image(systemName: "xmark").font(.headline).foregroundStyle(.white).frame(width: 44, height: 44).background(.ultraThinMaterial, in: Circle())
+                    }.padding(.leading, 16).padding(.top, 8).accessibilityLabel("Fechar")
+                }
+            }
+            .environment(\.colorScheme, .dark)
             .onChange(of: dictation.text) { _, t in if dictation.recording { input = t } }
             .task {
                 if checkIn, messages.count == 1 {
@@ -121,11 +137,10 @@ struct AssistantView: View {
     private func bubble(_ m: ChatMessage) -> some View {
         VStack(alignment: m.mine ? .trailing : .leading, spacing: 8) {
             if !m.text.isEmpty {
-                Text(m.text).font(.subheadline).foregroundStyle(m.mine ? .white : ink)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(m.mine ? accent : .white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .shadow(color: .black.opacity(m.mine ? 0 : 0.05), radius: 6, y: 2)
-                    .frame(maxWidth: 320, alignment: m.mine ? .trailing : .leading)
+                Text(m.text).font(.body).foregroundStyle(.white)
+                    .padding(.horizontal, 18).padding(.vertical, 12)
+                    .background(m.mine ? Color(red: 0.22, green: 0.55, blue: 0.3) : Color(white: 0.14), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                    .frame(maxWidth: 330, alignment: m.mine ? .trailing : .leading)
             }
             if let p = m.proposal { ProposalCard(proposal: p, decided: m.decided) { ok in decide(m, ok) } modify: { input = "Quero mudar: "; focused = true } }
         }.frame(maxWidth: .infinity, alignment: m.mine ? .trailing : .leading)
@@ -135,19 +150,25 @@ struct AssistantView: View {
     private var composer: some View {
         VStack(spacing: 6) {
             if let p = dictation.problem { Text(p).font(.caption).foregroundStyle(Tone.rose.ink) }
-            HStack(alignment: .bottom, spacing: 8) {
-                Button { Task { await dictation.toggle(prefix: input) } } label: {
-                    Image(systemName: dictation.recording ? "stop.fill" : "mic.fill").font(.headline).foregroundStyle(dictation.recording ? .white : accentInk)
-                        .frame(width: 44, height: 44).background(dictation.recording ? Tone.rose.ink : mint, in: Circle())
-                        .symbolEffect(.pulse, isActive: dictation.recording)
-                }.accessibilityLabel(dictation.recording ? "Parar ditado" : "Falar")
-                TextField(dictation.recording ? "Ouvindo…" : "Escreva ou fale…", text: $input, axis: .vertical).lineLimit(1...6).focused($focused)
-                    .padding(.horizontal, 14).padding(.vertical, 11).background(.white, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                Button { dictation.stop(); send(input) } label: {
-                    Image(systemName: "arrow.up").font(.headline.bold()).foregroundStyle(.white).frame(width: 44, height: 44).background(accent, in: Circle())
-                }.disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || thinking).accessibilityLabel("Enviar")
+            HStack(alignment: .bottom, spacing: 10) {
+                TextField(dictation.recording ? "Ouvindo…" : "Mensagem para \(LionName.current)", text: $input, axis: .vertical).lineLimit(1...6).focused($focused)
+                    .foregroundStyle(.white).padding(.vertical, 4)
+                let empty = input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                if empty || dictation.recording {
+                    Button { Task { await dictation.toggle(prefix: input) } } label: {
+                        Image(systemName: dictation.recording ? "stop.fill" : "mic").font(.title3).foregroundStyle(dictation.recording ? .red : .white)
+                            .frame(width: 34, height: 34).symbolEffect(.pulse, isActive: dictation.recording)
+                    }.accessibilityLabel(dictation.recording ? "Parar ditado" : "Falar")
+                } else {
+                    Button { dictation.stop(); send(input) } label: {
+                        Image(systemName: "arrow.up").font(.headline.bold()).foregroundStyle(.black).frame(width: 34, height: 34).background(.white, in: Circle())
+                    }.disabled(thinking).accessibilityLabel("Enviar")
+                }
             }
-        }.padding(.horizontal, 12).padding(.vertical, 8).background(paper.opacity(0.97))
+            .padding(.leading, 20).padding(.trailing, 8).padding(.vertical, 8)
+            .background(Color(white: 0.11), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(0.08)))
+        }.padding(.horizontal, 12).padding(.vertical, 8).background(Color.black.opacity(0.94))
     }
 
     private func send(_ raw: String) {

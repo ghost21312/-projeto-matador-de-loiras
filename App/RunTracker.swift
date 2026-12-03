@@ -285,6 +285,7 @@ struct RunView: View {
                             metric(RunMath.pace(tracker.currentPace), "ritmo /km")
                             metric(RunMath.pace(tracker.distance > 50 ? tracker.elapsed(at: ctx.date) / (tracker.distance / 1000) : nil), "média /km")
                         }
+                        LiveRunMode(points: tracker.points)
                     }
                 }
                 if !social.live.isEmpty { groupPanel }
@@ -371,6 +372,7 @@ struct RunSummary: View {
                         tile("\(Int(run.elevationGain)) m", "Subida acumulada")
                         tile(run.start.formatted(date: .omitted, time: .shortened), "Início")
                     }
+                    RunBreakdownPanel(run: run)
                     if !run.splits.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Parciais").font(.headline).foregroundStyle(ink)

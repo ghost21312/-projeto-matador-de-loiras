@@ -3,7 +3,7 @@ import SwiftUI
 /// Para onde o app vai ao tocar numa notificação (aba e card a abrir).
 @MainActor final class AppRouter: ObservableObject {
     static let shared = AppRouter()
-    enum Tab: Hashable { case hoje, agenda, treino, nutricao, grupo }
+    enum Tab: Hashable { case hoje, agenda, treino, nutricao, grupo, assistente }
     @Published var tab: Tab = .hoje
     @Published var invite: String?
     @Published var openRun = false
@@ -36,6 +36,7 @@ import SwiftUI
         case "pendentes": tab = .hoje; pendingOnly = true
         case "avaliacao": tab = .hoje; openReview = true
         case "checkin": tab = .hoje; openCheckIn = true
+        case "assistente": tab = .assistente
         case "fotos": tab = .hoje; openPhotos = true
         case "ranking": tab = .grupo
         case "updates": tab = .hoje

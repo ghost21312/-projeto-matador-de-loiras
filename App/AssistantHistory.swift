@@ -25,7 +25,9 @@ enum AssistantHistory {
                 if !missing.isEmpty { parts.append((offset == 0 ? "ainda falta: " : "faltou: ") + missing.joined(separator: ", ")) }
             }
             for r in (db.runs ?? []).filter({ cal.isDate($0.start, inSameDayAs: d) }) {
-                parts.append("corrida às \(hm.string(from: r.start)): \(km(r.distance)) em \(RunMath.clock(r.duration)) (ritmo \(RunMath.pace(r.paceSecondsPerKm))/km" + (r.kcal.map { ", \($0) kcal" } ?? "") + ")")
+                let b = RunMath.breakdown(r.points)
+                let split = b.segments.isEmpty ? "" : "; correndo \(km(b.total(.run).distance)) a \(RunMath.pace(b.runPace))/km, caminhando \(km(b.total(.walk).distance)), \(b.breaks) pausas, \(Int((b.runShare * 100).rounded()))% do tempo correndo"
+                parts.append("corrida às \(hm.string(from: r.start)): \(km(r.distance)) em \(RunMath.clock(r.duration)) (ritmo médio \(RunMath.pace(r.paceSecondsPerKm))/km" + (r.kcal.map { ", \($0) kcal" } ?? "") + split + ")")
             }
             for w in (db.training?.workouts ?? []).filter({ cal.isDate($0.start, inSameDayAs: d) }) {
                 let minutes = w.end.map { Int($0.timeIntervalSince(w.start) / 60) }
