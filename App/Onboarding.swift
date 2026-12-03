@@ -25,6 +25,7 @@ struct Onboarding: View {
     @State private var sex: Sex?
     @State private var level: ActivityLevel?
     @State private var bodyGoal: BodyGoal?
+    @State private var pace: LossPace = .normal
     @State private var kcalAdjust = 0
     @State private var answers = Onboarding.starter
     @State private var chatBlocks: [PlanBlock] = []
@@ -256,14 +257,15 @@ struct Onboarding: View {
         VStack(alignment: .leading, spacing: 12) {
             QuestionHeader(title: "Qual é o seu objetivo?", subtitle: nil)
             ForEach(BodyGoal.allCases, id: \.self) { g in
-                OptionCard(title: g.label, detail: g.adjustment == 0 ? "Calorias de manutenção" : String(format: "%+.0f%% sobre a manutenção", g.adjustment * 100), selected: bodyGoal == g) { bodyGoal = g; profile.objective = g.label }
+                OptionCard(title: g.label, detail: g.planDetail, selected: bodyGoal == g) { bodyGoal = g; profile.objective = g.label }
             }
+            if bodyGoal == .loseFat { PacePicker(pace: $pace) }
         }
     }
     private var energyPlan: NutritionPlanData? {
         guard let sex, let level, let bodyGoal, let age = Int(profile.age),
               let h = Double(profile.height.replacingOccurrences(of: ",", with: ".")), let w = Double(profile.weight.replacingOccurrences(of: ",", with: ".")) else { return nil }
-        return Energy.plan(sex: sex, weightKg: w, heightCm: h, age: age, activity: level, goal: bodyGoal)
+        return Energy.plan(sex: sex, weightKg: w, heightCm: h, age: age, activity: level, goal: bodyGoal, pace: pace)
     }
     @ViewBuilder private var energyStep: some View {
         if let plan = energyPlan {
@@ -274,7 +276,7 @@ struct Onboarding: View {
                        value: plan.kcal + kcalAdjust, unit: "kcal/dia", detail: plan.goal.label, highlight: true)
             Stepper("Ajustar meta: \(kcalAdjust >= 0 ? "+" : "")\(kcalAdjust) kcal", value: $kcalAdjust, in: -300...300, step: 50).font(.subheadline).panel()
             HStack(spacing: 10) { macro("Proteína", plan.protein, .green); macro("Carbo", plan.carbs, .lilac); macro("Gordura", plan.fat, .sand) }
-            Text("Fontes: TMB por Mifflin–St Jeor (Mifflin et al., 1990; Frankenfield et al., 2005). A meta soma sua média de exercício da semana e tira ≈ 0,5% do peso por semana, nunca abaixo do metabolismo basal (Helms et al., 2014; Garthe et al., 2011). Proteína 1,8 g/kg em déficit (Morton et al., 2018), gordura 0,8 g/kg e o resto em carboidrato (ACSM, Thomas et al., 2016). São estimativas: acompanhe o peso por 2–3 semanas e ajuste.")
+            Text("Fontes: TMB por Mifflin–St Jeor (Mifflin et al., 1990; Frankenfield et al., 2005). A meta soma sua média de exercício da semana (como o MyFitnessPal) e tira 400, 500 ou 600 kcal conforme o ritmo — 0,5–1% do peso por semana, nunca abaixo do metabolismo basal (Helms et al., 2014; Garthe et al., 2011). Proteína 1,8 g/kg em déficit (Morton et al., 2018), gordura 0,8 g/kg e o resto em carboidrato (ACSM, Thomas et al., 2016). São estimativas: acompanhe o peso por 2–3 semanas e ajuste.")
                 .font(.caption2).foregroundStyle(muted)
         }
     }
@@ -461,11 +463,12 @@ struct Onboarding: View {
             if goals.count == 6 { db.baseline = goals.map(\.current); db.goals = goals.map(\.target) }
             db.notify = prefs
             db.care.bodyRecords = (db.care.bodyRecords ?? []) + records
-            if let nutrition { db.nutritionPlan = nutrition; db.kcalGoal = Double(nutrition.kcal) }
+            if let nutrition { db.nutritionPlan = nutrition; db.kcalGoal = Double(nutrition.kcal); db.kcalManual = nil }
             if let routines { var t = db.training ?? TrainingData(); t.split = splitName; t.routines = routines; db.training = t }
             if db.first == nil { db.first = .now }
         }
         guard store.issue == nil else { return }
+        UserDefaults.standard.set(true, forKey: NutritionRecalc.apologyKey)
         store.replan(immediately: true)
         #if canImport(AlarmKit)
         if #available(iOS 26.0, *), prefs.wakeAlarm { let db = store.db; Task { try? await WakeAlarm.sync(db) } }

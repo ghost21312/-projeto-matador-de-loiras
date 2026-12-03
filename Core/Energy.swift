@@ -43,8 +43,28 @@ enum BodyGoal: String, Codable, CaseIterable {
     var kcalDelta: Int {
         switch self { case .loseFat: -550; case .gainMuscle: 275; case .recomposition: -275; case .maintain, .conditioning: 0 }
     }
+    /// Texto curto do que o objetivo faz com as calorias.
+    var planDetail: String {
+        switch self {
+        case .loseFat: "Déficit de 400 a 600 kcal/dia (você escolhe o ritmo)"
+        case .gainMuscle: "Superávit de ≈ 275 kcal/dia (≈ 0,25 kg/semana)"
+        case .recomposition: "Déficit leve de 250 kcal/dia"
+        case .maintain, .conditioning: "Calorias de manutenção"
+        }
+    }
     var proteinPerKg: Double { self == .loseFat || self == .recomposition ? 1.8 : 1.6 }
     init?(label: String) { guard let g = Self.allCases.first(where: { $0.label == label }) else { return nil }; self = g }
+}
+
+/// Ritmo para perder gordura (déficit diário sobre o gasto). 500 kcal/dia ≈ 0,45 kg/semana (MyFitnessPal);
+/// para quem pesa 60–120 kg, 400–600 fica dentro de 0,5–1% do peso por semana (Helms et al., 2014).
+enum LossPace: String, Codable, CaseIterable {
+    case slow, normal, fast
+    var kcal: Int { switch self { case .slow: 400; case .normal: 500; case .fast: 600 } }
+    var emoji: String { switch self { case .slow: "🐢"; case .normal: "🐕"; case .fast: "🐇" } }
+    var label: String { switch self { case .slow: "Leve"; case .normal: "Normal"; case .fast: "Rápido" } }
+    /// kg por semana: 7700 kcal ≈ 1 kg de gordura.
+    var kgPerWeek: Double { Double(kcal) * 7 / 7700 }
 }
 
 struct NutritionPlanData: Codable, Equatable {
@@ -57,6 +77,8 @@ struct NutritionPlanData: Codable, Equatable {
     var goal: BodyGoal
     /// Peso usado no cálculo (kg). Planos antigos não têm: o app usa o peso do perfil.
     var weight: Double? = nil
+    /// Ritmo escolhido para perder gordura (planos antigos: normal).
+    var pace: LossPace? = nil
     var adjustment: Int { kcal - tdee }
 }
 
@@ -65,7 +87,7 @@ extension NutritionPlanData {
     func recalculated(weightKg: Double? = nil) -> NutritionPlanData {
         let kg = weightKg ?? weight ?? Double(protein) / 2.0
         let d = Energy.dailyGoal(self, weightKg: kg, avgExercise: 0)
-        return NutritionPlanData(bmr: bmr, tdee: tdee, kcal: d.kcal, protein: d.protein, fat: d.fat, carbs: d.carbs, goal: goal, weight: kg)
+        return NutritionPlanData(bmr: bmr, tdee: tdee, kcal: d.kcal, protein: d.protein, fat: d.fat, carbs: d.carbs, goal: goal, weight: kg, pace: pace)
     }
 }
 
@@ -86,25 +108,26 @@ enum Energy {
         return (Int(protein.rounded()), Int(fat.rounded()), Int(carbs.rounded()))
     }
     /// Déficit (negativo) ou superávit do objetivo para este gasto total e peso.
-    static func adjustment(_ goal: BodyGoal, weightKg kg: Double, total: Double) -> Double {
-        let cut = min(max(5.5 * kg, 300), 750, total * 0.25)
+    /// Déficit do ritmo escolhido, limitado a 25% do gasto (pessoas pequenas não passam de ~1%/semana).
+    static func adjustment(_ goal: BodyGoal, pace: LossPace? = nil, weightKg kg: Double, total: Double) -> Double {
+        let cut = min(Double((pace ?? .normal).kcal), total * 0.25)
         switch goal {
         case .loseFat: return -cut
-        case .recomposition: return -cut / 2
+        case .recomposition: return -min(250, cut)
         case .gainMuscle: return 275
         case .maintain, .conditioning: return 0
         }
     }
-    static func plan(sex: Sex, weightKg: Double, heightCm: Double, age: Int, activity: ActivityLevel, goal: BodyGoal) -> NutritionPlanData? {
+    static func plan(sex: Sex, weightKg: Double, heightCm: Double, age: Int, activity: ActivityLevel, goal: BodyGoal, pace: LossPace? = nil) -> NutritionPlanData? {
         guard let bmr = bmr(sex: sex, weightKg: weightKg, heightCm: heightCm, age: age) else { return nil }
-        let base = NutritionPlanData(bmr: bmr, tdee: round10(Double(bmr) * restFactor), kcal: 0, protein: 0, fat: 0, carbs: 0, goal: goal, weight: weightKg)
+        let base = NutritionPlanData(bmr: bmr, tdee: round10(Double(bmr) * restFactor), kcal: 0, protein: 0, fat: 0, carbs: 0, goal: goal, weight: weightKg, pace: goal == .loseFat ? (pace ?? .normal) : nil)
         let d = dailyGoal(base, weightKg: weightKg, avgExercise: 0)
-        return NutritionPlanData(bmr: bmr, tdee: base.tdee, kcal: d.kcal, protein: d.protein, fat: d.fat, carbs: d.carbs, goal: goal, weight: weightKg)
+        return NutritionPlanData(bmr: bmr, tdee: base.tdee, kcal: d.kcal, protein: d.protein, fat: d.fat, carbs: d.carbs, goal: goal, weight: weightKg, pace: base.pace)
     }
     /// Meta do dia: gasto sem exercício + média diária de exercício dos últimos 7 dias + ajuste do objetivo; nunca abaixo da TMB.
     static func dailyGoal(_ p: NutritionPlanData, weightKg kg: Double, avgExercise: Double) -> (kcal: Int, protein: Int, fat: Int, carbs: Int) {
         let total = Double(p.tdee) + max(0, min(avgExercise, 1500))
-        let kcal = Double(round10(max(Double(p.bmr), floor(bmr: p.bmr), total + adjustment(p.goal, weightKg: kg, total: total))))
+        let kcal = Double(round10(max(Double(p.bmr), floor(bmr: p.bmr), total + adjustment(p.goal, pace: p.pace, weightKg: kg, total: total))))
         let m = macros(kcal, weightKg: kg, goal: p.goal)
         return (Int(kcal), m.protein, m.fat, m.carbs)
     }

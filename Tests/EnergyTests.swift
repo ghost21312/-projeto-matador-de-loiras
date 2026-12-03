@@ -16,7 +16,7 @@ final class EnergyTests: XCTestCase {
         XCTAssertEqual(gain.protein, 115)        // 1,6 g/kg
         let total = gain.protein * 4 + gain.fat * 9 + gain.carbs * 4
         XCTAssertLessThan(abs(total - gain.kcal), 15)
-        // Perder gordura sem exercício: 2090 − 396 (5,5 × 72) = 1694 → nunca abaixo da TMB (1743).
+        // Perder gordura sem exercício: 2090 − 500 = 1590 → nunca abaixo da TMB (1743).
         let cut = try XCTUnwrap(Energy.plan(sex: .male, weightKg: 72, heightCm: 178, age: 19, activity: .moderate, goal: .loseFat))
         XCTAssertEqual(cut.kcal, 1740)
         XCTAssertEqual(cut.protein, 130)         // 1,8 g/kg
@@ -26,7 +26,7 @@ final class EnergyTests: XCTestCase {
 
     func testDailyGoalByScience() {
         // 91 kg, 178 cm, 22 anos, perder gordura, ~700 kcal/dia de exercício na semana:
-        // gasto 2300 + 700 = 3000; déficit 5,5 × 91 ≈ 500 (≈0,5% do peso/semana) → 2500 kcal.
+        // gasto 2300 + 700 = 3000; ritmo normal −500 (≈0,45 kg/semana, 0,5% do peso) → 2500 kcal.
         let p = Energy.plan(sex: .male, weightKg: 91, heightCm: 178, age: 22, activity: .high, goal: .loseFat)!
         let week = Energy.dailyGoal(p, weightKg: 91, avgExercise: 700)
         XCTAssertEqual(week.kcal, 2500)
@@ -35,8 +35,24 @@ final class EnergyTests: XCTestCase {
         XCTAssertEqual(week.carbs, 297)          // ≈ 3,3 g/kg, faixa de treino moderado (3–5 g/kg)
         // Semana sem exercício: não fica abaixo da TMB (1918).
         XCTAssertEqual(Energy.dailyGoal(p, weightKg: 91, avgExercise: 0).kcal, 1920)
-        // Déficit nunca passa de 750 kcal.
-        let big = NutritionPlanData(bmr: 2200, tdee: 2640, kcal: 0, protein: 0, fat: 0, carbs: 0, goal: .loseFat)
-        XCTAssertEqual(Energy.dailyGoal(big, weightKg: 150, avgExercise: 800).kcal, 2690)
+        // Ritmo rápido: 3440 − 600 = 2840.
+        let big = NutritionPlanData(bmr: 2200, tdee: 2640, kcal: 0, protein: 0, fat: 0, carbs: 0, goal: .loseFat, pace: .fast)
+        XCTAssertEqual(Energy.dailyGoal(big, weightKg: 150, avgExercise: 800).kcal, 2840)
+    }
+
+    func testLossPaces() {
+        // 🐢 400 / 🐕 500 / 🐇 600 kcal de déficit sobre o gasto com exercício (3000).
+        let kcal = LossPace.allCases.map { pace in
+            Energy.dailyGoal(Energy.plan(sex: .male, weightKg: 91, heightCm: 178, age: 22, activity: .high, goal: .loseFat, pace: pace)!, weightKg: 91, avgExercise: 700).kcal
+        }
+        XCTAssertEqual(kcal, [2600, 2500, 2400])
+        XCTAssertEqual(LossPace.fast.kgPerWeek, 0.545, accuracy: 0.01)
+        // Mulher pequena sem exercício: déficit limitado a 25% e nunca abaixo de 1200 nem da TMB.
+        let small = Energy.plan(sex: .female, weightKg: 50, heightCm: 155, age: 40, activity: .sedentary, goal: .loseFat, pace: .fast)!
+        XCTAssertGreaterThanOrEqual(small.kcal, max(1200, small.bmr - 5))
+        // Manter não tem déficit.
+        let keep = Energy.plan(sex: .male, weightKg: 91, heightCm: 178, age: 22, activity: .high, goal: .maintain, pace: .fast)!
+        XCTAssertNil(keep.pace)
+        XCTAssertEqual(keep.kcal, keep.tdee)
     }
 }
