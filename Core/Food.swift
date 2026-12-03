@@ -75,10 +75,17 @@ enum LabelCheck {
         let words = q.split(separator: " ").filter { $0.count > 2 && !["com", "sem", "uht", "zero"].contains($0) }.prefix(3).joined(separator: " ")
         // "leite integral" não é "leite integral em pó": só aceita pó/condensado se a pessoa escreveu.
         let extras = ["po", "condensado", "cru", "crua"].filter { !q.split(separator: " ").contains(Substring($0)) }
-        return FoodSearch.search(words, in: items, limit: 10).first { item in
+        let asked = Set(q.split(separator: " ").map(String.init))
+        let filler: Set<String> = ["de", "trigo", "vaca", "tipo", "1", "cozido", "cozida"]
+        let candidates = FoodSearch.search(words, in: items, limit: 20).filter { item in
             let parts = FoodSearch.normalize(item.n).split(whereSeparator: { $0 == " " || $0 == "," }).map(String.init)
             return !extras.contains { parts.contains($0) }
         }
+        // O mais "puro": menos palavras que a pessoa não disse ("pão de forma" = pão de trigo, não de aveia).
+        func unasked(_ item: FoodItem) -> Int {
+            FoodSearch.normalize(item.n).split(whereSeparator: { $0 == " " || $0 == "," }).map(String.init).filter { !asked.contains($0) && !filler.contains($0) }.count
+        }
+        return candidates.enumerated().min { (unasked($0.element), $0.offset) < (unasked($1.element), $1.offset) }?.element
     }
     /// Nil se o rótulo bate com a referência; senão, um aviso curto.
     static func warning(kcal: Double, carbs: Double, protein: Double, fat: Double, reference r: FoodItem) -> String? {
