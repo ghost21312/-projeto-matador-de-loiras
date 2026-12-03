@@ -92,6 +92,22 @@ enum NotificationTemplates {
     }
     private static func kindNeedsClock(_ slot: Slot) -> Bool { [.alimentacao, .corrida].contains(kind(slot.title)) }
 
+    /// Resumo do dia para a notificação das 20:30 (só se a pessoa registrou alguma refeição hoje).
+    static func nutritionNudge(_ db: Database, calendar: Calendar) -> (title: String, body: String)? {
+        let meals = db.meals.filter { calendar.isDateInToday($0.date) }
+        guard !meals.isEmpty, let goal = ExerciseEnergy.goal(db, on: .now) else { return nil }
+        var kcal = 0.0, protein = 0.0
+        for m in meals { kcal += m.kcal * m.grams / 100; protein += m.protein * m.grams / 100 }
+        let left = goal.kcal - Int(kcal), missingP = goal.protein - Int(protein)
+        if left < -100 { return ("Você passou \(-left) kcal da meta hoje", "Sem drama: amanhã é um novo dia. Capricha na proteína e na água.") }
+        if missingP >= 15 {
+            let extra = left >= 150 ? " e \(left) kcal" : ""
+            return ("Faltam \(missingP) g de proteína hoje", "Ainda dá tempo\(extra): ovos, frango, iogurte ou whey fecham a conta.")
+        }
+        if left >= 250 { return ("Faltam \(left) kcal para sua meta", "Proteína batida 💪 Um lanche leve fecha o dia.") }
+        return nil
+    }
+
     /// Lembretes que não vêm da agenda: água, tarefas pendentes e avaliação semanal.
     static func extras(_ db: Database, now: Date, calendar: Calendar) -> [NotificationPlanner.Pending] {
         var rows: [NotificationPlanner.Pending] = []
@@ -117,6 +133,10 @@ enum NotificationTemplates {
                 rows.append(.init(id: NotificationPlanner.prefix + "pending", date: at, title: pending == 1 ? "Você tem 1 tarefa pendente" : "Você tem \(pending) tarefas pendentes",
                                   body: "Confira o que falta na sua rotina de hoje.", slot: nil, route: "pendentes"))
             }
+        }
+        // Fim do dia na nutrição (20:30): o que falta de proteína/kcal ou se passou da meta.
+        if allowed(.alimentacao), let at = calendar.date(bySettingHour: 20, minute: 30, second: 0, of: today), at > now, let n = nutritionNudge(db, calendar: calendar) {
+            rows.append(.init(id: NotificationPlanner.prefix + "nutrition", date: at, title: n.title, body: n.body, slot: nil, route: "nutricao"))
         }
         // Check-in com o assistente (dia sim, dia não, à noite).
         if allowed(.habitos) { rows += AssistantHistory.reminders(db, now: now, calendar: calendar) }

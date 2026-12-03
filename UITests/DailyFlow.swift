@@ -117,7 +117,7 @@ final class DailyFlow: XCTestCase {
         capture("Hoje")
         app.swipeUp(); capture("Hoje (rolado)"); app.swipeDown()
 
-        app.tabBars.buttons["Treino"].tap()
+        tab("Treino")
         XCTAssertTrue(app.navigationBars["Treino"].waitForExistence(timeout: 6))
         capture("Treino · Rotinas")
         app.swipeUp(); capture("Treino · Mapa muscular"); app.swipeDown()
@@ -131,7 +131,7 @@ final class DailyFlow: XCTestCase {
         capture("Treino · Resumo")
         tap(app.buttons["Fechar"])
 
-        app.tabBars.buttons["Nutrição"].tap()
+        tab("Nutrição")
         XCTAssertTrue(app.staticTexts["de 2.370 kcal"].waitForExistence(timeout: 6), "meta calórica do onboarding")
         capture("Nutrição · Hoje")
         // Busca de alimentos (TACO): "arroz" → colher de sopa → adicionar.
@@ -144,31 +144,40 @@ final class DailyFlow: XCTestCase {
         tap(app.buttons["adicionar-porcao"], "adicionar")
         XCTAssertTrue(app.staticTexts["32 kcal"].waitForExistence(timeout: 6), "almoço com 1 colher de arroz (32 kcal)")
         capture("Nutrição · Depois de adicionar")
-        for label in ["Agenda", "Grupo"] {
-            app.tabBars.buttons[label].tap()
-            XCTAssertTrue(app.navigationBars[label].waitForExistence(timeout: 6))
-            capture(label)
-        }
+        tab("Agenda")
+        XCTAssertTrue(app.navigationBars["Agenda"].waitForExistence(timeout: 6))
+        capture("Agenda")
+        tab("Início")
+        tap(app.buttons["Grupo e ranking"], "grupo")
+        XCTAssertTrue(app.navigationBars["Grupo"].waitForExistence(timeout: 6))
+        capture("Grupo")
+        dismiss("Fechar")
         tour()
+    }
+
+    /// Abas da barra própria (Início, Agenda, Treino, Nutrição).
+    func tab(_ title: String) {
+        let b = app.buttons["tab." + title]
+        if b.waitForExistence(timeout: 6) { b.tap() }
     }
 
     /// Passeio pelas telas internas só para capturas (não falha se algo não abrir).
     func tour() {
-        app.tabBars.buttons["Agenda"].tap()
+        tab("Agenda")
         if visit(app.buttons["Semana"]) { capture("Agenda · Semana") }
         if visit(app.buttons["Mês"]) { capture("Agenda · Mês") }
-        app.tabBars.buttons["Nutrição"].tap()
+        tab("Nutrição")
         if visit(app.buttons["Plano"]) { capture("Nutrição · Plano") }
         if visit(app.buttons["Histórico"]) { capture("Nutrição · Histórico") }
         if visit(app.buttons["Adicionar refeição"]) { capture("Nutrição · Adicionar refeição"); dismiss("Cancelar"); app.swipeDown(velocity: .fast) }
-        app.tabBars.buttons["Treino"].tap()
+        tab("Treino")
         if visit(app.buttons["Trocar divisão"]) { capture("Treino · Escolher divisão"); dismiss("Cancelar") }
         if visit(app.buttons["Nova rotina"]) {
             capture("Treino · Nova rotina")
             if visit(app.buttons["Adicionar exercícios"]) { Thread.sleep(forTimeInterval: 2); capture("Treino · Buscar exercícios"); dismiss("Cancelar") }
             dismiss("Cancelar")
         }
-        app.tabBars.buttons["Hoje"].tap()
+        tab("Início")
         if visit(app.buttons["Evolução"]) { capture("Evolução"); app.swipeUp(); capture("Evolução (rolado)"); back() }
         if visit(app.buttons["Escolher dia"]) { capture("Hoje · Escolher dia"); app.swipeDown(velocity: .fast) }
         let settings: [(String, String)] = [("Notificações e alarmes", "Configurações · Notificações e alarmes"), ("Inteligência artificial", "Configurações · IA"),
@@ -177,7 +186,7 @@ final class DailyFlow: XCTestCase {
                                              ("Financeiro e carreira", "Financeiro e carreira"), ("Comunicação", "Comunicação"),
                                              ("Progressão de 90 dias", "Progressão de 90 dias"), ("Registrar experiência", "Registrar experiência")]
         for (row, title) in settings {
-            app.tabBars.buttons["Hoje"].tap()
+            tab("Início")
             guard visit(app.buttons["Configurações"]) else { continue }
             if shot < 999, title == settings.first?.1 { capture("Configurações") }
             if visit(app.buttons[row]) { capture(title); back() }

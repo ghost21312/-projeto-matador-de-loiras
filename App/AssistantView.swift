@@ -74,7 +74,7 @@ struct AssistantView: View {
     /// Dentro da aba do leão (sem botão Fechar).
     var embedded = false
     @StateObject private var dictation = Dictation()
-    @State private var messages: [ChatMessage] = [ChatMessage(mine: false, text: "Oi! Me conta: posso registrar algo que você fez fora da rotina (ex.: “hoje surfei 2 horas”) e dar pontos extras, colocar, mudar ou apagar coisas da rotina (“muda a academia para 15:30”, “apaga o teste”, “corte amanhã às 16h”), mexer no seu treino (“troca o supino para 4x10 com 18 kg”) ou montar um treino novo — escreva ou fale no microfone.")]
+    @State private var messages: [ChatMessage] = [ChatMessage(mine: false, text: AssistantView.greeting())]
     @State private var input = ""
     @State private var thinking = false
     @State private var lastMissing: [String] = []
@@ -116,18 +116,49 @@ struct AssistantView: View {
             .task {
                 if checkIn, messages.count == 1 {
                     let name = store.db.profile.name.split(separator: " ").first.map(String.init) ?? ""
-                    messages = [ChatMessage(mine: false, text: "E aí\(name.isEmpty ? "" : ", " + name), tudo bem? Passando pra saber como você tá. Como você tá se sentindo hoje, de verdade?")]
+                    messages = [ChatMessage(mine: false, text: AssistantView.checkInOpener(name: name))]
                     focused = true
                 }
                 if let start, messages.count == 1 { if autoSend { send(start) } else { input = start; focused = true } } }
         }
     }
 
+    /// Abertura do check-in: varia sempre e, se alguém do grupo está na frente, dá aquela provocada.
+    @MainActor static func checkInOpener(name: String) -> String {
+        let hi = ["E aí\(name.isEmpty ? "" : ", " + name)! Tudo certo?", "Fala\(name.isEmpty ? "" : ", " + name)! Passando pra te ver.",
+                  "Opa\(name.isEmpty ? "" : ", " + name)! Tem um minutinho?", "Salve\(name.isEmpty ? "" : ", " + name)! O Leo chegou 🦁"].randomElement()!
+        var tease = ""
+        let g = GroupService.shared
+        let week = Set((0..<7).compactMap { Calendar.current.date(byAdding: .day, value: -$0, to: .now) }.map { Database.key($0, .current) })
+        var points: [String: Int] = [:]
+        for s in g.scores where week.contains(s.day) { points[s.user_id, default: 0] += s.points }
+        if let me = g.me?.id, let mine = points[me], let top = points.filter({ $0.key != me }).max(by: { $0.value < $1.value }), top.value > mine,
+           let rival = g.members.first(where: { $0.id == top.key })?.name.split(separator: " ").first {
+            tease = [" Tô olhando aqui o ranking e o \(rival) tá \(top.value - mine) pontos na sua frente essa semana… se fosse eu, não deixava não 😏",
+                     " Spoiler: o \(rival) tá te passando no ranking da semana (\(top.value) × \(mine)). Bora virar esse jogo?"].randomElement()!
+        } else if let me = g.me?.id, let mine = points[me], points.count > 1, points.values.max() == mine {
+            tease = [" Você tá liderando o grupo essa semana, hein! 👑 Não vai relaxar agora.", " Primeiro lugar no grupo essa semana 🔥 Bora manter?"].randomElement()!
+        }
+        let ask = [" Como você tá se sentindo hoje, de verdade?", " Como tá a rotina: tranquila, apertada ou sobrando tempo?",
+                   " Me conta: tá conseguindo fazer tudo ou alguma coisa tá pesando?", " Como foi o dia? Deu pra seguir o plano?"].randomElement()!
+        return hi + tease + ask
+    }
+
+    /// Boas-vindas genéricas (sem exemplos prontos), variando a cada vez.
+    static func greeting() -> String {
+        let name = (UserDefaults.standard.string(forKey: LionName.key)).flatMap { $0.isEmpty ? nil : $0 } ?? "Leo"
+        return [
+            "Oi! Sou o \(name) 🦁, seu assistente no Medellin. Cuido da sua rotina e dos seus horários, ajusto treino e dieta, registro o que você fez e tiro dúvidas sobre treino, corrida, alimentação e equipamentos. É só escrever ou falar.",
+            "E aí! Aqui é o \(name) 🦁. Posso organizar seu dia, mudar o que precisar no app, acompanhar como você está indo e te dar dicas pra bater suas metas. Manda ver, por texto ou voz.",
+            "Fala! \(name) na área 🦁. Tudo que você faz no app eu também consigo fazer por você: rotina, treino, dieta, corridas, metas e lembretes. E se bater alguma dúvida de saúde ou treino, pode perguntar.",
+        ].randomElement()!
+    }
+
     private var shortcuts: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Atalhos").font(.caption.weight(.semibold)).foregroundStyle(muted)
+            Text("Por onde começar").font(.caption.weight(.semibold)).foregroundStyle(muted)
             FlowLayout(spacing: 8) {
-                ForEach(["Registrar algo que fiz hoje", "Adicionar algo na rotina", "Montar meu treino personalizado", "Mudar um horário"], id: \.self) { t in
+                ForEach(["Ajustar minha rotina", "Mexer no meu treino", "Ajustar minha dieta", "Registrar algo que fiz", "Como estou indo?"], id: \.self) { t in
                     Chip(title: t, selected: false) { send(t) }
                 }
             }
@@ -257,6 +288,28 @@ struct AssistantView: View {
         return "Pronto! Já está na sua Agenda e em Hoje."
     }
 
+    /// Convite de corrida/academia para amigos pelo nome (do grupo ou seguidos).
+    private func invite(_ o: AssistantOp) {
+        let pool = SocialStore.shared.friends + GroupService.shared.members
+        let ids = Array(Set((o.people ?? []).compactMap { name in pool.first { AssistantEdits.same($0.name, name) || AssistantEdits.same($0.handle ?? "", name) }?.id }))
+        let cal = Calendar.current
+        let day = AssistantEdits.dateFrom(o.date) ?? .now
+        let minutes = o.start ?? (cal.component(.hour, from: .now) * 60 + 60)
+        guard !ids.isEmpty, let when = cal.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day) else {
+            messages.append(ChatMessage(mine: false, text: "Não achei \((o.people ?? []).joined(separator: ", ")) entre seus amigos. Confere o nome como aparece no Grupo?"))
+            return
+        }
+        let kind = FoodSearch.normalize(o.text ?? "").contains("acad") || FoodSearch.normalize(o.text ?? "").contains("gym") ? "gym" : "run"
+        Task {
+            do {
+                try await SocialStore.shared.invite(ids, at: when, place: o.place ?? "A combinar", coordinate: nil, kind: kind, detail: o.title ?? "", message: o.summary ?? "")
+                messages.append(ChatMessage(mine: false, text: "Convite enviado ✅ Te aviso quando responderem."))
+            } catch {
+                messages.append(ChatMessage(mine: false, text: "Não consegui enviar o convite: \(error.localizedDescription)"))
+            }
+        }
+    }
+
     private func apply(_ p: AssistantProposal) {
         if let e = p.extra {
             let cal = Calendar.current
@@ -277,6 +330,12 @@ struct AssistantView: View {
                 missing = AssistantEdits.apply(p.ops ?? [], to: &db)
             }
             lastMissing = missing
+            for o in p.ops ?? [] {
+                if o.op == "invite" { invite(o) }
+                if o.op == "open", let route = o.text {
+                    Task { try? await Task.sleep(for: .milliseconds(900)); dictation.stop(); if !embedded { dismiss() }; AppRouter.shared.open(route) }
+                }
+            }
             return
         }
         if p.type == "workout" {
@@ -444,13 +503,13 @@ struct AssistantButton: View {
                 Image(systemName: "sparkles").font(.headline).foregroundStyle(.white).frame(width: 40, height: 40)
                     .background(LinearGradient(colors: [Color(red: 0.62, green: 0.35, blue: 1), accent], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Assistente").font(.headline).foregroundStyle(ink)
+                    Text(LionName.current).font(.headline).foregroundStyle(ink)
                     Text(title).font(.caption).foregroundStyle(muted)
                 }
                 Spacer()
                 Image(systemName: "mic.fill").foregroundStyle(accentInk)
             }.panel()
         }.buttonStyle(PressScale())
-        .sheet(isPresented: $open) { AssistantView(start: start) }
+        .fullScreenCover(isPresented: $open) { AssistantView(start: start) }
     }
 }

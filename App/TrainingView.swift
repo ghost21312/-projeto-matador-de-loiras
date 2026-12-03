@@ -43,7 +43,6 @@ struct TrainingHome: View {
                 }
                 runCard
                 RunStatsCard()
-                AssistantButton(title: "Montar meu treino falando ou escrevendo", start: "Quero montar meu treino personalizado")
                 routines
                 GymToolsCard()
                 WeeklyBurnCard()

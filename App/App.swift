@@ -122,6 +122,7 @@ import BackgroundTasks
                 case .active:
                     NotificationHandler.shared.store = store
                     SigningReminder.schedule()
+                    LionArt.prepare()
                     GroupService.shared.configure(updates.config)
                     store.replan(immediately:true)
                     photoCheckIn = store.db.first != nil && !Store.uiTesting && store.db.care.photosPending(at:.now)

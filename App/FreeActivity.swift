@@ -113,6 +113,6 @@ struct FreeActivityCard: View {
             .confirmationDialog("Descartar \(a.title)?", isPresented: $confirmDiscard, titleVisibility: .visible) { Button("Descartar", role: .destructive) { center.discard() } }
         }
         Color.clear.frame(height: 0)
-            .sheet(item: Binding(get: { finishing.map { InviteID(id: $0) } }, set: { if $0 == nil { finishing = nil } })) { AssistantView(start: $0.id, autoSend: true) }
+            .fullScreenCover(item: Binding(get: { finishing.map { InviteID(id: $0) } }, set: { if $0 == nil { finishing = nil } })) { AssistantView(start: $0.id, autoSend: true) }
     }
 }

@@ -105,4 +105,15 @@ final class AssistantTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(AssistantReply.self, from: Data(old.utf8)).proposal?.ops?.first?.start, 360)
         XCTAssertFalse(Assistant.system.contains("930"))
     }
+
+    func testNewOpsDecode() throws {
+        let json = #"{"reply":"ok","proposal":{"type":"edit","ops":[{"op":"set_profile","target":"peso","value":"81,5"},{"op":"log_meal","meal":{"name":"Arroz","group":"Almoço","grams":150,"kcal":128,"protein":2.5,"carbs":28,"fat":0.2}},{"op":"invite","people":["Theo"],"start":"07:00","place":"Praia"},{"op":"set_reminder","target":"Academia","lead":20}]}}"#
+        let ops = try XCTUnwrap(try JSONDecoder().decode(AssistantReply.self, from: Data(json.utf8)).proposal?.ops)
+        XCTAssertEqual(ops.count, 4)
+        XCTAssertEqual(ops[0].value, 81.5)
+        XCTAssertEqual(ops[1].meal?.grams, 150)
+        XCTAssertEqual(ops[2].people, ["Theo"]); XCTAssertEqual(ops[2].start, 420)
+        XCTAssertEqual(ops[3].lead, 20)
+        XCTAssertTrue(Assistant.system.contains("log_meal"))
+    }
 }

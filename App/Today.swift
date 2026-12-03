@@ -225,7 +225,7 @@ struct Today: View {
                     }.buttonStyle(PressScale())
                 }
                 header.padding(.bottom,6)
-                if Calendar.current.isDateInToday(date) { FreeActivityCard(); AssistantButton(title:"Adicionar, mudar ou começar algo, por texto ou voz") }
+                if Calendar.current.isDateInToday(date) { FreeActivityCard() }
                 if Calendar.current.isDateInToday(date) && HealthSync.enabled { HealthCard(compact:true).panel() }
                 if Calendar.current.isDateInToday(date) && !CloudAccount.shared.signedIn && !Store.uiTesting { AccountNudge() }
                 if Calendar.current.isDateInToday(date) && !CalendarSync.authorized && !calendarAsked { calendarCard }
@@ -275,10 +275,10 @@ struct Today: View {
             }
         } message:{ Text("Sai de Hoje e da Agenda. Os dias que já passaram continuam no histórico.") }
         .sheet(isPresented:$reviewing){FeelingCheck(start:LifeAreas.felt(store.db))}
-        .sheet(isPresented:$router.openCheckIn){AssistantView(checkIn:true)}
+        .fullScreenCover(isPresented:$router.openCheckIn){AssistantView(checkIn:true)}
         .onChange(of:router.openReading){_,open in if open { router.openReading=false; reading=d.plan.first{FoodSearch.normalize($0.role).contains("leitura")} } }
         .onChange(of:router.openReview){_,open in if open { router.openReview=false; reviewing=true } }
-        .toolbar { InboxButton();NavigationLink(destination:Evolution()){Image(systemName:"chart.bar").accessibilityLabel("Evolução")};Button{calendarOpen=true}label:{Image(systemName:"calendar").accessibilityLabel("Escolher dia")};NavigationLink(destination:Settings()){Image(systemName:"gearshape").accessibilityLabel("Configurações")} }
+        .toolbar { Button{AppRouter.shared.tab = .grupo}label:{Image(systemName:"trophy")}.accessibilityLabel("Grupo e ranking");InboxButton();NavigationLink(destination:Evolution()){Image(systemName:"chart.bar").accessibilityLabel("Evolução")};Button{calendarOpen=true}label:{Image(systemName:"calendar").accessibilityLabel("Escolher dia")};NavigationLink(destination:Settings()){Image(systemName:"gearshape").accessibilityLabel("Configurações")} }
         .alert("Fora do horário",isPresented:Binding(get:{blocked != nil},set:{if !$0 {blocked=nil}})){Button("Ok"){}} message:{
             Text(blocked.map{ h in h.strictTime==true ? "\(h.name) tem horário fixo e o prazo para marcar já passou. Esse ponto não conta hoje." : "O prazo para registrar este dia já passou." } ?? "")
         }

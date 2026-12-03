@@ -112,6 +112,7 @@ enum NotificationPlanner {
                 if habit(for:slot.title,in:db) != nil { content.categoryIdentifier=slotCategory }
             }
             if let c=row.category { content.categoryIdentifier=c }
+            if row.route=="checkin", let a=LionArt.attachment() { content.attachments=[a] }
             if !NotificationTemplates.sound { content.sound=nil }
             content.threadIdentifier="mdl.plan"
             let parts=Calendar.current.dateComponents([.year,.month,.day,.hour,.minute],from:row.date)

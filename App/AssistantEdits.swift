@@ -118,7 +118,7 @@ enum AssistantEdits {
                 db.extras?.removeAll { Calendar.current.isDateInToday($0.date) && same($0.title, o.target) }
                 if (db.extras?.count ?? 0) == before { missing.append(o.target ?? "extra") }
             default:
-                missing.append(o.summary ?? o.op)
+                if !more(o, &db) { missing.append(o.target ?? o.summary ?? o.op) }
             }
         }
         if planChanged, let plan { PersonalMigration.rebuild(&db, answers: plan) }
@@ -133,6 +133,141 @@ enum AssistantEdits {
         }
         PersonalMigration.refreshToday(&db)
         return missing
+    }
+
+    /// Tudo o que a pessoa faz à mão fora da agenda: perfil, dieta, refeições, hábitos, metas, jejum, leitura e lembretes.
+    /// Convites e abrir telas são feitos pelo chat (precisam de rede/navegação).
+    @MainActor private static func more(_ o: AssistantOp, _ db: inout Database) -> Bool {
+        let cal = Calendar.current
+        let day = dateFrom(o.date) ?? .now
+        switch o.op {
+        case "set_profile":
+            let field = n(o.target)
+            let num = o.value.map { String(format: "%g", $0).replacingOccurrences(of: ".", with: ",") }
+            switch field {
+            case "peso", "weight":
+                guard let v = o.value, (25...350).contains(v) else { return false }
+                db.profile.weight = num ?? ""
+                if var p = db.nutritionPlan { p.weight = v; db.nutritionPlan = p }
+            case "altura", "height":
+                guard let v = o.value else { return false }
+                let cm = v < 3 ? v * 100 : v
+                guard (100...250).contains(cm) else { return false }
+                db.profile.height = String(Int(cm.rounded()))
+            case "idade", "age":
+                guard let v = o.value, (10...100).contains(v) else { return false }
+                db.profile.age = String(Int(v))
+            case "nome", "name":
+                guard let t = o.text, !t.isEmpty else { return false }
+                db.profile.name = String(t.prefix(40))
+            case "objetivo", "objective":
+                guard let t = o.text, !t.isEmpty else { return false }
+                db.profile.objective = String(t.prefix(60))
+            default: return false
+            }
+            return true
+        case "set_kcal":
+            if n(o.text) == "auto" { db.kcalManual = false; return true }
+            guard let v = o.value, (1000...6000).contains(v) else { return false }
+            db.kcalGoal = v; db.kcalManual = true
+            return true
+        case "set_pace":
+            guard var p = db.nutritionPlan else { return false }
+            switch n(o.text) {
+            case "slow", "devagar", "lento", "tartaruga": p.pace = .slow
+            case "fast", "rapido", "coelho": p.pace = .fast
+            default: p.pace = .normal
+            }
+            db.nutritionPlan = p; db.kcalManual = false
+            return true
+        case "log_meal":
+            guard let m = o.meal, !m.name.isEmpty, (1...3000).contains(m.grams), (0...950).contains(m.kcal) else { return false }
+            let groups = ["Café da manhã", "Almoço", "Lanche", "Jantar"]
+            let hour = cal.component(.hour, from: .now)
+            let group = groups.first { n($0) == n(m.group) } ?? (hour < 11 ? "Café da manhã" : hour < 15 ? "Almoço" : hour < 19 ? "Lanche" : "Jantar")
+            db.meals.append(Meal(name: m.name, group: group, date: day, grams: m.grams, kcal: m.kcal, protein: max(0, m.protein), carbs: max(0, m.carbs), fat: max(0, m.fat)))
+            return true
+        case "check_habit", "uncheck_habit":
+            guard let h = db.habits.first(where: { same($0.name, o.target) }) else { return false }
+            let key = Database.key(day, cal)
+            var d = db.day(day)
+            if !d.plan.contains(where: { $0.id == h.id }) { d.plan.append(h) }
+            if o.op == "check_habit" {
+                d.entries.append(Entry(habit: h.id, time: day, quantity: max(1, min(o.goal ?? 1, 1000))))
+            } else if let i = d.entries.lastIndex(where: { $0.habit == h.id }) {
+                d.entries.remove(at: i)
+            }
+            db.days[key] = d
+            return true
+        case "set_run_goal":
+            guard let v = o.value, (0...300).contains(v) else { return false }
+            db.weeklyRunKm = v > 0 ? v : nil
+            return true
+        case "fast_start":
+            var list = db.fasts ?? []
+            if let i = list.indices.last, list[i].end == nil { list[i].end = .now }
+            list.append(FastingSession(start: .now, goalHours: Int(o.value ?? 16)))
+            db.fasts = list
+            return true
+        case "fast_stop":
+            guard var list = db.fasts, let i = list.indices.last, list[i].end == nil else { return false }
+            list[i].end = .now; db.fasts = list
+            return true
+        case "log_reading":
+            guard let pages = o.goal, pages > 0 else { return false }
+            db.readings = (db.readings ?? []) + [ReadingEntry(date: day, book: o.text ?? "Leitura", pages: pages, summary: o.summary ?? "")]
+            if let h = db.habits.first(where: { n($0.role).contains("leitura") }) {
+                var d = db.day(day)
+                if !d.plan.contains(where: { $0.id == h.id }) { d.plan.append(h) }
+                d.entries.append(Entry(habit: h.id, time: day, quantity: pages))
+                db.days[Database.key(day, cal)] = d
+            }
+            return true
+        case "set_reminder":
+            var found = false
+            for i in db.slots.indices where same(db.slots[i].title, o.target) && !Slot.isCommute(db.slots[i].title) {
+                if let r = o.remind { db.slots[i].remind = r }
+                if let l = o.lead { db.slots[i].leadMinutes = max(0, min(l, 240)); db.slots[i].remind = true }
+                found = true
+            }
+            return found
+        case "open", "invite":
+            return true   // feitos pelo chat
+        default:
+            return false
+        }
+    }
+
+    private static func profileLine(_ db: Database) -> String {
+        let p = db.profile
+        var t = "Perfil: idade \(p.age), altura \(p.height.isEmpty ? "?" : p.height + " cm"), peso \(p.weight.isEmpty ? "?" : p.weight + " kg"), objetivo \(p.objective)"
+        if let km = db.weeklyRunKm { t += "; meta de corrida \(String(format: "%g", km)) km/semana" }
+        if let f = db.fasts?.last, f.end == nil { t += "; em jejum há \(Int(f.hours(at: .now))) h (meta \(f.goalHours) h)" }
+        return t
+    }
+    private static func nutritionLine(_ db: Database) -> String {
+        let meals = db.meals.filter { Calendar.current.isDateInToday($0.date) }
+        func sum(_ k: KeyPath<Meal, Double>) -> Int { Int(meals.reduce(0) { $0 + $1[keyPath: k] * $1.grams / 100 }) }
+        var t = "Nutrição hoje: comeu \(sum(\.kcal)) kcal, P \(sum(\.protein)) g, C \(sum(\.carbs)) g, G \(sum(\.fat)) g"
+        if let g = ExerciseEnergy.goal(db, on: .now) { t += " (meta \(g.kcal) kcal, P \(g.protein) g, C \(g.carbs) g, G \(g.fat) g" + (db.kcalManual == true ? ", meta fixa" : ", meta automática") + ")" }
+        if let pace = db.nutritionPlan?.pace { t += "; ritmo \(pace.label)" }
+        if !meals.isEmpty { t += "; itens: " + meals.prefix(12).map { "\($0.group): \($0.name) \(Int($0.grams)) g" }.joined(separator: ", ") }
+        return t
+    }
+    /// Amigos (para convites) e ranking do grupo nos últimos 7 dias (para comparar e provocar de leve).
+    @MainActor private static func socialLine() -> String {
+        let g = GroupService.shared
+        let names = Dictionary((g.members + SocialStore.shared.friends).map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+        var t = "Amigos: " + (names.isEmpty ? "nenhum" : Set(names.values).sorted().joined(separator: ", "))
+        let week = Set((0..<7).compactMap { Calendar.current.date(byAdding: .day, value: -$0, to: .now) }.map { Database.key($0, .current) })
+        var points: [String: Int] = [:]
+        for s in g.scores where week.contains(s.day) { points[s.user_id, default: 0] += s.points }
+        if !points.isEmpty {
+            let me = g.me?.id
+            let ranking = points.sorted { $0.value > $1.value }.enumerated().map { i, e in "\(i + 1)º \(e.key == me ? "você" : names[e.key] ?? "alguém") \(e.value) pts" }
+            t += "; ranking do grupo (7 dias): " + ranking.joined(separator: ", ")
+        }
+        return t
     }
 
     private static func planHas(_ p: LifePlanAnswers, _ target: String?) -> Bool {
@@ -208,6 +343,9 @@ enum AssistantEdits {
                      "Treinos (exercícios): " + (routines.isEmpty ? "nenhum" : routines.joined(separator: " | ")),
                      "Compromissos marcados: " + (appointments.isEmpty ? "nenhum" : appointments.joined(separator: "; ")),
                      "Extras de hoje: " + (extras.isEmpty ? "nenhuma" : extras.joined(separator: ", "))]
+        lines.append(profileLine(db))
+        lines.append(nutritionLine(db))
+        lines.append(socialLine())
         if let p = db.lifePlan {
             lines.append("Acordar \(clock(p.wake))" + (p.weekendWake.map { " (fim de semana \(clock($0)))" } ?? "") + "; dormir \(clock(p.sleep))" + (p.weekendSleep.map { " (fim de semana \(clock($0)))" } ?? ""))
         }

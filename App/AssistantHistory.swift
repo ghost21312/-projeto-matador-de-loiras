@@ -92,8 +92,15 @@ enum AssistantHistory {
                   let at = cal.date(byAdding: .minute, value: minute, to: day), at > now, due(db, at: at) else { continue }
             let gap = cal.dateComponents([.day], from: anchor, to: day).day ?? 0
             guard gap % 2 == 0 || offset == 0 && gap >= 2 else { continue }
-            rows.append(.init(id: NotificationPlanner.prefix + "checkin." + Database.key(day, cal), date: at, title: "O assistente de IA está te chamando",
-                              body: name.isEmpty ? "Tem 1 minutinho pra me contar como você tá?" : "E aí, \(name)? Tem 1 minutinho pra me contar como você tá?", slot: nil, route: "checkin"))
+            let leo = LionName.current
+            let titles = ["🦁 O \(leo) está te chamando", "🦁 \(leo), seu assistente, quer falar com você", "🦁 Chamada do \(leo)"]
+            let bodies = ["O assistente de IA do Medellin quer saber como tá sua rotina. 1 minutinho?",
+                          name.isEmpty ? "Bora um papo rápido sobre como você tá?" : "E aí, \(name)? Bora um papo rápido sobre como foi o dia?",
+                          "Tá apertado, sobrando tempo ou tá voando? Me conta que eu ajusto.",
+                          "Dei uma olhada nos seus números… vem ver o que eu achei."]
+            let pick = abs(Database.key(day, cal).hashValue)
+            rows.append(.init(id: NotificationPlanner.prefix + "checkin." + Database.key(day, cal), date: at, title: titles[pick % titles.count],
+                              body: bodies[(pick / 3) % bodies.count], slot: nil, route: "checkin"))
             if rows.count >= 3 { break }
         }
         return rows

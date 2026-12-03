@@ -359,26 +359,26 @@ extension Store {
                 color.setFill(); UIBezierPath(ovalIn: CGRect(x: p.x - 7, y: p.y - 7, width: 14, height: 14)).fill()
             }
         }
-        if LiveFiles.folder == nil {
-            // Reserve space for metrics and up to 48 GPS points in the 4 KB ActivityKit payload.
-            for width in [144, 112, 88, 64] {
-                let size = CGSize(width: CGFloat(width), height: CGFloat(width) * 0.76)
-                let format = UIGraphicsImageRendererFormat()
-                format.scale = 1
-                let tiny = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.46) { _ in
-                    image.draw(in: CGRect(origin: .zero, size: size))
-                }
-                if tiny.count <= 1950 { return (nil, tiny) }
+        // Miniatura leve sempre vai junto: com o app reassinado (SideInstaller/Scarlet) o widget
+        // pode não enxergar a pasta compartilhada, e aí só sobrava o traço no fundo branco.
+        var tiny: Data?
+        // Reserve space for metrics and up to 48 GPS points in the 4 KB ActivityKit payload.
+        for width in [150, 120, 96, 72] where tiny == nil {
+            let size = CGSize(width: CGFloat(width), height: CGFloat(width) * 0.76)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.45) { _ in
+                image.draw(in: CGRect(origin: .zero, size: size))
             }
-            return nil
+            if data.count <= 1900 { tiny = data }
         }
-        guard let dir = LiveFiles.folder else { return nil }
+        guard let dir = LiveFiles.folder else { return tiny.map { (nil, $0) } }
         let name = "map-\(Int(Date.now.timeIntervalSince1970)).jpg"
-        guard let data = image.jpegData(compressionQuality: 0.7) else { return nil }
+        guard let data = image.jpegData(compressionQuality: 0.7) else { return (nil, tiny) }
         // Apaga os mapas anteriores.
         for old in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] where old.hasPrefix("map-") { try? FileManager.default.removeItem(at: dir.appending(path: old)) }
-        guard (try? data.write(to: dir.appending(path: name), options: .atomic)) != nil else { return nil }
-        return (name, nil)
+        guard (try? data.write(to: dir.appending(path: name), options: .atomic)) != nil else { return (nil, tiny) }
+        return (name, tiny)
     }
     /// Percurso reduzido (até 48 pontos) em coordenadas 0…1000 para desenhar na extensão.
     static func reducedRoute(_ points: [RunPoint]) -> (route: [Int], aspect: Double) {

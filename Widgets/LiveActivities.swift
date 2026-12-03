@@ -54,11 +54,12 @@ private struct RouteView: View {
             ZStack {
                 if let file = state.mapFile, let dir = LiveFiles.folder, let image = UIImage(contentsOfFile: dir.appending(path: file).path) {
                     Image(uiImage: image).resizable().scaledToFill().frame(width: g.size.width, height: g.size.height).clipped()
+                } else if let data = state.mapThumbnail, let image = UIImage(data: data) {
+                    // Mapa de verdade (miniatura enviada junto com o estado).
+                    Image(uiImage: image).resizable().interpolation(.high).scaledToFill().frame(width: g.size.width, height: g.size.height).clipped()
                 } else {
                     LC.paper
-                    if let data = state.mapThumbnail, let image = UIImage(data: data) {
-                        Image(uiImage: image).resizable().scaledToFit()
-                    } else if state.route.isEmpty {
+                    if state.route.isEmpty {
                         Label("Aguardando GPS", systemImage: "location").font(.caption2)
                     } else {
                         route(in: g.size)

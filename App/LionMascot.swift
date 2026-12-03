@@ -1,15 +1,18 @@
 import SwiftUI
+import UserNotifications
 
 /// Leãozinho do assistente: flutua, pisca e mexe a juba; pensando, olha para cima e a juba gira devagar.
 struct LionMascot: View {
     var size: CGFloat = 92
     var thinking = false
     var listening = false
+    /// false = parado (ex.: na barra de abas, para não gastar bateria).
+    var animated = true
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduce)) { ctx in
-            let t = reduce ? 0 : ctx.date.timeIntervalSinceReferenceDate
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduce || !animated)) { ctx in
+            let t = reduce || !animated ? 1 : ctx.date.timeIntervalSinceReferenceDate
             let bob = sin(t * 2.1) * size * 0.035
             let blink = Self.blink(t)
             let spin = thinking ? t * 40 : sin(t * 1.3) * 6
@@ -127,5 +130,27 @@ struct TypingDots: View {
             .padding(.horizontal, 16).padding(.vertical, 12)
             .background(Color(white: 0.14), in: Capsule())
         }
+    }
+}
+
+/// Desenho do Leo em PNG para as notificações ("O Leo está te chamando").
+enum LionArt {
+    static var file: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "leo-v1.png") }
+    /// Gera o PNG uma vez (chamar com o app aberto).
+    @MainActor static func prepare() {
+        guard !FileManager.default.fileExists(atPath: file.path) else { return }
+        let view = ZStack {
+            Circle().fill(LinearGradient(colors: [Color(red: 1, green: 0.8, blue: 0.45), Color(red: 0.98, green: 0.55, blue: 0.2)], startPoint: .top, endPoint: .bottom))
+            LionMascot(size: 150, animated: false)
+        }.frame(width: 200, height: 200)
+        let r = ImageRenderer(content: view); r.scale = 2
+        if let data = r.uiImage?.pngData() { try? data.write(to: file) }
+    }
+    /// O iOS move o arquivo do anexo: manda uma cópia nova a cada notificação.
+    static func attachment() -> UNNotificationAttachment? {
+        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+        let copy = FileManager.default.temporaryDirectory.appending(path: "leo-\(UUID().uuidString).png")
+        guard (try? FileManager.default.copyItem(at: file, to: copy)) != nil else { return nil }
+        return try? UNNotificationAttachment(identifier: "leo", url: copy)
     }
 }
