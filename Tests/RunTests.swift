@@ -33,4 +33,21 @@ final class RunTests: XCTestCase {
         XCTAssertEqual(RunMath.clock(65), "1:05")
         XCTAssertEqual(RunMath.pace(nil), "–:––")
     }
+
+    func testRunWalkBreakdown() {
+        // Corre 2 min a 3 m/s, caminha 1 min a 1,4 m/s, corre mais 2 min: um ponto a cada 2 s, andando para o norte.
+        var points: [RunPoint] = []
+        var meters = 0.0
+        for t in stride(from: 0.0, through: 300, by: 2) {
+            points.append(RunPoint(lat: -20 + meters / 111_195, lon: -40, alt: 0, t: t))
+            meters += (t >= 120 && t < 180 ? 1.4 : 3.0) * 2
+        }
+        let b = RunMath.breakdown(points)
+        XCTAssertEqual(b.segments.map(\.kind), [.run, .walk, .run])
+        XCTAssertEqual(b.breaks, 1)
+        XCTAssertEqual(b.total(.walk).duration, 60, accuracy: 16)
+        XCTAssertEqual(try XCTUnwrap(b.runPace), 333, accuracy: 15)   // 3 m/s ≈ 5:33/km
+        XCTAssertGreaterThan(b.runShare, 0.7)
+        XCTAssertTrue(RunMath.breakdown(Array(points.prefix(2))).segments.isEmpty)
+    }
 }

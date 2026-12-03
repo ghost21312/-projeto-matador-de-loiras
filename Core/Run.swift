@@ -109,3 +109,88 @@ enum MusicStats {
         return (tracks.first { "\($0.title)|\($0.artist)" == key }, most(tracks.map(\.artist)), most(tracks.flatMap { $0.genres ?? [] }))
     }
 }
+
+/// Trecho da corrida: correndo, caminhando ou parado.
+struct RunSegment: Equatable {
+    enum Kind: String { case run, walk, stop }
+    var kind: Kind
+    var start: Double
+    var end: Double
+    var distance: Double
+    var duration: Double { end - start }
+    var pace: Double? { distance >= 30 ? duration / (distance / 1000) : nil }
+}
+
+/// Resumo do que foi corrida de verdade e do que foi caminhada.
+struct RunBreakdown: Equatable {
+    var segments: [RunSegment]
+    func total(_ k: RunSegment.Kind) -> (distance: Double, duration: Double) {
+        segments.filter { $0.kind == k }.reduce((0, 0)) { ($0.0 + $1.distance, $0.1 + $1.duration) }
+    }
+    var runPace: Double? { let r = total(.run); return r.distance >= 50 ? r.duration / (r.distance / 1000) : nil }
+    /// Quantas vezes parou de correr (para caminhar ou parar) depois de começar a correr.
+    var breaks: Int {
+        guard let first = segments.firstIndex(where: { $0.kind == .run }) else { return 0 }
+        return segments[first...].indices.filter { i in i > first && segments[i].kind != .run && segments[(i + 1)...].contains { $0.kind == .run } }.count
+    }
+    /// % do tempo correndo.
+    var runShare: Double {
+        let all = segments.reduce(0) { $0 + $1.duration }
+        return all > 0 ? total(.run).duration / all : 0
+    }
+}
+
+extension RunMath {
+    /// Correndo ≥ 2,1 m/s (≈ 7:56/km) para entrar e < 1,85 m/s para sair; parado < 0,5 m/s.
+    /// Velocidade média em janela de 15 s (suaviza o GPS); trechos com menos de 20 s viram parte do vizinho.
+    static func breakdown(_ points: [RunPoint], window: Double = 15, minSegment: Double = 20,
+                          runEnter: Double = 2.1, runExit: Double = 1.85, stopBelow: Double = 0.5) -> RunBreakdown {
+        let pts = points.sorted { $0.t < $1.t }
+        guard pts.count >= 3, let last = pts.last, let firstPt = pts.first, last.t - firstPt.t >= 20 else { return RunBreakdown(segments: []) }
+        var cum = [0.0]
+        for (a, b) in zip(pts, pts.dropFirst()) { cum.append(cum[cum.count - 1] + meters(a, b)) }
+        var kinds: [RunSegment.Kind] = Array(repeating: .walk, count: pts.count)
+        var j = 0
+        var running = false
+        for i in 1..<pts.count {
+            while j < i - 1 && pts[i].t - pts[j + 1].t >= window { j += 1 }
+            let dt = pts[i].t - pts[j].t
+            let speed = dt > 0 ? (cum[i] - cum[j]) / dt : 0
+            if speed < stopBelow { running = false; kinds[i] = .stop; continue }
+            running = running ? speed >= runExit : speed >= runEnter
+            kinds[i] = running ? .run : .walk
+        }
+        kinds[0] = kinds[1]
+        // Trechos brutos.
+        var segs: [RunSegment] = []
+        var s = 0
+        for i in 1...pts.count {
+            if i == pts.count || kinds[i] != kinds[s] {
+                let e = min(i, pts.count - 1)
+                segs.append(RunSegment(kind: kinds[s], start: pts[s].t, end: pts[e].t, distance: cum[e] - cum[s]))
+                s = i
+            }
+        }
+        // Junta trechos curtos ao vizinho anterior (ou ao seguinte, se for o primeiro).
+        var merged: [RunSegment] = []
+        for seg in segs {
+            if let prev = merged.last, seg.duration < minSegment || prev.kind == seg.kind {
+                merged[merged.count - 1].end = seg.end
+                merged[merged.count - 1].distance += seg.distance
+            } else if merged.isEmpty || seg.duration >= minSegment {
+                merged.append(seg)
+            }
+        }
+        if merged.count > 1, merged[0].duration < minSegment {
+            let first = merged.removeFirst()
+            merged[0].start = first.start; merged[0].distance += first.distance
+        }
+        // Depois de juntar, vizinhos iguais viram um só.
+        var final: [RunSegment] = []
+        for seg in merged {
+            if let p = final.last, p.kind == seg.kind { final[final.count - 1].end = seg.end; final[final.count - 1].distance += seg.distance }
+            else { final.append(seg) }
+        }
+        return RunBreakdown(segments: final)
+    }
+}

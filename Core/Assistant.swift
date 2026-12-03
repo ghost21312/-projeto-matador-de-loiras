@@ -110,7 +110,7 @@ struct CheckInFeeling: Decodable, Equatable {
     var motivation: Int?
     var summary: String
     var struggle: String?
-    func record(at date: Date = .now) -> CheckIn {
+    func record(at date: Date = Date()) -> CheckIn {
         let clamp = { (v: Int) in max(1, min(5, v)) }
         return CheckIn(date: date, mood: clamp(mood), energy: energy.map(clamp), motivation: motivation.map(clamp),
                        summary: String(summary.prefix(300)), struggle: struggle.map { String($0.prefix(200)) }.flatMap { $0.isEmpty ? nil : $0 })
