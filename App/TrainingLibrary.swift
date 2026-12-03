@@ -178,3 +178,58 @@ struct ExerciseDetail: View {
         }.presentationDetents([.large])
     }
 }
+
+/// Trocar exercício: 3 opções que trabalham o mesmo músculo, ou escolher qualquer outro.
+struct SwapExerciseSheet: View {
+    var current: String
+    var currentName: String
+    var exclude: Set<String> = []
+    var onPick: (ExerciseInfo) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var browsing = false
+    private var info: ExerciseInfo? { ExerciseDB.info(current) }
+    private var options: [ExerciseInfo] {
+        guard let info else { return [] }
+        return ExerciseSwap.alternatives(for: info, in: ExerciseDB.all, exclude: exclude)
+    }
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack(spacing: 12) {
+                        ExerciseThumb(id: current, size: 44, exerciseName: currentName)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Agora").font(.caption).foregroundStyle(muted)
+                            Text(currentName).font(.headline).foregroundStyle(ink)
+                            if let info { Text(info.primary.map(\.name).joined(separator: ", ")).font(.caption).foregroundStyle(muted) }
+                        }
+                    }
+                }
+                Section {
+                    if options.isEmpty { Text("Sem alternativas parecidas na base. Escolha outro abaixo.").font(.subheadline).foregroundStyle(muted) }
+                    ForEach(options) { o in
+                        HStack(spacing: 12) {
+                            ExerciseThumb(id: o.id, size: 52, exerciseName: o.name)
+                            Button { pick(o) } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(o.name).font(.subheadline.weight(.semibold)).foregroundStyle(ink).multilineTextAlignment(.leading)
+                                        Text(Equipment.name(o.e) + " · " + o.primary.map(\.name).joined(separator: ", ")).font(.caption).foregroundStyle(muted)
+                                    }
+                                    Spacer()
+                                    Text("Usar").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                                        .padding(.horizontal, 14).padding(.vertical, 7).background(accent, in: Capsule())
+                                }
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                } header: { Text("Fazem quase a mesma função") } footer: { Text("Toque na foto para ver o movimento e o vídeo.") }
+                Section { Button { browsing = true } label: { Label("Escolher outro exercício", systemImage: "magnifyingglass") } }
+            }
+            .navigationTitle("Trocar exercício").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } } }
+            .sheet(isPresented: $browsing) { ExercisePicker(multiple: false) { list in if let o = list.first { pick(o) } } }
+        }
+    }
+    private func pick(_ o: ExerciseInfo) { onPick(o); dismiss() }
+}

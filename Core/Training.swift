@@ -84,6 +84,8 @@ struct WorkoutExercise: Codable, Equatable, Identifiable {
     var sets: [WorkoutSet]
     var rest = 90
     var group: String?
+    /// Exercício original da rotina quando a pessoa trocou durante o treino (para perguntar se vira padrão).
+    var swappedFrom: String? = nil
 }
 struct Workout: Codable, Equatable, Identifiable {
     var id = UUID()
@@ -373,5 +375,33 @@ enum SplitTemplate: String, CaseIterable, Identifiable {
                     Routine(name: "Upper B", detail: "Peito, costas, ombros e braços", exercises: s.items([s.chest[1], s.back[2], s.shoulders[1], s.back[3], s.biceps[1], s.triceps[1]])),
                     Routine(name: "Lower B", detail: "Pernas com ênfase em posteriores e glúteos", exercises: s.items([s.legs[2], s.legs[1], s.legs[4], s.legs[5], s.abs[1]]))]
         }
+    }
+}
+
+
+/// Trocas de exercício: alternativas que trabalham o mesmo músculo principal.
+enum ExerciseSwap {
+    /// Até `limit` alternativas: mesmo músculo principal e mesma categoria; pontua músculos secundários em comum,
+    /// equipamento de academia comum e nome traduzido. Nunca devolve o próprio exercício.
+    static func alternatives(for ex: ExerciseInfo, in all: [ExerciseInfo], exclude: Set<String> = [], limit: Int = 3) -> [ExerciseInfo] {
+        guard let main = ex.p.first else { return [] }
+        let common: Set<String> = ["barbell", "dumbbell", "cable", "machine", "body only", "e-z curl bar"]
+        var scored: [(ExerciseInfo, Int)] = []
+        for c in all where c.id != ex.id && !exclude.contains(c.id) && c.c == ex.c && c.p.first == main {
+            var score = 10
+            if Set(c.p) == Set(ex.p) { score += 4 }
+            score += Set(c.s).intersection(ex.s).count * 2
+            if c.e == ex.e { score += 1 } else if common.contains(c.e) { score += 3 }
+            if c.pt != nil { score += 3 }
+            if c.i < 2 { score -= 5 }
+            scored.append((c, score))
+        }
+        // Variedade: no máximo uma alternativa por equipamento antes de repetir.
+        let sorted = scored.sorted { $0.1 == $1.1 ? $0.0.name < $1.0.name : $0.1 > $1.1 }.map(\.0)
+        var out: [ExerciseInfo] = []
+        var seenEquipment: Set<String> = []
+        for c in sorted where out.count < limit && !seenEquipment.contains(c.e) { out.append(c); seenEquipment.insert(c.e) }
+        for c in sorted where out.count < limit && !out.contains(where: { $0.id == c.id }) { out.append(c) }
+        return out
     }
 }

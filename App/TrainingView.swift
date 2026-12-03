@@ -284,13 +284,19 @@ struct RoutineEditor: View {
     @Environment(\.dismiss) var dismiss
     @State var routine: Routine
     @State private var picking = false
+    @State private var swapping: UUID?
     var body: some View {
         NavigationStack {
             List {
                 Section { TextField("Nome da rotina (ex.: A · Peito e tríceps)", text: $routine.name) }
                 ForEach($routine.exercises) { $item in
                     Section {
-                        HStack(spacing: 12) { ExerciseThumb(id: item.exercise, size: 40, exerciseName: item.name); Text(item.name).font(.subheadline.weight(.semibold)) }
+                        HStack(spacing: 12) {
+                            ExerciseThumb(id: item.exercise, size: 40, exerciseName: item.name); Text(item.name).font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Button { swapping = item.id } label: { Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(accentInk) }
+                                .buttonStyle(.borderless).accessibilityLabel("Trocar \(item.name)")
+                        }
                         ForEach($item.sets) { $set in
                             HStack {
                                 Text("Série \((item.sets.firstIndex { $0.id == set.id } ?? 0) + 1)").font(.caption).foregroundStyle(muted).frame(width: 52, alignment: .leading)
@@ -325,6 +331,11 @@ struct RoutineEditor: View {
                     routine.exercises += list.map { RoutineExercise(exercise: $0.id, name: $0.name, sets: Array(repeating: SetPlan(), count: 3)) }
                 }
             }
+            .sheet(item: Binding(get: { swapping.flatMap { id in routine.exercises.first { $0.id == id } } }, set: { if $0 == nil { swapping = nil } })) { item in
+                SwapExerciseSheet(current: item.exercise, currentName: item.name, exclude: Set(routine.exercises.map(\.exercise))) { info in
+                    if let k = routine.exercises.firstIndex(where: { $0.id == item.id }) { routine.exercises[k].exercise = info.id; routine.exercises[k].name = info.name }
+                }.presentationDetents([.medium, .large])
+            }
         }
     }
 }
@@ -342,8 +353,15 @@ struct ActiveWorkout: View {
     @State private var progressOf: ExerciseRef?
     @State private var liveBlocker: String?
     @State private var addingCardio = false
+    @State private var swapping: SwapTarget?
+    @State private var askDefaults = false
     @Environment(\.scenePhase) private var scenePhase
     var workout: Workout? { store.db.training?.active }
+    struct SwapTarget: Identifiable { var id: Int { index }; var index: Int; var exercise: String; var name: String }
+    /// Exercícios trocados neste treino (original → novo).
+    private var swaps: [(from: String, to: WorkoutExercise)] {
+        (workout?.exercises ?? []).compactMap { e in e.swappedFrom.map { ($0, e) } }.filter { $0.from != $0.to.exercise }
+    }
     /// Treinos anteriores (para mostrar a carga da última vez).
     var history: [Workout] { store.db.training?.workouts ?? [] }
 
@@ -375,7 +393,9 @@ struct ActiveWorkout: View {
                     ToolbarItem(placement: .cancellationAction) { Button("Minimizar") { onFinish(nil) } }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Finalizar") {
-                            if (workout.doneSets == 0 && workout.cardioMinutes == 0) || Date.now.timeIntervalSince(workout.start) < 60 { confirmShort = true } else { finish() }
+                            if (workout.doneSets == 0 && workout.cardioMinutes == 0) || Date.now.timeIntervalSince(workout.start) < 60 { confirmShort = true }
+                            else if !swaps.isEmpty && routineIndex(workout) != nil { askDefaults = true }
+                            else { finish() }
                         }.fontWeight(.semibold)
                     }
                 }
@@ -393,6 +413,17 @@ struct ActiveWorkout: View {
                 }
                 .sensoryFeedback(.success, trigger: live.finishedSets)
                 .sheet(item: $progressOf) { ExerciseProgressView(ref: $0) }
+                .sheet(item: $swapping) { t in
+                    SwapExerciseSheet(current: t.exercise, currentName: t.name, exclude: Set(workout.exercises.map(\.exercise))) { info in swap(t.index, to: info) }
+                        .presentationDetents([.medium, .large])
+                }
+                .confirmationDialog("Deixar as trocas como padrão?", isPresented: $askDefaults, titleVisibility: .visible) {
+                    Button("Sim, usar nos próximos treinos") { saveSwapsAsDefault(); finish() }
+                    Button("Não, foi só hoje") { finish() }
+                    Button("Voltar ao treino", role: .cancel) {}
+                } message: {
+                    Text(swaps.map { (ExerciseDB.info($0.from)?.name ?? $0.from) + " → " + $0.to.name }.joined(separator: "\n") + "\n\nNo próximo \(workout.routine) esses exercícios já vêm trocados.")
+                }
                 .sheet(isPresented: $addingCardio) { CardioSheet { block in update { w in w.cardio = (w.cardio ?? []) + [block] } } }
                 .onAppear { live.begin(); checkLive() }
                 .onChange(of: scenePhase) { _, phase in if phase == .active { live.push(); checkLive() } }
@@ -431,7 +462,12 @@ struct ActiveWorkout: View {
                     Text(ex.primary.map(\.name).joined(separator: ", ")).font(.caption).foregroundStyle(muted)
                 }
                 Spacer()
+                Button { swapping = SwapTarget(index: i, exercise: ex.exercise, name: ex.name) } label: {
+                    Image(systemName: "arrow.triangle.2.circlepath").font(.subheadline.weight(.semibold)).foregroundStyle(accentInk)
+                        .frame(width: 34, height: 34).background(mint, in: Circle())
+                }.buttonStyle(PressScale()).accessibilityLabel("Trocar \(ex.name)")
                 Menu {
+                    Button("Trocar exercício", systemImage: "arrow.triangle.2.circlepath") { swapping = SwapTarget(index: i, exercise: ex.exercise, name: ex.name) }
                     Button("Ver progresso de carga", systemImage: "chart.line.uptrend.xyaxis") { progressOf = ExerciseRef(id: ex.exercise, name: ex.name) }
                     Button("Remover exercício", role: .destructive) { update { $0.exercises.remove(at: i) } }
                 } label: { Image(systemName: "ellipsis").foregroundStyle(muted).frame(width: 32, height: 32) }
@@ -495,6 +531,35 @@ struct ActiveWorkout: View {
     static func kg(_ v: Double?) -> String {
         guard let v else { return "–" }
         return v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v).replacingOccurrences(of: ".", with: ",")
+    }
+    /// Troca o exercício mantendo as séries (sem carga, que muda de um exercício para outro).
+    private func swap(_ i: Int, to info: ExerciseInfo) {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        withAnimation(.spring(duration: 0.35)) {
+            update { w in
+                guard w.exercises.indices.contains(i) else { return }
+                var e = w.exercises[i]
+                let original = e.swappedFrom ?? e.exercise
+                e.exercise = info.id; e.name = info.name; e.primary = info.primary; e.secondary = info.secondary
+                e.sets = e.sets.map { WorkoutSet(reps: $0.reps) }
+                e.swappedFrom = original == info.id ? nil : original
+                w.exercises[i] = e
+            }
+        }
+        live.push()
+    }
+    private func routineIndex(_ w: Workout) -> Int? { store.db.training?.routines.firstIndex { $0.name == w.routine } }
+    /// Grava as trocas na rotina: o próximo treino dela já começa com os exercícios novos.
+    private func saveSwapsAsDefault() {
+        guard let w = workout, let r = routineIndex(w) else { return }
+        let list = swaps
+        store.save { db in
+            for (from, to) in list {
+                guard let k = db.training?.routines[r].exercises.firstIndex(where: { $0.exercise == from }) else { continue }
+                db.training?.routines[r].exercises[k].exercise = to.exercise
+                db.training?.routines[r].exercises[k].name = to.name
+            }
+        }
     }
     private func toggle(_ i: Int, _ j: Int, ghost: Double?) { live.toggle(i, j, ghost: ghost) }
     private func setRest(_ end: Date?) { live.setRest(end) }
