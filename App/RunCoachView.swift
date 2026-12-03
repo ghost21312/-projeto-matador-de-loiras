@@ -150,16 +150,22 @@ struct SegmentStrip: View {
     var segments: [RunCoach.Segment]
     var body: some View {
         GeometryReader { g in
-            let weights = segments.map { max(0.05, ($0.meters ?? (($0.seconds ?? 60) / 300 * 1000)) / 1000) }
-            let total = weights.reduce(0, +)
+            let weights: [Double] = segments.map(Self.weight)
+            let total: Double = max(0.01, weights.reduce(0, +))
+            let usable: Double = Double(g.size.width) - Double(max(0, segments.count - 1)) * 2
             HStack(spacing: 2) {
                 ForEach(Array(segments.enumerated()), id: \.offset) { i, s in
                     RoundedRectangle(cornerRadius: 4, style: .continuous).fill(color(s.part))
-                        .frame(width: max(3, (g.size.width - CGFloat(segments.count - 1) * 2) * weights[i] / total), height: s.part == .work ? g.size.height : g.size.height * 0.55)
+                        .frame(width: CGFloat(max(3, usable * weights[i] / total)), height: s.part == .work ? g.size.height : g.size.height * 0.55)
                 }
             }.frame(maxHeight: .infinity, alignment: .bottom)
         }
         .accessibilityHidden(true)
+    }
+    static func weight(_ s: RunCoach.Segment) -> Double {
+        if let m = s.meters { return max(0.05, m / 1000) }
+        let secs: Double = s.seconds ?? 60
+        return max(0.05, secs / 300)
     }
     func color(_ p: RunCoach.Segment.Part) -> Color {
         switch p {

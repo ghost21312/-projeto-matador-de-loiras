@@ -162,9 +162,20 @@ import MapKit
     /// Frase falada no começo de cada etapa.
     static func cue(_ s: RunCoach.Segment) -> String {
         var amount = ""
-        if let m = s.meters { amount = m >= 1000 ? (m.truncatingRemainder(dividingBy: 1000) == 0 ? "\(Int(m / 1000)) quilômetro\(m >= 2000 ? "s" : "")" : String(format: "%.1f", m / 1000).replacingOccurrences(of: ".", with: ",") + " quilômetros") : "\(Int(m)) metros" }
-        else if let t = s.seconds { amount = t >= 60 ? "\(Int(t / 60)) minuto\(t >= 120 ? "s" : "")" + (Int(t) % 60 > 0 ? " e \(Int(t) % 60) segundos" : "") : "\(Int(t)) segundos" }
-        let pace = s.pace.map { p -> String in let v = Int(p.rounded()); return ", ritmo \(v / 60) e \(String(format: "%02d", v % 60)) por quilômetro" } ?? ""
+        if let m = s.meters {
+            if m < 1000 { amount = "\(Int(m)) metros" }
+            else if m.truncatingRemainder(dividingBy: 1000) == 0 { let k = Int(m / 1000); amount = k == 1 ? "1 quilômetro" : "\(k) quilômetros" }
+            else { amount = String(format: "%.1f", m / 1000).replacingOccurrences(of: ".", with: ",") + " quilômetros" }
+        } else if let t = s.seconds {
+            let total = Int(t), mins = total / 60, secs = total % 60
+            if mins == 0 { amount = "\(secs) segundos" }
+            else {
+                amount = mins == 1 ? "1 minuto" : "\(mins) minutos"
+                if secs > 0 { amount += " e \(secs) segundos" }
+            }
+        }
+        var pace = ""
+        if let p = s.pace { let v = Int(p.rounded()); pace = ", ritmo \(v / 60) e " + String(format: "%02d", v % 60) + " por quilômetro" }
         switch s.part {
         case .walk: return "Caminhada: \(amount)."
         case .recover: return "Recupera: \(amount) andando ou trotando."
@@ -178,8 +189,16 @@ import MapKit
     func guideRemaining(at now: Date = .now) -> String? {
         guard let g = guide, !g.finished, g.index < g.session.segments.count else { return nil }
         let seg = g.session.segments[g.index]
-        if let m = seg.meters { let left = max(0, m - (distance - g.startDistance)); return left >= 1000 ? String(format: "%.2f km", left / 1000).replacingOccurrences(of: ".", with: ",") : "\(Int(left)) m" }
-        if let t = seg.seconds { return RunMath.clock(max(0, t - (elapsed(at: now) - g.startTime))) }
+        if let m = seg.meters {
+            let done: Double = distance - g.startDistance
+            let left: Double = max(0, m - done)
+            if left < 1000 { return "\(Int(left)) m" }
+            return String(format: "%.2f km", left / 1000).replacingOccurrences(of: ".", with: ",")
+        }
+        if let t = seg.seconds {
+            let spent: Double = elapsed(at: now) - g.startTime
+            return RunMath.clock(max(0, t - spent))
+        }
         return nil
     }
     /// Avança as etapas do treino guiado (chamado a cada posição do GPS e a cada segundo na tela).

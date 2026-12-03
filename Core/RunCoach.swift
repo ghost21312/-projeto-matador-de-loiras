@@ -93,10 +93,14 @@ enum RunCoach {
     /// Estimativa do tempo de 5 km pelas corridas recentes (melhor esforço de 3 km ou mais, fórmula de Riegel).
     static func estimate5K(_ runs: [RunRecord], now: Date = Date(), days: Int = 45) -> Double? {
         let since = now.addingTimeInterval(-Double(days) * 86400)
-        let options = runs.filter { $0.start >= since && $0.distance >= 3000 && $0.duration > 0 }
-            .map { $0.duration * pow(5000 / $0.distance, 1.06) }
-            .filter { $0 > 12 * 60 && $0 < 60 * 60 }
-        return options.min()
+        var best: Double?
+        for r in runs where r.start >= since && r.distance >= 3000 && r.duration > 0 {
+            let ratio: Double = 5000.0 / r.distance
+            let t: Double = r.duration * pow(ratio, 1.06)
+            guard t > 720, t < 3600 else { continue }
+            if best == nil || t < best! { best = t }
+        }
+        return best
     }
 
     static func clock(_ secondsPerKm: Double?) -> String {
@@ -198,12 +202,17 @@ enum RunCoach {
             title = "Tiros \(reps)× \(Int(meters)) m"
             detail = "\(reps) tiros de \(Int(meters)) m a \(clock(p.interval))/km com \(Int(rest)) s andando/trotando entre eles."
         case .tempo:
-            let minutes = (lerp(goal == .k21 ? 20 : 15, goal == .k21 ? 40 : (goal == .k10 ? 30 : 24)) / 2).rounded() * 2
+            let lo: Double = goal == .k21 ? 20 : 15
+            let hi: Double = goal == .k21 ? 40 : (goal == .k10 ? 30 : 24)
+            let raw: Double = lerp(lo, hi) / 2
+            let minutes: Double = raw.rounded() * 2
             segs = [warm, Segment(part: .work, seconds: minutes * 60, pace: p.tempo), cool]
             title = "Ritmo forte \(Int(minutes)) min"
             detail = "\(Int(minutes)) min a \(clock(p.tempo))/km: forte mas controlado, frases curtas."
         case .runWalk:
-            let run = lerp(60, 600), walk = lerp(90, 60), reps = Int(lerp(8, 3).rounded())
+            let run: Double = lerp(60, 600)
+            let walk: Double = lerp(90, 60)
+            let reps = Int(lerp(8, 3).rounded())
             for i in 0..<reps {
                 segs.append(Segment(part: .steady, seconds: (run / 30).rounded() * 30, pace: p.easy))
                 if i < reps - 1 { segs.append(Segment(part: .walk, seconds: (walk / 30).rounded() * 30, pace: nil)) }
@@ -217,7 +226,14 @@ enum RunCoach {
             title = "Teste de 5 km"
             detail = "Dê o seu melhor nos 5 km. O resultado recalcula seus ritmos."
         }
-        let km = segs.reduce(0.0) { t, s in t + (s.meters ?? ((s.seconds ?? 0) / (s.pace ?? p.recovery * 1.6))) / 1000 }
+        var meters = 0.0
+        for seg in segs {
+            if let m = seg.meters { meters += m; continue }
+            let secs: Double = seg.seconds ?? 0
+            let pace: Double = seg.pace ?? (p.recovery * 1.6)
+            meters += secs / pace * 1000
+        }
+        let km = meters / 1000
         return Session(key: dayKey(date, cal), date: date, week: week, kind: kind, title: title, detail: detail, segments: segs, km: (km * 10).rounded() / 10)
     }
     private static func fmt(_ km: Double) -> String { km == km.rounded() ? String(Int(km)) : String(format: "%.1f", km).replacingOccurrences(of: ".", with: ",") }
