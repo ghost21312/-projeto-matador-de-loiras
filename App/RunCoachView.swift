@@ -50,6 +50,7 @@ struct RunCoachCard: View {
     @Binding var running: Bool
     @State private var setup = false
     @State private var planOpen = false
+    @State private var detail: RunCoach.Session?
 
     var body: some View {
         Group {
@@ -57,6 +58,7 @@ struct RunCoachCard: View {
         }
         .sheet(isPresented: $setup) { RunCoachSetup().environmentObject(store) }
         .sheet(isPresented: $planOpen) { RunPlanView(running: $running).environmentObject(store) }
+        .sheet(item: $detail) { s in SessionDetail(session: s) { tracker in tracker.planned = s; detail = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { running = true } }.presentationDetents([.large]) }
     }
 
     private var intro: some View {
@@ -102,6 +104,11 @@ struct RunCoachCard: View {
                     }
                 }
                 if !s.segments.isEmpty { SegmentStrip(segments: s.segments).frame(height: 26) }
+                if s.kind != .rest {
+                    Button { detail = s } label: {
+                        Label("Aquecimento e como fazer", systemImage: "play.circle.fill").font(.subheadline.weight(.semibold))
+                    }.foregroundStyle(RunCoachToday.orange)
+                }
                 if let note = s.note {
                     Label(note, systemImage: "info.circle").font(.caption).foregroundStyle(Tone.sand.ink)
                         .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(Tone.sand.fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -291,7 +298,7 @@ struct RunPlanView: View {
                 if let p = store.db.runCoach {
                     Section {
                         HStack(spacing: 14) {
-                            ProgressRing(value: Double(p.done?.count ?? 0) / Double(max(1, all.count)))
+                            PlanRing(value: Double(p.done?.count ?? 0) / Double(max(1, all.count)))
                                 .frame(width: 58, height: 58)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(p.goal.title).font(.headline).foregroundStyle(ink)
@@ -335,7 +342,7 @@ struct RunPlanView: View {
     }
 }
 
-private struct ProgressRing: View {
+private struct PlanRing: View {
     var value: Double
     var body: some View {
         ZStack {
@@ -347,7 +354,7 @@ private struct ProgressRing: View {
 }
 
 /// Etapas do treino, com ritmo alvo de cada uma.
-private struct SessionDetail: View {
+struct SessionDetail: View {
     var session: RunCoach.Session
     var start: (RunTracker) -> Void
     @ObservedObject private var tracker = RunTracker.shared
@@ -360,6 +367,8 @@ private struct SessionDetail: View {
                         if !session.segments.isEmpty { SegmentStrip(segments: session.segments).frame(height: 24) }
                     }.padding(.vertical, 4)
                 }
+                Section("Como é esse treino") { Text(RunDrill.explain(session.kind)).font(.subheadline).foregroundStyle(muted) }
+                if session.kind != .rest { RunDrillList(title: "Aquecimento (antes de correr)", drills: session.kind.hard ? RunDrill.warmup : Array(RunDrill.warmup.prefix(3))) }
                 if !session.segments.isEmpty {
                     Section("Etapas") {
                         ForEach(Array(session.segments.enumerated()), id: \.offset) { _, s in
@@ -373,6 +382,7 @@ private struct SessionDetail: View {
                         }
                     }
                 }
+                if session.kind != .rest { RunDrillList(title: "Depois de correr", drills: RunDrill.cooldown) }
                 if session.kind != .rest && tracker.state == .idle && Calendar.current.isDateInToday(session.date) {
                     Section { Button { start(tracker) } label: { Label("Começar treino guiado", systemImage: "play.fill") } }
                 }
@@ -384,5 +394,103 @@ private struct SessionDetail: View {
         if let m = s.meters { return m >= 1000 ? String(format: "%.1f km", m / 1000).replacingOccurrences(of: ".", with: ",") : "\(Int(m)) m" }
         if let t = s.seconds { return t >= 60 ? "\(Int(t / 60)) min" + (Int(t) % 60 > 0 ? " \(Int(t) % 60) s" : "") : "\(Int(t)) s" }
         return ""
+    }
+}
+
+// MARK: - Aquecimento e educativos de corrida
+
+/// Educativo/aquecimento de corrida com passo a passo e vídeo.
+struct RunDrill: Identifiable, Hashable {
+    var id: String { name }
+    var name: String
+    var symbol: String
+    var amount: String
+    var steps: [String]
+    var video: String
+    static let warmup: [RunDrill] = [
+        RunDrill(name: "Trote leve", symbol: "figure.run", amount: "3–5 min", steps: ["Corra bem devagar, conseguindo conversar.", "Ombros soltos e passos curtos.", "Serve para aquecer o corpo antes dos educativos."], video: "trote leve aquecimento corrida"),
+        RunDrill(name: "Balanço de perna", symbol: "figure.flexibility", amount: "10 cada perna", steps: ["Apoie a mão numa parede ou poste.", "Balance a perna de frente para trás, sem forçar.", "Depois de lado a lado, cruzando na frente do corpo."], video: "balanço de perna aquecimento dinâmico corrida"),
+        RunDrill(name: "Skipping alto", symbol: "figure.step.training", amount: "2 × 20 m", steps: ["Eleve os joelhos até a altura do quadril, alternando.", "Pise na ponta do pé, rápido e leve.", "Braços acompanham, cotovelo a 90°."], video: "skipping alto educativo corrida como fazer"),
+        RunDrill(name: "Anfersen (calcanhar no glúteo)", symbol: "figure.run.circle", amount: "2 × 20 m", steps: ["Leve o calcanhar em direção ao glúteo, alternando.", "Joelho aponta para baixo, tronco reto.", "Passos curtos e rápidos."], video: "anfersen educativo corrida como fazer"),
+        RunDrill(name: "Afundo com rotação", symbol: "figure.cross.training", amount: "6 cada lado", steps: ["Dê um passo à frente e desça o joelho de trás.", "Gire o tronco para o lado da perna da frente.", "Volte e troque de perna."], video: "afundo com rotação aquecimento corrida"),
+        RunDrill(name: "Acelerações (strides)", symbol: "hare.fill", amount: "4 × 80 m", steps: ["Comece leve e acelere até ~90% no meio.", "Desacelere nos últimos metros.", "Volte andando. Deixa as pernas prontas para os tiros."], video: "strides aceleração corrida como fazer"),
+    ]
+    static let cooldown: [RunDrill] = [
+        RunDrill(name: "Alongamento de panturrilha", symbol: "figure.cooldown", amount: "30 s cada", steps: ["Mãos na parede, uma perna esticada atrás.", "Calcanhar no chão, incline o corpo à frente."], video: "alongamento panturrilha após corrida"),
+        RunDrill(name: "Alongamento de quadríceps", symbol: "figure.cooldown", amount: "30 s cada", steps: ["Em pé, segure o pé atrás, puxando o calcanhar ao glúteo.", "Joelhos juntos e quadril encaixado."], video: "alongamento quadríceps após corrida"),
+    ]
+    /// Como fazer cada tipo de treino.
+    static func explain(_ k: RunCoach.Kind) -> String {
+        switch k {
+        case .easy: "Ritmo de conversa. É a base do condicionamento: a maior parte da semana deve ser assim."
+        case .recovery: "Mais lento que o leve. Ajuda a recuperar das pernas e dos treinos fortes."
+        case .intervals: "Tiros curtos e fortes com pausa entre eles. Melhoram velocidade e VO₂ máx. Aqueça bem antes."
+        case .tempo: "Ritmo 'confortavelmente difícil' por vários minutos seguidos. Melhora a resistência no ritmo de prova."
+        case .long: "A corrida mais longa da semana, bem tranquila. Constrói resistência."
+        case .runWalk: "Alterna corrida leve e caminhada. Aos poucos os blocos de corrida aumentam."
+        case .test: "Teste de 5 km no seu melhor. O tempo recalcula seus ritmos."
+        case .rest: "Descanso faz parte do treino: é quando o corpo se adapta."
+        }
+    }
+}
+
+/// Lista de educativos com toque para ver o passo a passo e o vídeo.
+struct RunDrillList: View {
+    var title: String
+    var drills: [RunDrill]
+    @State private var open: RunDrill?
+    var body: some View {
+        Section(title) {
+            ForEach(drills) { d in
+                Button { open = d } label: {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(RunCoachToday.orange.opacity(0.12))
+                            Image(systemName: d.symbol).foregroundStyle(RunCoachToday.orange)
+                        }.frame(width: 36, height: 36)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(d.name).font(.subheadline.weight(.semibold)).foregroundStyle(ink)
+                            Text(d.amount).font(.caption).foregroundStyle(muted)
+                        }
+                        Spacer()
+                        Image(systemName: "play.circle.fill").font(.title3).foregroundStyle(RunCoachToday.orange)
+                    }
+                }
+            }
+        }
+        .sheet(item: $open) { DrillSheet(drill: $0).presentationDetents([.medium, .large]) }
+    }
+}
+
+private struct DrillSheet: View {
+    var drill: RunDrill
+    @Environment(\.dismiss) private var dismiss
+    @State private var pulse = false
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    ZStack {
+                        LinearGradient(colors: [RunCoachToday.orange.opacity(0.18), Color(red: 1, green: 0.85, blue: 0.6).opacity(0.25)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                        Image(systemName: drill.symbol).font(.system(size: 70, weight: .semibold)).foregroundStyle(RunCoachToday.orange)
+                            .symbolEffect(.bounce, options: .repeating, value: pulse)
+                    }
+                    .frame(height: 160).clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    Label(drill.amount, systemImage: "repeat").font(.subheadline.weight(.semibold)).foregroundStyle(ink)
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(Array(drill.steps.enumerated()), id: \.offset) { i, step in
+                            HStack(alignment: .top, spacing: 10) {
+                                Text("\(i + 1)").font(.caption.weight(.bold)).foregroundStyle(.white).frame(width: 22, height: 22).background(RunCoachToday.orange, in: Circle())
+                                Text(step).font(.subheadline).foregroundStyle(ink).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }.panel()
+                    Button { VideoHelp.open(drill.video) } label: { Label("Assistir vídeo de como fazer", systemImage: "play.rectangle.fill") }.buttonStyle(SoftButtonStyle())
+                }.padding(20)
+            }
+            .background(paper).navigationTitle(drill.name).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fechar") { dismiss() } } }
+            .onAppear { pulse = true }
+        }
     }
 }

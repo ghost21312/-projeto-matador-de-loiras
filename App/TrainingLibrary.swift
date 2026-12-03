@@ -20,10 +20,13 @@ enum ExerciseDB {
 }
 
 /// Miniatura do exercício (baixada uma vez e mantida no cache de URL).
+/// Tocar abre a demonstração (animação do movimento + vídeo no YouTube).
 struct ExerciseThumb: View {
     var id: String
     var size: CGFloat = 52
     var exerciseName: String = ""
+    var tappable = true
+    @State private var demo: ExerciseInfo?
     var body: some View {
         Group {
             if id == "Pullups" && exerciseName.localizedCaseInsensitiveContains("gravitron") {
@@ -38,7 +41,54 @@ struct ExerciseThumb: View {
             }
         }
         .frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
-        .accessibilityHidden(true)
+        .overlay(alignment: .bottomTrailing) {
+            if tappable && size >= 34 && ExerciseDB.info(id) != nil {
+                Image(systemName: "play.fill").font(.system(size: size * 0.16, weight: .bold)).foregroundStyle(.white)
+                    .padding(size * 0.07).background(.black.opacity(0.55), in: Circle()).padding(2)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { if tappable, let info = ExerciseDB.info(id) { demo = info } }
+        .sheet(item: $demo) { ExerciseDetail(exercise: $0, displayName: exerciseName) }
+        .accessibilityLabel("Ver como fazer \(exerciseName.isEmpty ? (ExerciseDB.info(id)?.name ?? "") : exerciseName)")
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// Demonstração animada: alterna as fotos do começo e do fim do movimento, como um vídeo curto em loop.
+struct ExerciseDemo: View {
+    var exercise: ExerciseInfo
+    @State private var frames: [UIImage] = []
+    var body: some View {
+        ZStack {
+            Color.white
+            if frames.isEmpty {
+                ProgressView()
+            } else {
+                TimelineView(.periodic(from: .now, by: 0.9)) { ctx in
+                    let i = Int(ctx.date.timeIntervalSinceReferenceDate / 0.9) % frames.count
+                    Image(uiImage: frames[i]).resizable().scaledToFit()
+                        .id(i).transition(.opacity)
+                        .animation(.easeInOut(duration: 0.35), value: i)
+                }
+            }
+        }
+        .task(id: exercise.id) {
+            var list: [UIImage] = []
+            for i in 0..<max(1, min(exercise.i, 4)) {
+                guard let url = exercise.imageURL(i), let (data, _) = try? await URLSession.shared.data(from: url), let img = UIImage(data: data) else { continue }
+                list.append(img)
+            }
+            frames = list
+        }
+    }
+}
+
+/// Abre a busca do YouTube (no app, se instalado) com o nome do exercício em português.
+enum VideoHelp {
+    static func open(_ query: String) {
+        let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+        if let url = URL(string: "https://www.youtube.com/results?search_query=\(q)") { UIApplication.shared.open(url) }
     }
 }
 
@@ -100,23 +150,31 @@ struct ExercisePicker: View {
 
 struct ExerciseDetail: View {
     var exercise: ExerciseInfo
+    var displayName: String = ""
+    @Environment(\.dismiss) private var dismiss
+    private var title: String { displayName.isEmpty ? exercise.name : displayName }
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    TabView {
-                        ForEach(0..<max(1, exercise.i), id: \.self) { i in
-                            AsyncImage(url: exercise.imageURL(i)) { $0.resizable().scaledToFit() } placeholder: { ProgressView() }
+                    ExerciseDemo(exercise: exercise)
+                        .frame(height: 280).clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .overlay(alignment: .topLeading) {
+                            Label("Movimento", systemImage: "play.circle.fill").font(.caption.weight(.bold)).foregroundStyle(.white)
+                                .padding(.horizontal, 10).padding(.vertical, 6).background(.black.opacity(0.55), in: Capsule()).padding(10)
                         }
-                    }.tabViewStyle(.page).frame(height: 260).background(.white, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    Button { VideoHelp.open("como fazer \(title) execução correta") } label: {
+                        Label("Assistir vídeo de execução", systemImage: "play.rectangle.fill")
+                    }.buttonStyle(SoftButtonStyle())
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Principais: " + exercise.primary.map(\.name).joined(separator: ", ")).foregroundStyle(ink)
                         if !exercise.secondary.isEmpty { Text("Secundários: " + exercise.secondary.map(\.name).joined(separator: ", ")).foregroundStyle(muted) }
                         Text("Equipamento: " + Equipment.name(exercise.e)).foregroundStyle(muted)
                     }.font(.subheadline).panel()
-                    Text("Imagens: free-exercise-db (domínio público).").font(.caption2).foregroundStyle(muted)
+                    Text("Animação com fotos do free-exercise-db (domínio público). O vídeo abre no YouTube.").font(.caption2).foregroundStyle(muted)
                 }.padding(20)
-            }.background(paper).navigationTitle(exercise.name).navigationBarTitleDisplayMode(.inline)
+            }.background(paper).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fechar") { dismiss() } } }
         }.presentationDetents([.large])
     }
 }
