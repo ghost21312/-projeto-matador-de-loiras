@@ -203,8 +203,7 @@ struct HealthCard: View {
                 IconBadge(symbol: "heart.fill", tone: .rose, size: 38)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Apple Saúde").font(.headline).foregroundStyle(ink)
-                    Text(enabled ? (health.lastSync.map { "Atualizado \($0.formatted(.relative(presentation: .named)))" } ?? "Conectado") : "Sono, passos, calorias, batimentos e treinos do relógio")
-                        .font(.caption).foregroundStyle(muted)
+                    Text(statusText).font(.caption).foregroundStyle(muted)
                 }
                 Spacer()
                 if health.busy { ProgressView() }
@@ -212,15 +211,13 @@ struct HealthCard: View {
             if enabled {
                 let t = health.today
                 HStack(spacing: 8) {
-                    stat("figure.walk", "\(t.steps.formatted())", "passos")
+                    stat("figure.walk", t.steps.formatted(), "passos")
                     stat("flame.fill", "\(t.activeKcal)", "kcal ativas")
                     if let n = lastNight { stat("bed.double.fill", Self.hours(n.asleep), "de sono") }
                     if let hr = t.restingHR { stat("heart.fill", "\(hr)", "bpm repouso") }
                 }
                 if !compact, let n = lastNight {
-                    Text("Última noite: \(n.bed.formatted(date: .omitted, time: .shortened)) → \(n.wake.formatted(date: .omitted, time: .shortened))"
-                         + (n.deep.map { " · profundo \(Self.hours($0))" } ?? "") + (n.rem.map { " · REM \(Self.hours($0))" } ?? "") + (n.source.map { " · \($0)" } ?? ""))
-                        .font(.caption).foregroundStyle(muted)
+                    Text(Self.nightText(n)).font(.caption).foregroundStyle(muted)
                 }
                 if !compact {
                     HStack {
@@ -240,6 +237,19 @@ struct HealthCard: View {
         }
     }
     private var lastNight: SleepNight? { store.db.sleepNights?.last }
+    private var statusText: String {
+        guard enabled else { return "Sono, passos, calorias, batimentos e treinos do relógio" }
+        guard let d = health.lastSync else { return "Conectado" }
+        return "Atualizado " + d.formatted(.relative(presentation: .named))
+    }
+    static func nightText(_ n: SleepNight) -> String {
+        var t: String = "Última noite: " + n.bed.formatted(date: .omitted, time: .shortened)
+        t += " → " + n.wake.formatted(date: .omitted, time: .shortened)
+        if let d = n.deep { t += " · profundo " + hours(d) }
+        if let r = n.rem { t += " · REM " + hours(r) }
+        if let s = n.source { t += " · " + s }
+        return t
+    }
     static func hours(_ m: Int) -> String { "\(m / 60)h" + (m % 60 > 0 ? String(format: "%02d", m % 60) : "") }
     private func stat(_ symbol: String, _ value: String, _ label: String) -> some View {
         VStack(spacing: 2) {

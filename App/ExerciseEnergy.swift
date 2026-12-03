@@ -24,10 +24,18 @@ enum ExerciseEnergy {
         let extras = (db.extras ?? []).map { e in
             ExerciseBurn(id: "e" + e.id.uuidString, date: e.date, title: (e.emoji.map { $0 + " " } ?? "") + e.title, detail: "\(e.minutes) min" + (e.intensity.map { " · \($0)" } ?? ""), kcal: e.kcal ?? 0, kind: .extra)
         }
-        let watch = (db.watchWorkouts ?? []).map { w in
-            ExerciseBurn(id: "h" + w.id, date: w.start, title: "⌚️ " + w.kind, detail: "\(w.minutes) min" + (w.avgHeartRate.map { " · \($0) bpm" } ?? "") + (w.source.map { " · \($0)" } ?? ""), kcal: w.kcal ?? 0, kind: w.kind == "Musculação" ? .gym : .extra)
+        let watch: [ExerciseBurn] = (db.watchWorkouts ?? []).map { (w: WatchWorkout) -> ExerciseBurn in
+            var detail: String = "\(w.minutes) min"
+            if let hr = w.avgHeartRate { detail += " · \(hr) bpm" }
+            if let s = w.source { detail += " · " + s }
+            let kind: ExerciseBurn.Kind = w.kind == "Musculação" ? .gym : .extra
+            return ExerciseBurn(id: "h" + w.id, date: w.start, title: "⌚️ " + w.kind, detail: detail, kcal: w.kcal ?? 0, kind: kind)
         }
-        return (runs + gym + extras + watch).sorted { $0.date > $1.date }
+        var all: [ExerciseBurn] = runs
+        all += gym
+        all += extras
+        all += watch
+        return all.sorted { $0.date > $1.date }
     }
     /// Média diária de exercício nos 7 dias antes de `day` (hoje não entra, para a meta não mudar no meio do dia).
     /// Nos primeiros dias de uso divide pelos dias que existem.
