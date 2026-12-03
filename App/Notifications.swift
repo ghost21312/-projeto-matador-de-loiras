@@ -40,36 +40,54 @@ enum NotificationTemplates {
 
     private static func lower(_ s: String) -> String { s.prefix(1).lowercased() + s.dropFirst() }
 
-    /// Título, corpo e destino de um lembrete da agenda.
-    static func slot(_ slot: Slot, lead: Int, db: Database, day: Date) -> (title: String, body: String, route: String) {
-        let clock = slot.clock
+    /// Acordar: só no horário (o aviso antes não faz sentido).
+    static func isWake(_ slot: Slot) -> Bool {
+        let t = FoodSearch.normalize(slot.title)
+        return slot.title == "Água e cama" || t.contains("acordar")
+    }
+    /// Ações principais do dia (as que recebem lembrete). Hábitos pequenos, higiene, lanches e deslocamentos não avisam,
+    /// a não ser que a pessoa tenha posto antecedência ou alarme nelas na agenda.
+    static func important(_ slot: Slot) -> Bool {
+        if slot.alarm == true || (slot.leadMinutes ?? 0) > 0 { return true }
         let t = FoodSearch.normalize(slot.title)
         switch kind(slot.title) {
-        case .sono where slot.title == "Água e cama" || t.contains("acordar"):
-            return (lead > 0 ? "Acordar em \(lead) min" : "Hora de acordar", "Seu horário planejado é \(clock).", "hoje")
+        case .academia, .corrida, .sono, .leitura, .compromissos: return true
+        case .alimentacao: return !t.contains("lanche")
+        default: return false
+        }
+    }
+
+    /// Título, corpo e destino de um lembrete da agenda.
+    /// Antes: "Não esqueça: academia" · "Faltam 10 min · Legs". No horário: "Hora da academia".
+    static func slot(_ slot: Slot, lead: Int, db: Database, day: Date) -> (title: String, body: String, route: String) {
+        let clock = slot.clock
+        let (name, now, detail, route): (String, String, String, String) = {
+        switch kind(slot.title) {
+        case .sono where isWake(slot):
+            return ("acordar", "Hora de acordar", "Seu horário planejado é \(clock).", "hoje")
         case .sono:
-            return (lead > 0 ? "Seu horário de dormir está chegando" : "Hora de dormir", "Você planejou dormir às \(clock).", "hoje")
+            return ("hora de dormir", "Hora de dormir", "Você planejou dormir às \(clock).", "hoje")
         case .academia:
             let routine = TrainingMath.next(db.training?.routines ?? [], after: db.training?.workouts ?? [])
-            let detail = routine.map { "\($0.name)\($0.detail.isEmpty ? "" : " · \($0.detail)")" } ?? "Começa às \(clock)."
-            return (lead > 0 ? "Academia em \(lead) min" : "Hora da academia", detail, "treino")
+            return ("academia", "Hora da academia", routine.map { "\($0.name)\($0.detail.isEmpty ? "" : " · \($0.detail)")" } ?? "Começa às \(clock).", "treino")
         case .corrida:
-            return (lead > 0 ? "Corrida em \(lead) min" : "Hora da corrida", "Toque para abrir o mapa e começar a gravar.", "run")
+            return ("corrida", "Hora da corrida", "Toque para abrir o mapa e começar a gravar.", "run")
         case .alimentacao:
-            return (lead > 0 ? "\(slot.title) em \(lead) min" : "Hora do \(lower(slot.title).replacingOccurrences(of: "café da manhã", with: "café da manhã"))",
-                    "Registre sua refeição no Medellin.", "nutricao")
+            return (lower(slot.title), "Hora do \(lower(slot.title))", "Registre sua refeição no Medellin.", "nutricao")
         case .leitura:
             let h = db.habits.first { FoodSearch.normalize($0.role).contains("leitura") && $0.enabled }
             let left = h.map { max(0, $0.goal - db.day(day).count($0)) } ?? 0
-            return (lead > 0 ? "Leitura em \(lead) min" : "Não esqueça da leitura", left > 0 ? "Faltam \(left) páginas para sua meta de hoje." : "Começa às \(clock).", "leitura")
+            return ("leitura", "Hora da leitura", left > 0 ? "Faltam \(left) páginas para sua meta de hoje." : "Começa às \(clock).", "leitura")
         case .compromissos:
-            return (lead > 0 ? "Faltam \(lead) min para \(lower(slot.title))" : "\(slot.title) agora", "Seu bloco começa às \(clock).", "agenda")
-        case .autocuidado:
-            return (lead > 0 ? "\(slot.title) em \(lead) min" : slot.title, "Começa às \(clock).", "agenda")
+            return (lower(slot.title), "\(slot.title) agora", "Seu bloco começa às \(clock).", "agenda")
         default:
-            return (lead > 0 ? "\(slot.title) em \(lead) min" : slot.title, lead > 0 ? "Começa às \(clock)." : "Marque no app quando fizer.", "hoje")
+            return (lower(slot.title), slot.title, "Marque no app quando fizer.", "hoje")
         }
+        }()
+        if lead > 0 { return ("Não esqueça: \(name)", "Faltam \(lead) min · " + (kindNeedsClock(slot) ? "começa às \(clock)" : detail), route) }
+        return (now, detail, route)
     }
+    private static func kindNeedsClock(_ slot: Slot) -> Bool { [.alimentacao, .corrida].contains(kind(slot.title)) }
 
     /// Lembretes que não vêm da agenda: água, tarefas pendentes e avaliação semanal.
     static func extras(_ db: Database, now: Date, calendar: Calendar) -> [NotificationPlanner.Pending] {

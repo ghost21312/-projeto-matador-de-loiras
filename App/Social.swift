@@ -301,6 +301,12 @@ extension ISO8601DateFormatter {
 /// Encontro da corrida em grupo: lembrete no horário e aviso ao chegar no local (geofence, funciona em segundo plano).
 @MainActor final class RunMeetups: NSObject, CLLocationManagerDelegate {
     static let shared = RunMeetups()
+    nonisolated static let timesKey = "mdl.meetupTimes"
+    /// Há corrida/treino em grupo aceito a até 45 min deste horário?
+    nonisolated static func covers(_ date: Date) -> Bool {
+        let times = UserDefaults.standard.array(forKey: timesKey) as? [Double] ?? []
+        return times.contains { abs($0 - date.timeIntervalSince1970) <= 45 * 60 }
+    }
     private let manager = CLLocationManager()
     override init() { super.init(); manager.delegate = self }
     func sync(_ accepted: [RunInvite], me: String) {
@@ -314,14 +320,16 @@ extension ISO8601DateFormatter {
             let gone = reqs.map(\.identifier).filter { id in id.hasPrefix("mdl.meetup.") && !keep.contains { id.hasPrefix($0) } }
             if !gone.isEmpty { center.removePendingNotificationRequests(withIdentifiers: gone) }
         }
+        UserDefaults.standard.set(upcoming.compactMap { $0.start?.timeIntervalSince1970 }, forKey: Self.timesKey)
         for i in upcoming {
             if let start = i.start, start > .now {
-                for minutes in [10, 5, 0] {
+                for minutes in [10, 0] {
                     let delay = start.addingTimeInterval(Double(-60 * minutes)).timeIntervalSinceNow
                     guard delay > 0, NotificationTemplates.allowed(.convites) else { continue }
                     let c = UNMutableNotificationContent()
                     let activity = i.isGym ? "Treino" : "Corrida"
-                    c.title = minutes == 0 ? "\(activity) agora" : "\(activity) em \(minutes) min"
+                    c.title = minutes == 0 ? "\(activity) agora" : "Não esqueça: \(activity.lowercased()) em grupo"
+                    if minutes > 0 { c.subtitle = "Faltam \(minutes) min" }
                     c.body = [i.place, i.detail ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
                     c.sound = .default
                     c.userInfo = ["route": "invite:\(i.id)"]

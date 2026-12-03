@@ -64,8 +64,12 @@ enum NotificationPlanner {
                 if kind == .corrida && ranToday {continue}
                 // Já feito hoje: não avisa (nem "pendente").
                 if offset==0, let h=linked, db.day(day,calendar:calendar).count(h)>=db.day(day,calendar:calendar).target(h) {continue}
-                let leads = Set([lead, 10, 5, 0])
-                for minutes in leads where minutes >= 0 {
+                // Só as ações principais do dia avisam: "Não esqueça… faltam X min" e depois no horário.
+                guard NotificationTemplates.important(slot) else{continue}
+                // Corrida/treino em grupo no mesmo horário: o aviso do encontro (com o local) já cobre.
+                if (kind == .corrida || kind == .academia) && RunMeetups.covers(start) {continue}
+                let leads = NotificationTemplates.isWake(slot) ? [0] : Array(Set([max(0, lead), 0]))
+                for minutes in leads {
                     let fire = start.addingTimeInterval(-Double(minutes) * 60)
                     guard fire > now else { continue }
                     let content = NotificationTemplates.slot(slot, lead: minutes, db: db, day: day)
