@@ -144,7 +144,7 @@ import BackgroundTasks
                             UIApplication.shared.registerForRemoteNotifications()
                         }
                         let social=SocialStore.shared
-                        await social.loadFollows(); await social.loadInvites()
+                        await social.loadFollows(); await social.loadInvites(); await social.importSharedRuns(into:store)
                         await social.publish(city:UserDefaults.standard.string(forKey:"mdl.city"),interests:store.db.habits.filter(\.enabled).map(\.name))
                     }
                 case .background:

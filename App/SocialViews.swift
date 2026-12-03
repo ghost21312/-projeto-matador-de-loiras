@@ -311,6 +311,21 @@ struct InviteCard: View {
                     }
                     Text("Aceitando, o app avisa no horário e quando você chegar no ponto de partida.").font(.caption).foregroundStyle(muted)
                 } else {
+                    if i.status == "accepted", let start = i.start, start.timeIntervalSinceNow < 3600, start.timeIntervalSinceNow > -3 * 3600 {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Label(i.place.isEmpty ? "Para iniciar, chegue no local marcado" : "Para iniciar, chegue em \(i.place)", systemImage: "mappin.and.ellipse")
+                                .font(.subheadline.weight(.medium)).foregroundStyle(ink)
+                            Text("ou").font(.caption).foregroundStyle(muted)
+                            Button {
+                                dismiss()
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { AppRouter.shared.open(i.isGym ? "treino" : "run") }
+                            } label: {
+                                Label("Iniciar agora!", systemImage: "play.fill").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+                            }
+                            .buttonStyle(.borderedProminent).tint(.green)
+                            .accessibilityIdentifier("invite.startNow")
+                        }.padding(14).background(Color.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
                     Label(i.status == "accepted" ? "Confirmada" : i.status == "declined" ? "Recusada" : i.status == "cancelled" ? "Cancelado" : "Aguardando resposta", systemImage: "info.circle").foregroundStyle(muted)
                     if (outgoing && i.status == "pending") || i.status == "accepted" {
                         Button(i.status == "accepted" ? "Cancelar \(i.isGym ? "treino" : "corrida")" : "Cancelar convite", role: .destructive) {

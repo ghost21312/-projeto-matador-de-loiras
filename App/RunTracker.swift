@@ -387,6 +387,7 @@ struct RunSummary: View {
                     SoundtrackSection(start: run.start, end: run.end, saved: store.db.runs?.first { $0.id == run.id }?.tracks ?? run.tracks) { list in
                         store.save { db in if let i = db.runs?.firstIndex(where: { $0.id == run.id }) { db.runs?[i].tracks = list } }
                     }
+                    SendRunToFriend(run: run)
                     Button { Task { shareImage = await RunShareImage.make(run) } } label: {
                         Label("Compartilhar imagem do percurso", systemImage: "square.and.arrow.up")
                     }.buttonStyle(SoftButtonStyle())
