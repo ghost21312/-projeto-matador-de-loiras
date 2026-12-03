@@ -103,14 +103,30 @@ struct AssistantProposal: Codable, Equatable {
     var emoji: String?
 }
 
+/// Como a pessoa disse que está (fim do check-in).
+struct CheckInFeeling: Decodable, Equatable {
+    var mood: Int
+    var energy: Int?
+    var motivation: Int?
+    var summary: String
+    var struggle: String?
+    func record(at date: Date = .now) -> CheckIn {
+        let clamp = { (v: Int) in max(1, min(5, v)) }
+        return CheckIn(date: date, mood: clamp(mood), energy: energy.map(clamp), motivation: motivation.map(clamp),
+                       summary: String(summary.prefix(300)), struggle: struggle.map { String($0.prefix(200)) }.flatMap { $0.isEmpty ? nil : $0 })
+    }
+}
+
 struct AssistantReply: Decodable, Equatable {
     var reply: String
     var proposal: AssistantProposal?
-    enum CodingKeys: String, CodingKey { case reply, proposal }
-    init(reply: String, proposal: AssistantProposal?) { self.reply = reply; self.proposal = proposal }
+    var feeling: CheckInFeeling?
+    enum CodingKeys: String, CodingKey { case reply, proposal, feeling }
+    init(reply: String, proposal: AssistantProposal?, feeling: CheckInFeeling? = nil) { self.reply = reply; self.proposal = proposal; self.feeling = feeling }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         reply = (try? c.decode(String.self, forKey: .reply)) ?? ""
+        feeling = (try? c.decodeIfPresent(CheckInFeeling.self, forKey: .feeling)).flatMap { $0 }
         var p = try? c.decodeIfPresent(AssistantProposal.self, forKey: .proposal)
         if var x = p {
             x.blocks = x.blocks?.filter { !$0.title.isEmpty && (0..<1440).contains($0.start) && (5...720).contains($0.duration) }
@@ -196,8 +212,23 @@ enum Assistant {
      "why":"uma frase explicando os efeitos (ex.: +felicidade e amigos, −saúde pela bebida e sono)","start":minutos desde 00:00 ou null}}
     Inclua "sources":[chaves das evidências usadas] dentro de extra.
     \(Evidence.guide)
+    Histórico: o contexto traz os últimos 14 dias (pontos, o que fez e o que faltou com horário, corridas com distância/tempo/ritmo, treinos com séries/volume, calorias, extras) e os check-ins.
+     Use isso para responder "qual dia foi melhor", "como foi minha semana", "meu pace tá bom", comparando números de verdade. Nunca diga que não tem os dados se eles estão no histórico.
+     Ritmo de corrida: iniciante 6:30–8:00/km, intermediário 5:00–6:30, avançado < 5:00; nas primeiras semanas, melhorar 5–10 s/km por semana já é ótimo. Compare com as corridas anteriores dele.
+    Atrasos: se a pessoa atrasou porque saiu tarde ou foi a pé, sugira pôr antecedência no item (edit_block não muda antecedência: diga para abrir o item na Agenda → Antecedência) com o tempo de deslocamento + 5 min, e deixar a roupa/tênis pronto na noite anterior.
     Ao mandar uma proposal, em reply diga em uma frase que montou e peça para conferir no card.
     Nunca invente coisas que a pessoa não pediu, a não ser como pergunta/sugestão.
+    """
+
+    /// Modo check-in: a IA puxa conversa para saber como a pessoa está.
+    static let checkIn = """
+    MODO CHECK-IN: você chamou a pessoa para uma conversa rápida (como um amigo/treinador). Já mandou o "E aí, tudo bem?".
+    Faça UMA pergunta simples por vez (no máximo 4 no total), reagindo ao que ela respondeu e ao histórico (cite algo real: "vi que você correu 3 dias seguidos", "ontem faltou a leitura").
+    Assuntos: como está se sentindo (humor e energia), se está fácil ou difícil seguir a rotina, se bateu vontade de desistir de algo e o que atrapalhou.
+    Seja acolhedor e direto, sem sermão. Se a pessoa disser que está mal de verdade (tristeza forte, ansiedade, pensamentos de se machucar), acolha e sugira falar com alguém de confiança ou o CVV (188), sem tentar resolver tudo.
+    Quando tiver o suficiente (ou a pessoa quiser parar), feche com 1 incentivo e 1 dica prática pequena baseada no histórico, e mande junto
+    "feeling":{"mood":1-5,"energy":1-5 ou null,"motivation":1-5 ou null,"summary":"uma frase do que ela contou","struggle":"o que está difícil ou null"} no mesmo JSON (ao lado de reply). Só mande feeling uma vez, no fechamento.
+    Se ela pedir para mudar algo na rotina durante a conversa, pode mandar a proposal normalmente.
     """
 
     static func context(slots: [(String, Int, Int, [Int])], habits: [String], routines: [String], name: String, extra: String = "") -> String {

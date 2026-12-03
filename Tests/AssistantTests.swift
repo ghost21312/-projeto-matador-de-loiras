@@ -45,4 +45,17 @@ final class AssistantTests: XCTestCase {
         XCTAssertEqual(b?.days.count, 1)
         XCTAssertNotNil(b?.oneOffDate)
     }
+
+    func testCheckInFeelingDecodesAndClamps() throws {
+        let json = #"{"reply":"Valeu por contar!","proposal":null,"feeling":{"mood":7,"energy":2,"motivation":null,"summary":"Cansado mas firme","struggle":""}}"#
+        let r = try JSONDecoder().decode(AssistantReply.self, from: Data(json.utf8))
+        let c = try XCTUnwrap(r.feeling).record()
+        XCTAssertEqual(c.mood, 5)
+        XCTAssertEqual(c.energy, 2)
+        XCTAssertNil(c.motivation)
+        XCTAssertNil(c.struggle)
+        XCTAssertEqual(c.summary, "Cansado mas firme")
+        let plain = try JSONDecoder().decode(AssistantReply.self, from: Data(#"{"reply":"oi"}"#.utf8))
+        XCTAssertNil(plain.feeling)
+    }
 }

@@ -103,6 +103,8 @@ struct Database: Codable {
     var readings: [ReadingEntry]?
     /// Atividades fora da rotina registradas pelo assistente.
     var extras: [ExtraActivity]?
+    /// Check-ins com o assistente: como a pessoa está se sentindo ao longo do tempo.
+    var checkins: [CheckIn]?
     /// Metas de nutrição calculadas no onboarding (kcal e macros).
     var nutritionPlan: NutritionPlanData?
     var focusSessions: [FocusSession]?
@@ -177,4 +179,16 @@ extension Database {
         let t = Slot.norm(slot.title)
         return slots.contains { $0.onlyDate.map { calendar.isDate($0, inSameDayAs: day) } == true && Slot.norm($0.title) == t }
     }
+}
+
+
+/// Resumo de um check-in com o assistente (humor, energia e motivação de 1 a 5).
+struct CheckIn: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var date: Date
+    var mood: Int
+    var energy: Int?
+    var motivation: Int?
+    var summary: String
+    var struggle: String?
 }

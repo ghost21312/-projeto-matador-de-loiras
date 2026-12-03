@@ -84,6 +84,9 @@ enum NotificationTemplates {
             return (lower(slot.title), slot.title, "Marque no app quando fizer.", "hoje")
         }
         }()
+        if lead >= 15 && [.academia, .corrida].contains(kind(slot.title)) {
+            return ("Hora de se arrumar e sair", "\(slot.title) às \(clock) — faltam \(lead) min. Saindo agora você chega no horário.", route)
+        }
         if lead > 0 { return ("Não esqueça: \(name)", "Faltam \(lead) min · " + (kindNeedsClock(slot) ? "começa às \(clock)" : detail), route) }
         return (now, detail, route)
     }
@@ -115,6 +118,8 @@ enum NotificationTemplates {
                                   body: "Confira o que falta na sua rotina de hoje.", slot: nil, route: "pendentes"))
             }
         }
+        // Check-in com o assistente (dia sim, dia não, à noite).
+        if allowed(.habitos) { rows += AssistantHistory.reminders(db, now: now, calendar: calendar) }
         // Avaliação semanal: domingo 19:00.
         if allowed(.habitos), let sunday = calendar.nextDate(after: now, matching: DateComponents(hour: 19, minute: 0, weekday: 1), matchingPolicy: .nextTime) {
             rows.append(.init(id: NotificationPlanner.prefix + "weekly", date: sunday, title: "Como foi sua semana?", body: "Sua avaliação das áreas da vida está disponível.", slot: nil, route: "avaliacao"))

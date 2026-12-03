@@ -272,6 +272,7 @@ struct Today: View {
             }
         } message:{ Text("Sai de Hoje e da Agenda. Os dias que já passaram continuam no histórico.") }
         .sheet(isPresented:$reviewing){FeelingCheck(start:LifeAreas.felt(store.db))}
+        .sheet(isPresented:$router.openCheckIn){AssistantView(checkIn:true)}
         .onChange(of:router.openReading){_,open in if open { router.openReading=false; reading=d.plan.first{FoodSearch.normalize($0.role).contains("leitura")} } }
         .onChange(of:router.openReview){_,open in if open { router.openReview=false; reviewing=true } }
         .toolbar { InboxButton();NavigationLink(destination:Evolution()){Image(systemName:"chart.bar").accessibilityLabel("Evolução")};Button{calendarOpen=true}label:{Image(systemName:"calendar").accessibilityLabel("Escolher dia")};NavigationLink(destination:Settings()){Image(systemName:"gearshape").accessibilityLabel("Configurações")} }

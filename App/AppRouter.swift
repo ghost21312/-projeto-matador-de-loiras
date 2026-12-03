@@ -12,6 +12,7 @@ import SwiftUI
     @Published var openReview = false
     @Published var openPhotos = false
     @Published var pendingOnly = false
+    @Published var openCheckIn = false
     /// Links medellin://invites/{id}, medellin://workout, medellin://running, medellin://reading… (e mdl:// antigos).
     func open(url: URL) {
         guard ["medellin", "mdl"].contains(url.scheme ?? "") else { return }
@@ -34,6 +35,7 @@ import SwiftUI
         case "leitura": tab = .hoje; openReading = true
         case "pendentes": tab = .hoje; pendingOnly = true
         case "avaliacao": tab = .hoje; openReview = true
+        case "checkin": tab = .hoje; openCheckIn = true
         case "fotos": tab = .hoje; openPhotos = true
         case "ranking": tab = .grupo
         case "updates": tab = .hoje

@@ -69,6 +69,8 @@ struct AssistantView: View {
     var start: String? = nil
     /// Manda a mensagem inicial sozinho (ex.: fim de uma atividade livre).
     var autoSend = false
+    /// Conversa de check-in (a IA chamou a pessoa para saber como ela está).
+    var checkIn = false
     @StateObject private var dictation = Dictation()
     @State private var messages: [ChatMessage] = [ChatMessage(mine: false, text: "Oi! Me conta: posso registrar algo que você fez fora da rotina (ex.: “hoje surfei 2 horas”) e dar pontos extras, colocar, mudar ou apagar coisas da rotina (“muda a academia para 15:30”, “apaga o teste”, “corte amanhã às 16h”), mexer no seu treino (“troca o supino para 4x10 com 18 kg”) ou montar um treino novo — escreva ou fale no microfone.")]
     @State private var input = ""
@@ -81,7 +83,7 @@ struct AssistantView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        if messages.count == 1 { shortcuts }
+                        if messages.count == 1 && !checkIn { shortcuts }
                         ForEach(messages) { m in bubble(m).id(m.id) }
                         if thinking { HStack(spacing: 8) { ProgressView(); Text("Pensando…").font(.subheadline).foregroundStyle(muted) }.id("thinking") }
                     }.padding(16)
@@ -95,7 +97,13 @@ struct AssistantView: View {
             .navigationTitle("Assistente").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fechar") { dictation.stop(); dismiss() } } }
             .onChange(of: dictation.text) { _, t in if dictation.recording { input = t } }
-            .task { if let start, messages.count == 1 { if autoSend { send(start) } else { input = start; focused = true } } }
+            .task {
+                if checkIn, messages.count == 1 {
+                    let name = store.db.profile.name.split(separator: " ").first.map(String.init) ?? ""
+                    messages = [ChatMessage(mine: false, text: "E aí\(name.isEmpty ? "" : ", " + name), tudo bem? Passando pra saber como você tá. Como você tá se sentindo hoje, de verdade?")]
+                    focused = true
+                }
+                if let start, messages.count == 1 { if autoSend { send(start) } else { input = start; focused = true } } }
         }
     }
 
@@ -157,9 +165,9 @@ struct AssistantView: View {
         let context = Assistant.context(slots: db.slots.filter { $0.onlyDate == nil }.map { ($0.title, $0.start, $0.duration, $0.days) },
                                         habits: db.habits.filter(\.enabled).map(\.name),
                                         routines: (db.training?.routines ?? []).map(\.name), name: db.profile.name,
-                                        extra: AssistantEdits.context(db))
+                                        extra: AssistantEdits.context(db) + "\n" + AssistantHistory.history(db))
         var turns: [Gemini.Turn] = [.init(role: "user", text: "Contexto do app:\n" + context)]
-        for m in messages.dropFirst() {
+        for m in (checkIn ? messages[...] : messages.dropFirst()) {
             var t = m.text
             if let p = m.proposal, let data = try? JSONEncoder().encode(p), let json = String(data: data, encoding: .utf8) {
                 t += "\n[proposta enviada: \(json)]" + (m.decided == true ? " [a pessoa confirmou]" : m.decided == false ? " [a pessoa recusou]" : "")
@@ -174,9 +182,13 @@ struct AssistantView: View {
             if wantsOutdoor, let c = await OutdoorConditions.current() { turns[0].text += "\nCondições agora perto da pessoa:\n" + c }
             if let a = FreeActivityCenter.shared.current { turns[0].text += "\nAtividade livre em andamento: \(a.title) desde \(a.start.formatted(date: .omitted, time: .shortened))" }
             do {
-                let raw = try await Gemini.generate(model: updates.config.aiModel, system: Assistant.system, turns: turns)
+                let raw = try await Gemini.generate(model: updates.config.aiModel, system: Assistant.system + (checkIn ? "\n" + Assistant.checkIn : ""), turns: turns)
                 let reply = (try? JSONDecoder().decode(AssistantReply.self, from: Gemini.cleanJSON(raw))) ?? AssistantReply(reply: raw, proposal: nil)
                 withAnimation(.spring(duration: 0.4)) { messages.append(ChatMessage(mine: false, text: reply.reply, proposal: reply.proposal)) }
+                if let feeling = reply.feeling {
+                    store.save { $0.checkins = Array((($0.checkins ?? []) + [feeling.record()]).suffix(120)) }
+                    store.replan(immediately: false)
+                }
             } catch {
                 messages.append(ChatMessage(mine: false, text: error.localizedDescription))
             }
