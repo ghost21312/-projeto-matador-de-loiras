@@ -10,9 +10,11 @@ struct PlanBlock: Codable, Equatable, Identifiable {
     var start: Int
     var duration: Int
     var days: [Int]
-    enum CodingKeys: String, CodingKey { case title, start, duration, days }
-    init(title: String, start: Int, duration: Int, days: [Int]) {
-        self.title = title; self.start = start; self.duration = duration; self.days = days
+    /// Horário escolhido pela pessoa (pelo assistente ou editando): fica onde ela pediu, os outros que se ajeitam.
+    var pinned: Bool?
+    enum CodingKeys: String, CodingKey { case title, start, duration, days, pinned }
+    init(title: String, start: Int, duration: Int, days: [Int], pinned: Bool? = nil) {
+        self.title = title; self.start = start; self.duration = duration; self.days = days; self.pinned = pinned
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -20,6 +22,7 @@ struct PlanBlock: Codable, Equatable, Identifiable {
         start = try c.decode(Int.self, forKey: .start)
         duration = try c.decode(Int.self, forKey: .duration)
         days = try c.decodeIfPresent([Int].self, forKey: .days) ?? Array(1...7)
+        pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned)
     }
 }
 
@@ -133,13 +136,18 @@ enum PlanBuilder {
         }
         func dayStart(_ day: Int) -> Int { groups.first(where: { $0.0.contains(day) })?.1 ?? 0 }
 
-        let mealTitles = Set(a.meals.map(\.title))
+        // Refeições e horários fixados: atividade longa se divide em volta deles em vez de ser empurrada.
+        let mealTitles = Set(a.meals.map(\.title) + (a.meals + a.activities).filter { $0.pinned == true }.map(\.title))
         func place(_ block: PlanBlock) {
             let days = Array(Set(block.days.filter { (1...7).contains($0) })).sorted()
             let duration = max(5, min(block.duration, 720))
             guard !days.isEmpty, !block.title.trimmingCharacters(in: .whitespaces).isEmpty else { return }
             let latestEnd = days.map(dayEnd).min() ?? 1440
             let earliest = days.map(dayStart).max() ?? 0
+            if block.pinned == true {
+                placed.append(Slot(title: block.title, start: clamp(block.start), duration: duration, days: days))
+                return
+            }
             var start = max(clamp(block.start), earliest)
             // Tenta o horário pedido; se colidir, avança para o fim do bloco que atrapalha.
             for _ in 0..<64 {
@@ -165,9 +173,10 @@ enum PlanBuilder {
         for (days, wake, _) in groups {
             place(PlanBlock(title: "Banho e higiene", start: wake + 10, duration: 20, days: days))
         }
-        // Refeições primeiro: atividades longas se dividem em volta delas.
-        a.meals.sorted { $0.start < $1.start }.forEach(place)
-        a.activities.sorted { $0.start < $1.start }.forEach(place)
+        // Horários que a pessoa escolheu primeiro (não andam); depois refeições (atividades longas se dividem em volta delas).
+        (a.meals + a.activities).filter { $0.pinned == true }.sorted { $0.start < $1.start }.forEach(place)
+        a.meals.filter { $0.pinned != true }.sorted { $0.start < $1.start }.forEach(place)
+        a.activities.filter { $0.pinned != true }.sorted { $0.start < $1.start }.forEach(place)
         for (days, _, sleep) in groups where sleep > 60 {
             place(PlanBlock(title: "Higiene e revisão", start: sleep - 30, duration: 20, days: days))
         }

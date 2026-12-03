@@ -105,3 +105,19 @@ extension LifePlanTests {
         XCTAssertEqual(h.filter { $0.name == "Academia" }.count, 1)   // não duplica o que já é hábito
     }
 }
+
+extension LifePlanTests {
+    /// Pediu academia às 14:30: fica às 14:30 (não é empurrada para o fim do trabalho) e o trabalho se divide em volta.
+    func testPinnedTimeStaysWhereThePersonAsked() {
+        var a = LifePlanAnswers()
+        a.wake = 360; a.sleep = 1380
+        a.meals = [PlanBlock(title: "Almoço", start: 720, duration: 45, days: Array(1...7))]
+        a.activities = [PlanBlock(title: "Trabalho", start: 570, duration: 360, days: Array(2...6)),
+                        PlanBlock(title: "Academia", start: 870, duration: 60, days: Array(2...6), pinned: true)]
+        let slots = PlanBuilder.build(a).slots
+        XCTAssertEqual(slots.first { $0.title == "Academia" }?.start, 870)
+        let work = slots.filter { $0.title == "Trabalho" }
+        XCTAssertFalse(work.contains { $0.start >= 870 && $0.start < 930 })
+        XCTAssertFalse(work.contains { $0.start < 870 && $0.start + $0.duration > 870 })
+    }
+}

@@ -38,6 +38,7 @@ final class FoodAITests: XCTestCase {
         XCTAssertEqual(r.items[0].protein, 32)   // valor da TACO (sem pele)
         XCTAssertEqual(r.items[0].kcal, 159)
         XCTAssertNotNil(r.items[0].note)          // porção de 220 g pede conferência
+        XCTAssertEqual(r.items[0].grams, 150)     // bife vago volta para tamanho médio-grande
         // Quantidade digitada pela pessoa não é questionada; valor certo não é trocado.
         let ok = FoodAI.checked(AIMealResult(summary: "", items: [AIFood(name: "Peito de frango grelhado", grams: 120, kcal: 160, protein: 31.5, carbs: 0, fat: 2.6)]), table: table, typedAmounts: true)
         XCTAssertEqual(ok.items[0].protein, 31.5)

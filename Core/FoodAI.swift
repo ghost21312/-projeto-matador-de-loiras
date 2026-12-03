@@ -92,8 +92,16 @@ enum FoodAI {
       Na dúvida entre dois tamanhos, fique com o MENOR (a pessoa ajusta). Filé de frango grelhado comum = 100–130 g (≈ 32 g de proteína/100 g).
     - Nunca use valores de alimento cru para algo pronto. Proteína por 100 g de carne pronta raramente passa de 35 g.
     - Texto: respeite números e medidas que a pessoa disser (\"300 g de arroz\", \"uma colher cheia\", \"3 rodelas\", \"um fio de azeite\" ≈ 5 ml).
-    - Bebidas: liquid=true, grams em ml. Copos: americano 190 ml, copo comum 250 ml, xícara de café 50 ml, xícara de chá 200 ml, caneca 300 ml,
-      copo Stanley pequeno 473 ml, copo Stanley Quencher 887 ml, garrafa Stanley 1,18 L.
+    - Bebidas: liquid=true, grams em ml. Copos: americano 190 ml, copo comum/médio 240 ml, xícara de café 50 ml, xícara de chá 200 ml, caneca 300 ml,
+      copo Stanley pequeno 473 ml, copo Stanley médio (Quencher 887 ml), copo Stanley GRANDE padrão (Quencher 40 oz) 1,18 L. "Meio copo" = metade do volume.
+    - Café com leite = ~metade café, metade leite (integral sem açúcar ≈ 32 kcal/100 ml; P 1,6; C 2,4; G 1,6). Pingado ≈ 80% café. Café preto ≈ 2 kcal/100 ml.
+      Açúcar: colher de chá 5 g (20 kcal), colher de sopa 12 g. Achocolatado (Nescau/Toddy): colher de sopa ≈ 10 g (porção do rótulo 20 g ≈ 2 colheres) ≈ 380 kcal/100 g.
+    - Leite integral ≈ 60 kcal/100 ml (P 3,1; C 4,6; G 3,2); desnatado ≈ 35. Fatia de pão de forma 25 g (≈ 63 kcal). Pão francês 50 g (≈ 150 kcal).
+    - Porções comuns quando a pessoa não diz o tamanho: banana prata média 70 g sem casca (≈ 70 kcal), nanica 90 g; maçã 130 g; laranja 150 g;
+      ovo 50 g; pão de queijo médio 30 g; coxinha média 80–100 g; fatia de pizza grande 110 g; colher de sopa de arroz 25 g, colher de servir 45 g;
+      concha de feijão 140 g; bife/filé de frango, bife bovino ou de porco 100–120 g pronto. Item vago ("bife", "bife de frango") = tamanho médio, nunca grande.
+    - Proteína: carne pronta tem 25–33 g/100 g. Um bife/filé médio dá 28–40 g de proteína; mais que 45 g num item só só se a pessoa disser a quantidade.
+    - Confira antes de responder: kcal ≈ 4×proteína + 4×carboidrato + 9×gordura; a soma total faz sentido para aquela refeição?
     - Se a pessoa só disser o nome (ex.: \"café com leite\"), devolva 1 item com uma porção típica e 4–6 measures úteis (ex.: 50 ml, xícara, caneca, copo, copo Stanley).
     - Se houver uma correção da pessoa, ela manda: troque o alimento/quantidade como ela disse e mantenha o resto.
     - Sem texto fora do JSON. Se não for comida, items vazio e summary explicando.
@@ -173,7 +181,9 @@ extension FoodAI {
             if !typedAmounts {
                 let protein = x.scaled(x.protein)
                 let meat = ["frango", "carne", "bife", "file", "peixe", "porco", "linguica", "costela", "picanha", "alcatra", "patinho", "tilapia", "salmao"].contains { FoodSearch.normalize(x.name).contains($0) }
-                if meat && x.grams > 200 { notes.append("porção grande (\(Int(x.grams)) g): confira") }
+                // Carne sem quantidade dita: bife/filé vago não passa de 180 g e proteína pronta não passa de 35 g/100 g.
+                if meat && x.protein > 35 { x.protein = 32; notes.append("proteína ajustada para carne pronta (32 g/100 g)") }
+                if meat && x.grams > 180 { notes.append("porção ajustada de \(Int(x.grams)) para 150 g: aumente se for maior"); x.grams = 150 }
                 else if protein > 45 { notes.append("\(Int(protein)) g de proteína num item só: confira a porção") }
                 else if !x.liquid && x.grams > 450 { notes.append("porção grande (\(Int(x.grams)) g): confira") }
             }

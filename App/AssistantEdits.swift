@@ -140,7 +140,7 @@ enum AssistantEdits {
     }
     private static func edit(_ b: inout PlanBlock, _ o: AssistantOp) {
         if let t = o.title, !t.isEmpty { b.title = t }
-        if let v = o.start { b.start = v }
+        if let v = o.start { b.start = v; b.pinned = true }
         if let v = o.duration { b.duration = v }
         if let v = o.days { b.days = v }
     }

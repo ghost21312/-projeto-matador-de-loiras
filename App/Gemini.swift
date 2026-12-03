@@ -56,7 +56,7 @@ enum Gemini {
         }
         var body: [String:Any] = ["systemInstruction": ["parts": [["text": system]]], "contents": contents,
                                   "generationConfig": ["temperature": 0.6]]
-        if json { body["generationConfig"] = ["temperature": 0.4, "responseMimeType": "application/json"] }
+        if json { body["generationConfig"] = ["temperature": 0.2, "responseMimeType": "application/json"] }
         body["model"] = name
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await URLSession.shared.data(for: request)

@@ -238,7 +238,18 @@ struct AssistantView: View {
     private func doneText(_ p: AssistantProposal, _ ok: Bool) -> String {
         guard ok else { return "Beleza, descartei. Quer ajustar alguma coisa?" }
         if !lastMissing.isEmpty { return "Fiz o resto, mas não achei: \(lastMissing.joined(separator: ", ")). Me diz o nome exato como aparece no app." }
-        if p.type == "edit" { return "Pronto, já mudei. Confere em Hoje, na Agenda ou no Treino." }
+        if p.type == "edit" {
+            // Mostra o horário que ficou de verdade na agenda (para pegar na hora se algo não bateu).
+            let clock = { (m: Int) in String(format: "%02d:%02d", m / 60, m % 60) }
+            let lines = (p.ops ?? []).compactMap { o -> String? in
+                guard let target = o.target, o.op == "edit_block" || o.op == "move_once", o.start != nil else { return nil }
+                let name = o.title ?? target
+                guard let slot = store.db.slots.filter({ AssistantEdits.same($0.title, name) && !Slot.isCommute($0.title) })
+                    .min(by: { abs($0.start - (o.start ?? 0)) < abs($1.start - (o.start ?? 0)) }) else { return nil }
+                return slot.start == o.start ? "\(slot.title) às \(clock(slot.start)) ✅" : "\(slot.title) ficou às \(clock(slot.start)) (pedido: \(clock(o.start ?? 0))) — me avisa que eu ajusto"
+            }
+            return "Pronto, já mudei." + (lines.isEmpty ? " Confere em Hoje, na Agenda ou no Treino." : "\n" + lines.joined(separator: "\n"))
+        }
         if p.type == "start" { return "Valendo! Tô contando o tempo. Quando sair, toca em Encerrar no card do Hoje que eu registro." }
         if p.type == "remove" { return "Pronto, tirei da sua rotina, da Agenda e de Hoje." }
         if p.extra != nil { return "Registrado! Os pontos extras já contam hoje e as áreas da vida foram atualizadas." }

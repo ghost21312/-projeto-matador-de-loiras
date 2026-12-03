@@ -90,4 +90,19 @@ final class AssistantTests: XCTestCase {
         XCTAssertFalse(db.visible(h, on: wed, calendar: cal))   // meta da semana batida: some nos outros dias
         XCTAssertTrue(db.visible(h, on: mon, calendar: cal))
     }
+
+    func testTimesAsTextKeepWhatThePersonSaid() throws {
+        let json = #"{"reply":"Academia às 14:30","proposal":{"type":"edit","ops":[{"op":"edit_block","target":"Academia","start":"14:30"}],"blocks":[{"title":"Inglês","start":"19h","duration":45,"days":[2,4]}]}}"#
+        let p = try XCTUnwrap(try JSONDecoder().decode(AssistantReply.self, from: Data(json.utf8)).proposal)
+        XCTAssertEqual(p.ops?.first?.start, 870)
+        XCTAssertEqual(p.blocks?.first?.start, 1140)
+        XCTAssertEqual(ClockText.minutes("06:00"), 360)
+        XCTAssertEqual(ClockText.minutes("14h30"), 870)
+        XCTAssertEqual(ClockText.minutes("870"), 870)
+        XCTAssertNil(ClockText.minutes("25:00"))
+        // Minutos (formato antigo) continuam valendo.
+        let old = #"{"reply":"ok","proposal":{"type":"edit","ops":[{"op":"set_wake","start":360}]}}"#
+        XCTAssertEqual(try JSONDecoder().decode(AssistantReply.self, from: Data(old.utf8)).proposal?.ops?.first?.start, 360)
+        XCTAssertFalse(Assistant.system.contains("930"))
+    }
 }

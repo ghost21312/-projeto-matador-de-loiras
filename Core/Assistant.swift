@@ -11,6 +11,7 @@ struct AssistantBlock: Codable, Equatable {
     var emoji: String?
     /// Compromisso de um dia só (barbeiro, médico…): "aaaa-mm-dd". Sem data = repete nos dias de `days`.
     var date: String?
+    enum CodingKeys: String, CodingKey { case title, start, duration, days, alarm, emoji, date }
     var oneOffDate: Date? {
         guard let date else {
             // A IA às vezes esquece a data: corte, médico, dentista… com até 1 dia na semana é compromisso único.
@@ -51,6 +52,7 @@ struct AssistantOp: Codable, Equatable {
     var weekend: Bool?
     /// Texto curto do que muda (mostrado no card).
     var summary: String?
+    enum CodingKeys: String, CodingKey { case op, target, title, start, duration, days, date, alarm, goal, unit, enabled, routine, exercise, weekend, summary }
 }
 
 struct AssistantExercise: Codable, Equatable {
@@ -84,6 +86,22 @@ struct AssistantExtra: Codable, Equatable {
     var start: Int?
     /// Chaves das fontes usadas (ver `Evidence.sources`).
     var sources: [String]?
+    enum CodingKeys: String, CodingKey { case title, emoji, minutes, intensity, kcal, points, effects, why, start, sources }
+}
+extension AssistantExtra {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = try c.decode(String.self, forKey: .title)
+        emoji = try? c.decodeIfPresent(String.self, forKey: .emoji)
+        minutes = c.clock(.minutes) ?? 0
+        intensity = try? c.decodeIfPresent(String.self, forKey: .intensity)
+        kcal = (try? c.decodeIfPresent(Int.self, forKey: .kcal)) ?? (try? c.decodeIfPresent(Double.self, forKey: .kcal)).flatMap { $0 }.map { Int($0) }
+        points = (try? c.decodeIfPresent(Int.self, forKey: .points)) ?? 0
+        effects = (try? c.decodeIfPresent([Double].self, forKey: .effects)) ?? Array(repeating: 0, count: 6)
+        why = try? c.decodeIfPresent(String.self, forKey: .why)
+        start = c.clock(.start)
+        sources = try? c.decodeIfPresent([String].self, forKey: .sources)
+    }
 }
 
 struct AssistantProposal: Codable, Equatable {
@@ -228,21 +246,75 @@ struct AssistantReply: Decodable, Equatable {
     }
 }
 
+/// Horário que a IA manda: "14:30", "14h30", "14h" ou minutos (870). Devolve minutos desde 00:00.
+enum ClockText {
+    static func minutes(_ text: String) -> Int? {
+        let t = text.trimmingCharacters(in: .whitespaces).lowercased()
+        if let n = Int(t) { return (0..<1440).contains(n) ? n : nil }
+        let parts = t.split(whereSeparator: { $0 == ":" || $0 == "h" || $0 == "." }).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let h = parts.first.flatMap({ Int($0) }), (0..<24).contains(h) else { return nil }
+        let m = parts.count > 1 ? (Int(parts[1].prefix(2)) ?? 0) : 0
+        return (0..<60).contains(m) ? h * 60 + m : nil
+    }
+}
+extension KeyedDecodingContainer {
+    func clock(_ key: Key) -> Int? {
+        if let n = try? decodeIfPresent(Int.self, forKey: key) { return n }
+        if let d = try? decodeIfPresent(Double.self, forKey: key) { return Int(d) }
+        if let s = try? decodeIfPresent(String.self, forKey: key) { return ClockText.minutes(s) }
+        return nil
+    }
+}
+
+extension AssistantBlock {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = try c.decode(String.self, forKey: .title)
+        guard let s = c.clock(.start) else { throw DecodingError.dataCorruptedError(forKey: .start, in: c, debugDescription: "sem horário") }
+        start = s
+        duration = c.clock(.duration) ?? 60
+        days = (try? c.decodeIfPresent([Int].self, forKey: .days)) ?? []
+        alarm = try? c.decodeIfPresent(Bool.self, forKey: .alarm)
+        emoji = try? c.decodeIfPresent(String.self, forKey: .emoji)
+        date = try? c.decodeIfPresent(String.self, forKey: .date)
+    }
+}
+extension AssistantOp {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        op = try c.decode(String.self, forKey: .op)
+        target = try? c.decodeIfPresent(String.self, forKey: .target)
+        title = try? c.decodeIfPresent(String.self, forKey: .title)
+        start = c.clock(.start)
+        duration = (try? c.decodeIfPresent(Int.self, forKey: .duration)) ?? nil
+        days = try? c.decodeIfPresent([Int].self, forKey: .days)
+        date = try? c.decodeIfPresent(String.self, forKey: .date)
+        alarm = try? c.decodeIfPresent(Bool.self, forKey: .alarm)
+        goal = (try? c.decodeIfPresent(Int.self, forKey: .goal)) ?? nil
+        unit = try? c.decodeIfPresent(String.self, forKey: .unit)
+        enabled = try? c.decodeIfPresent(Bool.self, forKey: .enabled)
+        routine = try? c.decodeIfPresent(String.self, forKey: .routine)
+        exercise = try? c.decodeIfPresent(AssistantExercise.self, forKey: .exercise)
+        weekend = try? c.decodeIfPresent(Bool.self, forKey: .weekend)
+        summary = try? c.decodeIfPresent(String.self, forKey: .summary)
+    }
+}
+
 enum Assistant {
     static let system = """
     Você é o assistente do app MDL (rotina, hábitos e treino), em português do Brasil, informal e direto (frases curtas).
     Você ajuda a: (1) adicionar ou mudar coisas na rotina/agenda (ex.: correr todo dia às 6:30), (2) montar o treino de academia personalizado da pessoa.
     Sempre responda só com JSON: {"reply":"sua mensagem","proposal":null ou objeto}.
     Rotina: quando souber o que, que horas e quais dias, mande
-    {"type":"routine","title":"resumo curto","blocks":[{"title":"Corrida","start":minutos desde 00:00,"duration":minutos,"days":[1=domingo … 7=sábado],"alarm":true|false,"emoji":"🏃"}],
+    {"type":"routine","title":"resumo curto","blocks":[{"title":"Corrida","start":"HH:MM","duration":minutos,"days":[1=domingo … 7=sábado],"alarm":true|false,"emoji":"🏃"}],
      "habits":[{"name":"...","symbol":"SF Symbol","unit":"vez|copos|min|páginas","goal":número,"area":0-5,"days":[...],"limit":false,"perWeek":N opcional}]}
     Compromisso de um dia só (corte no barbeiro, médico, reunião): use um block com "date":"aaaa-mm-dd" (calcule a partir de Hoje do contexto) e "days":[].
     Remover/apagar/tirar algo da rotina (ex.: "apaga o teste"): mande {"type":"remove","title":"resumo","remove":["nome exato como está na agenda ou nos hábitos"]}.
     Mudar algo que já existe: mande {"type":"edit","title":"resumo","ops":[...]} com uma ou mais operações, cada uma com "summary" (frase curta do que muda) e "target" (nome atual exato, do contexto):
-     - {"op":"edit_block","target":"Academia","start":930,"duration":90,"days":[2,3,4,5,6],"title":"novo nome","date":"aaaa-mm-dd","alarm":true} — horário, duração, dias, nome, data (compromisso) ou alarme; mande só o que muda
-     - {"op":"move_once","target":"Jantar","date":"aaaa-mm-dd","start":1200} — muda o horário SÓ naquele dia ("hoje janto às 20", "amanhã treino às 18"); o horário de sempre continua nos outros dias
+     - {"op":"edit_block","target":"nome exato","start":"HH:MM","duration":90,"days":[2,3,4,5,6],"title":"novo nome","date":"aaaa-mm-dd","alarm":true} — horário, duração, dias, nome, data (compromisso) ou alarme; mande só o que muda
+     - {"op":"move_once","target":"nome exato","date":"aaaa-mm-dd","start":"HH:MM"} — muda o horário SÓ naquele dia ("hoje janto às 20", "amanhã treino às 18"); o horário de sempre continua nos outros dias
      - {"op":"edit_habit","target":"Água","goal":8,"unit":"copos","days":[...],"enabled":false,"title":"novo nome"} — meta, dias, ligar/desligar, renomear
-     - {"op":"set_wake","start":360,"weekend":false} e {"op":"set_sleep","start":1380,"weekend":false} — horário de acordar/dormir (weekend true = só sáb/dom)
+     - {"op":"set_wake","start":"HH:MM","weekend":false} e {"op":"set_sleep","start":"HH:MM","weekend":false} — horário de acordar/dormir (weekend true = só sáb/dom)
      - {"op":"exercise_add","routine":"Push","exercise":{"name":"…","en":"…","group":"Peito","sets":3,"reps":12,"weight":kg ou null,"rest":90}}
      - {"op":"exercise_edit","routine":"Push","target":"Supino inclinado","exercise":{"name":"Supino inclinado","sets":4,"reps":10,"weight":18,"rest":120}} — séries, reps, carga, descanso ou nome
      - {"op":"exercise_remove","routine":"Push","target":"Elevação frontal"}
@@ -257,6 +329,8 @@ enum Assistant {
     Se o item JÁ EXISTE no contexto (academia, jantar, corrida, leitura…), NUNCA mande um block novo com o mesmo nome: use edit_block
     (muda sempre, ex.: "muda a academia para 18:10") ou move_once (só hoje/amanhã/um dia). Block novo é só para coisa que ainda não existe.
     "Ir andando para academia" e "Voltar da academia" são deslocamentos, não são a academia.
+    Horários: SEMPRE no formato "HH:MM" de 24 h, exatamente o que a pessoa disse ("14:30" é "14:30"; "2 e meia da tarde" = "14:30"; "às 6" de manhã = "06:00").
+    Nunca copie horários dos exemplos; o "HH:MM" dos exemplos é só o formato. Na reply, repita o horário novo para a pessoa conferir.
     Use os nomes exatamente como aparecem no contexto. Se o pedido for ambíguo (dois itens parecidos), pergunte antes.
     Nunca diga que adicionou, mudou ou apagou algo sem mandar a proposta correspondente: só o card faz a mudança.
     Use blocks para coisas com horário; habits para metas sem horário (ex.: beber 8 copos de água). Faltou horário ou dias? Pergunte antes (sem proposal).
@@ -275,7 +349,7 @@ enum Assistant {
     {"type":"extra","title":"Surf","extra":{"title":"Surf","emoji":"🏄","minutes":120,"intensity":"moderada","kcal":estimativa MET×peso×horas,
      "points":0 a 15 (pontos extras na competição: atividade física/estudo/boa ação valem mais; comer/beber demais vale 0),
      "effects":[6 números de −1 a +1 na ordem Felicidade, Saúde física e mental, Propósito, Caráter e disciplina, Relacionamentos, Financeiro],
-     "why":"uma frase explicando os efeitos (ex.: +felicidade e amigos, −saúde pela bebida e sono)","start":minutos desde 00:00 ou null}}
+     "why":"uma frase explicando os efeitos (ex.: +felicidade e amigos, −saúde pela bebida e sono)","start":"HH:MM" ou null}}
     Inclua "sources":[chaves das evidências usadas] dentro de extra.
     \(Evidence.guide)
     Histórico: o contexto traz os últimos 14 dias (pontos, o que fez e o que faltou com horário, corridas com distância/tempo/ritmo, treinos com séries/volume, calorias, extras) e os check-ins.
@@ -361,7 +435,7 @@ enum Assistant {
         for b in p.blocks ?? [] where b.oneOffDate == nil {
             a.activities.removeAll { FoodSearch.normalize($0.title) == FoodSearch.normalize(b.title) }
             a.meals.removeAll { FoodSearch.normalize($0.title) == FoodSearch.normalize(b.title) }
-            a.activities.append(PlanBlock(title: b.title, start: b.start, duration: b.duration, days: b.days))
+            a.activities.append(PlanBlock(title: b.title, start: b.start, duration: b.duration, days: b.days, pinned: true))
         }
         for h in p.habits ?? [] {
             a.habits.removeAll { FoodSearch.normalize($0.name) == FoodSearch.normalize(h.name) }
