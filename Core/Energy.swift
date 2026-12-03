@@ -3,8 +3,8 @@ import Foundation
 // MARK: - Gasto energético e metas de nutrição
 // TMB: Mifflin–St Jeor (Mifflin et al., Am J Clin Nutr 1990), apontada como a equação mais precisa para
 // adultos na revisão de Frankenfield et al. (J Am Diet Assoc 2005).
-// Meta da dieta (1.0.20): parte do gasto "só existindo" = TMB × 1,2 (dia a dia sem exercício).
-// Exercício (corrida, academia, extras) NÃO entra na meta: fica como gasto extra, mostrado à parte.
+// Base: gasto "só existindo" = TMB × 1,2. Meta do dia (1.0.21): base + 75% da média de exercício dos 7 dias − déficit (ver dailyGoal).
+// Nunca abaixo da TMB.
 // Perder gordura: −600 kcal (≈0,5 kg/semana, faixa usual de 500–750; NIH/NIDDK);
 // recomposição −300; ganhar massa +300 (superávit moderado; Iraki et al. 2019); manter = base.
 // Piso de segurança: 1500 kcal (TMB ≥ 1500) ou 1200 kcal.
@@ -89,5 +89,18 @@ enum Energy {
         let carbs = max(0, (kcal - protein * 4 - fat * 9) / 4)
         return NutritionPlanData(bmr: bmr, tdee: round10(tdee), kcal: round10(kcal), protein: Int(protein.rounded()),
                                  fat: Int(fat.rounded()), carbs: Int(carbs.rounded()), goal: goal)
+    }
+
+    /// Meta do dia (1.0.21): gasto sem exercício + 75% da média diária de exercício dos últimos 7 dias + ajuste do objetivo.
+    /// Por quê: com treino quase todo dia, ignorar o exercício deixava o déficit real em 1.200+ kcal (abaixo da TMB),
+    /// rápido demais para manter massa magra (perda segura ≈ 0,5–1% do peso por semana; Helms et al., JISSN 2014).
+    /// Só 75% do exercício conta porque relógios e fórmulas costumam superestimar o gasto. Média de 7 dias deixa a meta estável.
+    /// Nunca abaixo da TMB.
+    static func dailyGoal(_ p: NutritionPlanData, avgExercise: Double) -> (kcal: Int, protein: Int, fat: Int, carbs: Int) {
+        let exercise = 0.75 * max(0, min(avgExercise, 1200))
+        let kcal = max(Double(p.bmr), Swift.max(floor(bmr: p.bmr), Double(p.tdee) + exercise + Double(p.goal.kcalDelta)))
+        let fat = kcal * 0.25 / 9
+        let carbs = max(0, (kcal - Double(p.protein) * 4 - fat * 9) / 4)
+        return (round10(kcal), p.protein, Int(fat.rounded()), Int(carbs.rounded()))
     }
 }

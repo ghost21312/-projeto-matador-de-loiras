@@ -115,6 +115,8 @@ struct Database: Codable {
     var meals: [Meal] = []
     var favorites:[Meal]?
     var kcalGoal: Double?
+    /// true = a pessoa digitou a meta (fixa). Sem isso, a meta é automática e acompanha o exercício.
+    var kcalManual: Bool?
     var first: Date?
     var profile = Profile()
     var habits = Seeds.habits

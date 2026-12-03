@@ -28,4 +28,16 @@ final class EnergyTests: XCTestCase {
         XCTAssertEqual(active.kcal, still.kcal)
         XCTAssertEqual(still.kcal, still.tdee - 600)
     }
+
+    func testDailyGoalCountsAverageExerciseAndNeverGoesBelowBMR() {
+        // 91 kg, 178 cm, 22 anos, perder gordura: TMB 1918, base 2300, meta antiga 1700 (abaixo da TMB).
+        let p = Energy.plan(sex: .male, weightKg: 91, heightCm: 178, age: 22, activity: .high, goal: .loseFat)!
+        XCTAssertEqual(p.kcal, 1700)
+        let rest = Energy.dailyGoal(p, avgExercise: 0)
+        XCTAssertEqual(rest.kcal, 1920)            // sem exercício: não fica abaixo da TMB
+        let active = Energy.dailyGoal(p, avgExercise: 700)
+        XCTAssertEqual(active.kcal, 2230)          // 2300 + 525 − 600
+        XCTAssertEqual(active.protein, p.protein)
+        XCTAssertEqual(Energy.dailyGoal(p, avgExercise: 5000).kcal, 2600) // exercício limitado a 1200/dia
+    }
 }

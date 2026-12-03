@@ -58,6 +58,12 @@ enum PersonalMigration {
             defaults.set(true, forKey: "mdl.arthur.v3")
             changed = true
         }
+        // 1.0.21: meta automática que acompanha o exercício. Só fica fixa quem digitou um valor bem diferente do plano.
+        if !defaults.bool(forKey: "mdl.energy.v3") {
+            if let k = db.kcalGoal, let p = db.nutritionPlan, abs(Int(k) - p.kcal) > 300 { db.kcalManual = true }
+            defaults.set(true, forKey: "mdl.energy.v3")
+            changed = true
+        }
         // 1.0.20: tira o que o Arthur pediu (deslocamentos da academia e o "Teste") e horários repetidos iguais.
         if !defaults.bool(forKey: "mdl.cleanup.v1") {
             let names = ["Ir andando para academia", "Voltar da academia", "Teste"]

@@ -26,6 +26,24 @@ enum ExerciseEnergy {
         }
         return (runs + gym + extras).sorted { $0.date > $1.date }
     }
+    /// Média diária de exercício nos 7 dias antes de `day` (hoje não entra, para a meta não mudar no meio do dia).
+    /// Nos primeiros dias de uso divide pelos dias que existem.
+    static func dailyAverage(_ db: Database, before day: Date) -> Double {
+        let cal = Calendar.current
+        let end = cal.startOfDay(for: day), start = end.addingTimeInterval(-7 * 86400)
+        let since = db.first.map { cal.startOfDay(for: $0) } ?? start
+        let days = max(1, min(7, cal.dateComponents([.day], from: max(start, since), to: end).day ?? 7))
+        return Double(total(db, from: start, to: end)) / Double(days)
+    }
+    /// Meta de calorias e macros do dia: a digitada pela pessoa (fixa) ou a automática, que acompanha o exercício.
+    static func goal(_ db: Database, on day: Date) -> (kcal: Int, protein: Int, fat: Int, carbs: Int)? {
+        if db.kcalManual == true, let k = db.kcalGoal, k > 0 {
+            let p = db.nutritionPlan
+            return (Int(k), p?.protein ?? 0, p?.fat ?? 0, p?.carbs ?? 0)
+        }
+        guard let p = db.nutritionPlan else { return db.kcalGoal.map { (Int($0), 0, 0, 0) } }
+        return Energy.dailyGoal(p, avgExercise: dailyAverage(db, before: day))
+    }
     static func total(_ db: Database, from: Date, to: Date) -> Int {
         all(db).filter { $0.date >= from && $0.date < to }.reduce(0) { $0 + $1.kcal }
     }
