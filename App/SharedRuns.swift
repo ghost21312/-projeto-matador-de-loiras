@@ -14,15 +14,21 @@ struct SharedRun: Codable {
 extension SocialStore {
     /// Traz para o meu histórico as corridas que amigos enviaram e marca como recebidas.
     func importSharedRuns(into store: Store) async {
+        // Também revisa as dos últimos 7 dias: uma versão mais completa da mesma corrida substitui a curta.
+        let since = ISO8601DateFormatter().string(from: Date.now.addingTimeInterval(-7 * 86400))
         guard let me = service.userID,
-              let rows = try? await service.rest("shared_runs?select=id,from_user,started_at,ended_at,duration,distance,points&to_user=eq.\(me)&imported_at=is.null", [SharedRun].self),
+              let rows = try? await service.rest("shared_runs?select=id,from_user,started_at,ended_at,duration,distance,points&to_user=eq.\(me)&or=(imported_at.is.null,started_at.gte.\(since))&order=distance.desc", [SharedRun].self),
               !rows.isEmpty else { return }
         let weight = ExerciseEnergy.weight(store.db)
         for r in rows {
             guard let start = ISO8601DateFormatter.flexible(r.started_at) else { continue }
             let end = start.addingTimeInterval(r.duration)
-            let already = (store.db.runs ?? []).contains { abs($0.start.timeIntervalSince(start)) < 600 }
-            if !already {
+            // Mesma corrida (começou até 10 min de diferença): fica a mais completa.
+            let same = (store.db.runs ?? []).filter { abs($0.start.timeIntervalSince(start)) < 600 }
+            let longest = same.map(\.distance).max() ?? 0
+            let replace = !same.isEmpty && r.distance > longest + 100
+            if same.isEmpty || replace {
+                if replace { let ids = Set(same.map(\.id)); store.save { $0.runs?.removeAll { ids.contains($0.id) } } }
                 let n = max(1, r.points.count - 1)
                 let points = r.points.enumerated().compactMap { i, p -> RunPoint? in
                     guard p.count >= 2 else { return nil }
