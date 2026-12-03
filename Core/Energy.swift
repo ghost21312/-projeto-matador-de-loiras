@@ -1,12 +1,15 @@
 import Foundation
 
-// MARK: - Gasto energético e metas de nutrição (mesma lógica do MyFitnessPal)
-// TMB: Mifflin–St Jeor (Mifflin et al., Am J Clin Nutr 1990) — a mesma equação que o MyFitnessPal usa.
-// Base do dia = TMB × 1,2 (dia a dia sem exercício, o "sedentário").
-// Objetivo por semana, como no MyFitnessPal: perder 0,5 kg/sem = −550 kcal/dia; recomposição −275 (0,25 kg/sem);
-// ganhar 0,25 kg/sem = +275; manter 0. Piso: 1500 kcal (homens/TMB ≥ 1500) ou 1200.
-// Exercício registrado no dia SOMA na meta daquele dia (100%), como o MyFitnessPal faz.
-// Macros padrão do MyFitnessPal: 50% carboidratos, 20% proteína, 30% gordura (das calorias do dia).
+// MARK: - Gasto energético e metas de nutrição (base científica, em g/kg e pela carga de treino)
+// TMB: Mifflin–St Jeor (Mifflin et al., Am J Clin Nutr 1990; a mais precisa para adultos segundo Frankenfield et al., JADA 2005).
+// Gasto total = TMB × 1,2 (dia a dia) + média diária do exercício dos últimos 7 dias (estável; não muda no meio do dia).
+// Déficit para perder gordura: ≈ 0,5% do peso por semana (5,5 kcal × kg por dia), entre 300 e 750 kcal e no máximo 25% do gasto.
+//   Perder 0,5–1%/sem preserva massa magra; mais rápido aumenta a perda de músculo (Helms et al., JISSN 2014; Garthe et al., IJSNEM 2011).
+//   Nunca abaixo da TMB. Recomposição: metade do déficit. Ganhar massa: +275 kcal (≈0,25 kg/sem; Iraki et al., Sports 2019).
+// Macros por kg de peso (consenso ACSM/AND/DC, Thomas et al., Med Sci Sports Exerc 2016; Morton et al., BJSM 2018):
+//   proteína 1,8 g/kg em déficit/recomposição e 1,6 g/kg nos demais (faixa eficaz 1,6–2,2);
+//   gordura 0,8 g/kg, nunca abaixo de 20% das calorias (hormônios e vitaminas lipossolúveis);
+//   carboidrato completa o resto — com treino diário costuma ficar em 3–5 g/kg, a faixa indicada para treino moderado.
 enum Sex: String, Codable, CaseIterable { case male, female
     var label: String { self == .male ? "Masculino" : "Feminino" }
     var constant: Double { self == .male ? 5 : -161 }
@@ -40,7 +43,7 @@ enum BodyGoal: String, Codable, CaseIterable {
     var kcalDelta: Int {
         switch self { case .loseFat: -550; case .gainMuscle: 275; case .recomposition: -275; case .maintain, .conditioning: 0 }
     }
-    var proteinPerKg: Double { self == .loseFat || self == .recomposition ? 2.0 : 1.8 }
+    var proteinPerKg: Double { self == .loseFat || self == .recomposition ? 1.8 : 1.6 }
     init?(label: String) { guard let g = Self.allCases.first(where: { $0.label == label }) else { return nil }; self = g }
 }
 
@@ -52,16 +55,17 @@ struct NutritionPlanData: Codable, Equatable {
     var fat: Int
     var carbs: Int
     var goal: BodyGoal
+    /// Peso usado no cálculo (kg). Planos antigos não têm: o app usa o peso do perfil.
+    var weight: Double? = nil
     var adjustment: Int { kcal - tdee }
 }
 
 extension NutritionPlanData {
-    /// Refaz a meta pela regra do MyFitnessPal (base sem exercício + objetivo semanal; macros 50/20/30).
-    func recalculated() -> NutritionPlanData {
-        let base = Double(bmr) * Energy.restFactor
-        let kcal = max(Energy.floor(bmr: bmr), base + Double(goal.kcalDelta))
-        let m = Energy.macros(kcal)
-        return NutritionPlanData(bmr: bmr, tdee: Energy.round10(base), kcal: Energy.round10(kcal), protein: m.protein, fat: m.fat, carbs: m.carbs, goal: goal)
+    /// Refaz o plano pela regra atual (sem exercício; o exercício entra na meta do dia).
+    func recalculated(weightKg: Double? = nil) -> NutritionPlanData {
+        let kg = weightKg ?? weight ?? Double(protein) / 2.0
+        let d = Energy.dailyGoal(self, weightKg: kg, avgExercise: 0)
+        return NutritionPlanData(bmr: bmr, tdee: tdee, kcal: d.kcal, protein: d.protein, fat: d.fat, carbs: d.carbs, goal: goal, weight: kg)
     }
 }
 
@@ -74,24 +78,34 @@ enum Energy {
     static let restFactor = 1.2
     static func floor(bmr: Int) -> Double { bmr >= 1500 ? 1500 : 1200 }
     static func round10(_ x: Double) -> Int { Int((x / 10).rounded()) * 10 }
-    /// Macros padrão do MyFitnessPal: 50% carboidratos, 20% proteína, 30% gordura.
-    static func macros(_ kcal: Double) -> (protein: Int, fat: Int, carbs: Int) {
-        (Int((kcal * 0.20 / 4).rounded()), Int((kcal * 0.30 / 9).rounded()), Int((kcal * 0.50 / 4).rounded()))
+    /// Macros por kg: proteína 1,8 (déficit) ou 1,6 g/kg; gordura 0,8 g/kg (mín. 20% das kcal); carboidrato = resto.
+    static func macros(_ kcal: Double, weightKg kg: Double, goal: BodyGoal) -> (protein: Int, fat: Int, carbs: Int) {
+        let protein = goal.proteinPerKg * kg
+        let fat = max(0.8 * kg, kcal * 0.20 / 9)
+        let carbs = max(0, (kcal - protein * 4 - fat * 9) / 4)
+        return (Int(protein.rounded()), Int(fat.rounded()), Int(carbs.rounded()))
     }
-    /// `activity` fica guardado como informação; o exercício entra no dia em que é feito (dailyGoal).
+    /// Déficit (negativo) ou superávit do objetivo para este gasto total e peso.
+    static func adjustment(_ goal: BodyGoal, weightKg kg: Double, total: Double) -> Double {
+        let cut = min(max(5.5 * kg, 300), 750, total * 0.25)
+        switch goal {
+        case .loseFat: return -cut
+        case .recomposition: return -cut / 2
+        case .gainMuscle: return 275
+        case .maintain, .conditioning: return 0
+        }
+    }
     static func plan(sex: Sex, weightKg: Double, heightCm: Double, age: Int, activity: ActivityLevel, goal: BodyGoal) -> NutritionPlanData? {
         guard let bmr = bmr(sex: sex, weightKg: weightKg, heightCm: heightCm, age: age) else { return nil }
-        let tdee = Double(bmr) * restFactor
-        let kcal = max(floor(bmr: bmr), tdee + Double(goal.kcalDelta))
-        let m = macros(Double(round10(kcal)))
-        return NutritionPlanData(bmr: bmr, tdee: round10(tdee), kcal: round10(kcal), protein: m.protein, fat: m.fat, carbs: m.carbs, goal: goal)
+        let base = NutritionPlanData(bmr: bmr, tdee: round10(Double(bmr) * restFactor), kcal: 0, protein: 0, fat: 0, carbs: 0, goal: goal, weight: weightKg)
+        let d = dailyGoal(base, weightKg: weightKg, avgExercise: 0)
+        return NutritionPlanData(bmr: bmr, tdee: base.tdee, kcal: d.kcal, protein: d.protein, fat: d.fat, carbs: d.carbs, goal: goal, weight: weightKg)
     }
-    /// Meta do dia, como no MyFitnessPal: base sem exercício + objetivo semanal + exercício registrado NESSE dia.
-    /// Os macros acompanham a meta do dia (50/20/30). Exercício limitado a 1500 kcal/dia contra registros absurdos.
-    static func dailyGoal(_ p: NutritionPlanData, exercise: Double) -> (kcal: Int, protein: Int, fat: Int, carbs: Int) {
-        let base = max(floor(bmr: p.bmr), Double(p.tdee) + Double(p.goal.kcalDelta))
-        let kcal = Double(round10(base + max(0, min(exercise, 1500))))
-        let m = macros(kcal)
+    /// Meta do dia: gasto sem exercício + média diária de exercício dos últimos 7 dias + ajuste do objetivo; nunca abaixo da TMB.
+    static func dailyGoal(_ p: NutritionPlanData, weightKg kg: Double, avgExercise: Double) -> (kcal: Int, protein: Int, fat: Int, carbs: Int) {
+        let total = Double(p.tdee) + max(0, min(avgExercise, 1500))
+        let kcal = Double(round10(max(Double(p.bmr), floor(bmr: p.bmr), total + adjustment(p.goal, weightKg: kg, total: total))))
+        let m = macros(kcal, weightKg: kg, goal: p.goal)
         return (Int(kcal), m.protein, m.fat, m.carbs)
     }
 }

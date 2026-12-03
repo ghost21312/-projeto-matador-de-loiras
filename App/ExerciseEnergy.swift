@@ -26,15 +26,29 @@ enum ExerciseEnergy {
         }
         return (runs + gym + extras).sorted { $0.date > $1.date }
     }
-    /// Meta de calorias e macros do dia, como no MyFitnessPal: base + objetivo + exercício registrado nesse dia.
-    /// Meta fixa digitada pela pessoa: não muda com exercício; macros 50/20/30 dela.
+    /// Média diária de exercício nos 7 dias antes de `day` (hoje não entra, para a meta não mudar no meio do dia).
+    /// Nos primeiros dias de uso divide pelos dias que existem.
+    static func dailyAverage(_ db: Database, before day: Date) -> Double {
+        let cal = Calendar.current
+        let end = cal.startOfDay(for: day), start = end.addingTimeInterval(-7 * 86400)
+        let since = db.first.map { cal.startOfDay(for: $0) } ?? start
+        let days = max(1, min(7, cal.dateComponents([.day], from: max(start, since), to: end).day ?? 7))
+        return Double(total(db, from: start, to: end)) / Double(days)
+    }
+    /// Peso para os macros: o do perfil; senão o do plano.
+    static func weight(_ db: Database) -> Double? {
+        Double(db.profile.weight.replacingOccurrences(of: ",", with: ".")).flatMap { (25...350).contains($0) ? $0 : nil } ?? db.nutritionPlan?.weight
+    }
+    /// Meta do dia: gasto sem exercício + média de exercício da semana + ajuste do objetivo (ou a meta fixa da pessoa).
     static func goal(_ db: Database, on day: Date) -> (kcal: Int, protein: Int, fat: Int, carbs: Int)? {
+        let plan = db.nutritionPlan
+        let kg = weight(db) ?? plan.map { Double($0.protein) / 2.0 } ?? 70
         if db.kcalManual == true, let k = db.kcalGoal, k > 0 {
-            let m = Energy.macros(k)
+            let m = Energy.macros(k, weightKg: kg, goal: plan?.goal ?? .maintain)
             return (Int(k), m.protein, m.fat, m.carbs)
         }
-        guard let p = db.nutritionPlan else { return db.kcalGoal.map { k in let m = Energy.macros(k); return (Int(k), m.protein, m.fat, m.carbs) } }
-        return Energy.dailyGoal(p, exercise: Double(today(db, day)))
+        guard let p = plan else { return db.kcalGoal.map { k in let m = Energy.macros(k, weightKg: kg, goal: .maintain); return (Int(k), m.protein, m.fat, m.carbs) } }
+        return Energy.dailyGoal(p, weightKg: kg, avgExercise: dailyAverage(db, before: day))
     }
     static func total(_ db: Database, from: Date, to: Date) -> Int {
         all(db).filter { $0.date >= from && $0.date < to }.reduce(0) { $0 + $1.kcal }

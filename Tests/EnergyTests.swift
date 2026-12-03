@@ -12,28 +12,31 @@ final class EnergyTests: XCTestCase {
     func testGoalsAdjustAndMacrosAddUp() throws {
         let gain = try XCTUnwrap(Energy.plan(sex: .male, weightKg: 72, heightCm: 178, age: 19, activity: .moderate, goal: .gainMuscle))
         XCTAssertEqual(gain.tdee, 2090)          // 1743 × 1,2 (sem exercício) = 2091,6
-        XCTAssertEqual(gain.kcal, 2370)          // +275 (0,25 kg/semana)
+        XCTAssertEqual(gain.kcal, 2370)          // +275 (≈0,25 kg/semana)
+        XCTAssertEqual(gain.protein, 115)        // 1,6 g/kg
         let total = gain.protein * 4 + gain.fat * 9 + gain.carbs * 4
         XCTAssertLessThan(abs(total - gain.kcal), 15)
+        // Perder gordura sem exercício: 2090 − 396 (5,5 × 72) = 1694 → nunca abaixo da TMB (1743).
         let cut = try XCTUnwrap(Energy.plan(sex: .male, weightKg: 72, heightCm: 178, age: 19, activity: .moderate, goal: .loseFat))
-        XCTAssertEqual(cut.kcal, 1540)           // 2091,6 − 550
-        // Nunca abaixo do piso de segurança.
+        XCTAssertEqual(cut.kcal, 1740)
+        XCTAssertEqual(cut.protein, 130)         // 1,8 g/kg
         let low = try XCTUnwrap(Energy.plan(sex: .female, weightKg: 50, heightCm: 155, age: 40, activity: .sedentary, goal: .loseFat))
         XCTAssertGreaterThanOrEqual(low.kcal, 1200)
     }
 
-    func testDailyGoalLikeMyFitnessPal() {
-        // 91 kg, 178 cm, 22 anos, perder 0,5 kg/semana: base 2300 − 550 = 1750; com 870 kcal de exercício no dia = 2620.
+    func testDailyGoalByScience() {
+        // 91 kg, 178 cm, 22 anos, perder gordura, ~700 kcal/dia de exercício na semana:
+        // gasto 2300 + 700 = 3000; déficit 5,5 × 91 ≈ 500 (≈0,5% do peso/semana) → 2500 kcal.
         let p = Energy.plan(sex: .male, weightKg: 91, heightCm: 178, age: 22, activity: .high, goal: .loseFat)!
-        XCTAssertEqual(p.kcal, 1750)
-        let rest = Energy.dailyGoal(p, exercise: 0)
-        XCTAssertEqual(rest.kcal, 1750)
-        let day = Energy.dailyGoal(p, exercise: 870)
-        XCTAssertEqual(day.kcal, 2620)
-        // 50% carboidratos, 20% proteína, 30% gordura.
-        XCTAssertEqual(day.carbs, 328)
-        XCTAssertEqual(day.protein, 131)
-        XCTAssertEqual(day.fat, 87)
-        XCTAssertEqual(Energy.dailyGoal(p, exercise: 9000).kcal, 3250) // exercício limitado a 1500/dia
+        let week = Energy.dailyGoal(p, weightKg: 91, avgExercise: 700)
+        XCTAssertEqual(week.kcal, 2500)
+        XCTAssertEqual(week.protein, 164)        // 1,8 g/kg
+        XCTAssertEqual(week.fat, 73)             // 0,8 g/kg
+        XCTAssertEqual(week.carbs, 297)          // ≈ 3,3 g/kg, faixa de treino moderado (3–5 g/kg)
+        // Semana sem exercício: não fica abaixo da TMB (1918).
+        XCTAssertEqual(Energy.dailyGoal(p, weightKg: 91, avgExercise: 0).kcal, 1920)
+        // Déficit nunca passa de 750 kcal.
+        let big = NutritionPlanData(bmr: 2200, tdee: 2640, kcal: 0, protein: 0, fat: 0, carbs: 0, goal: .loseFat)
+        XCTAssertEqual(Energy.dailyGoal(big, weightKg: 150, avgExercise: 800).kcal, 2690)
     }
 }

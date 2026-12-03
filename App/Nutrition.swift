@@ -23,7 +23,7 @@ struct Nutrition:View {
                         TextField("Energia em kcal",text:$goal).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
                         Button("Salvar meta fixa"){if let value=Int(goal),(1...100000).contains(value){store.save{$0.kcalGoal=Double(value);$0.kcalManual=true};if store.issue==nil{tab="Hoje"}}}.disabled(!(1...100000).contains(Int(goal) ?? 0))
                         if store.db.kcalManual == true { Button("Voltar para a meta automática"){store.save{$0.kcalManual=nil};tab="Hoje"}.font(.subheadline) }
-                        Text("Automática, como no MyFitnessPal: gasto sem exercício − 550 kcal (perder 0,5 kg por semana) + as calorias do exercício que você fizer no dia. Macros: 50% carboidratos, 20% proteína, 30% gordura.").font(.caption).foregroundStyle(muted)
+                        Text("Automática: seu gasto sem exercício + a média de exercício dos últimos 7 dias, com déficit de ≈ 0,5% do peso por semana (nunca abaixo do metabolismo basal). Proteína 1,8 g/kg, gordura 0,8 g/kg e o resto em carboidrato — recomendações do ACSM para quem treina.").font(.caption).foregroundStyle(muted)
                     }.panel()
                 } else{
                     if tab=="Histórico"{DatePicker("Dia",selection:$date,in:...Date.now,displayedComponents:.date)}
@@ -40,7 +40,7 @@ struct Nutrition:View {
                         NavigationLink{BurnHistoryView()}label:{
                             HStack(spacing:10){IconBadge(symbol:"flame.fill",tone:.rose,size:32)
                                 VStack(alignment:.leading,spacing:1){Text("Exercício de hoje: + \(burned) kcal").font(.subheadline.weight(.semibold)).foregroundStyle(ink)
-                                    Text(store.db.kcalManual == true ? "Sua meta é fixa: o exercício não muda ela." : "Já somado na meta de hoje, como no MyFitnessPal.").font(.caption).foregroundStyle(muted)}
+                                    Text(store.db.kcalManual == true ? "Sua meta é fixa: o exercício não muda ela." : "A meta usa a média de exercício da semana (fica estável todo dia).").font(.caption).foregroundStyle(muted)}
                                 Spacer();Image(systemName:"chevron.right").foregroundStyle(muted)}
                         }.buttonStyle(.plain).panel()
                     }

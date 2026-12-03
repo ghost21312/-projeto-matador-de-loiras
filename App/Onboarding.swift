@@ -274,7 +274,7 @@ struct Onboarding: View {
                        value: plan.kcal + kcalAdjust, unit: "kcal/dia", detail: plan.goal.label, highlight: true)
             Stepper("Ajustar meta: \(kcalAdjust >= 0 ? "+" : "")\(kcalAdjust) kcal", value: $kcalAdjust, in: -300...300, step: 50).font(.subheadline).panel()
             HStack(spacing: 10) { macro("Proteína", plan.protein, .green); macro("Carbo", plan.carbs, .lilac); macro("Gordura", plan.fat, .sand) }
-            Text("Fontes: TMB por Mifflin–St Jeor (Mifflin et al., 1990), a mais precisa para adultos segundo Frankenfield et al. (2005). Proteína 1,6–2,2 g/kg (Morton et al., 2018). Déficit de 600 kcal sobre o gasto sem exercício (≈0,5 kg/semana; NIH) e superávit moderado no ganho de massa (Iraki et al., 2019). O exercício não entra na meta: é gasto extra. São estimativas: acompanhe o peso por 2–3 semanas e ajuste.")
+            Text("Fontes: TMB por Mifflin–St Jeor (Mifflin et al., 1990; Frankenfield et al., 2005). A meta soma sua média de exercício da semana e tira ≈ 0,5% do peso por semana, nunca abaixo do metabolismo basal (Helms et al., 2014; Garthe et al., 2011). Proteína 1,8 g/kg em déficit (Morton et al., 2018), gordura 0,8 g/kg e o resto em carboidrato (ACSM, Thomas et al., 2016). São estimativas: acompanhe o peso por 2–3 semanas e ajuste.")
                 .font(.caption2).foregroundStyle(muted)
         }
     }
