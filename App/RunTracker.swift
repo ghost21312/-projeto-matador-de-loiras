@@ -353,6 +353,7 @@ struct RunSummary: View {
     @Environment(\.dismiss) var dismiss
     var run: RunRecord
     @State private var shareImage: SharedImage?
+    @State private var sticker: SharedImage?
     var coordinates: [CLLocationCoordinate2D] { run.points.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) } }
     var body: some View {
         NavigationStack {
@@ -390,6 +391,9 @@ struct RunSummary: View {
                         store.save { db in if let i = db.runs?.firstIndex(where: { $0.id == run.id }) { db.runs?[i].tracks = list } }
                     }
                     SendRunToFriend(run: run)
+                    Button { sticker = Sticker.run(run).map { SharedImage(image: $0) } } label: {
+                        Label("Adesivo sem fundo para o Story", systemImage: "sparkles.rectangle.stack")
+                    }.buttonStyle(SoftButtonStyle())
                     Button { Task { shareImage = await RunShareImage.make(run) } } label: {
                         Label("Compartilhar imagem do percurso", systemImage: "square.and.arrow.up")
                     }.buttonStyle(SoftButtonStyle())
@@ -399,6 +403,7 @@ struct RunSummary: View {
             .background(paper).navigationTitle("Corrida").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Fechar") { dismiss() } }
             .sheet(item: $shareImage) { ShareSheet(items: [$0.image]) }
+            .sheet(item: $sticker) { StickerSheet(image: $0.image, name: "corrida-medellin") }
         }
     }
     private func tile(_ value: String, _ title: String) -> some View {

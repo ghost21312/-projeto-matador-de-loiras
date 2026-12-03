@@ -118,6 +118,7 @@ struct Settings: View {
                 NavigationLink{CloudAccountView()}label:{LabeledContent{Text(CloudAccount.shared.signedIn ? "@"+CloudAccount.shared.username : "Criar")}label:{Label("Conta e backup na nuvem",systemImage:"person.crop.circle.badge.checkmark")}}
                 NavigationLink{IntegrationsView()}label:{Label("Integrações",systemImage:"square.grid.2x2")}
                 NavigationLink{BackupView()}label:{Label("Backup em arquivo",systemImage:"externaldrive")}
+                CSVExportButton()
                 Button{redo=true}label:{Label("Refazer configuração inicial",systemImage:"arrow.counterclockwise")}
                 if FileManager.default.fileExists(atPath:store.url.path) { ShareLink(item:store.url){Label("Exportar dados pessoais",systemImage:"square.and.arrow.up")} }
             }

@@ -42,8 +42,10 @@ struct TrainingHome: View {
                     }.buttonStyle(PressScale()).transition(.move(edge: .top).combined(with: .opacity))
                 }
                 runCard
+                RunStatsCard()
                 AssistantButton(title: "Montar meu treino falando ou escrevendo", start: "Quero montar meu treino personalizado")
                 routines
+                GymToolsCard()
                 WeeklyBurnCard()
                 LoadsCard(workouts: data.workouts)
                 GroupPlansCard()
@@ -504,6 +506,7 @@ struct WorkoutSummary: View {
     var workout: Workout
     @State private var appeared = false
     @State private var confirmDelete = false
+    @State private var sticker: SharedImage?
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -516,6 +519,9 @@ struct WorkoutSummary: View {
                         metric("\(workout.doneSets)", "Séries")
                         metric("\(Int(workout.volume)) kg", "Volume")
                     }.panel()
+                    Button { sticker = Sticker.workout(workout).map { SharedImage(image: $0) } } label: {
+                        Label("Adesivo sem fundo para o Story", systemImage: "sparkles.rectangle.stack").frame(maxWidth: .infinity)
+                    }.buttonStyle(SoftButtonStyle())
                     VStack(alignment: .leading, spacing: 8) {
                         if let kcal = workout.kcal {
                             Text("≈ \(kcal) kcal").font(.system(.largeTitle, design: .rounded).bold()).foregroundStyle(ink).contentTransition(.numericText())
@@ -550,6 +556,7 @@ struct WorkoutSummary: View {
             .confirmationDialog("Excluir este treino do histórico?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Excluir treino", role: .destructive) { store.save { $0.training?.workouts.removeAll { $0.id == workout.id } }; dismiss() }
             }
+            .sheet(item: $sticker) { StickerSheet(image: $0.image, name: "treino-medellin") }
             .onAppear { withAnimation(.spring(duration: 0.6, bounce: 0.45).delay(0.15)) { appeared = true } }
             .sensoryFeedback(.success, trigger: appeared)
         }

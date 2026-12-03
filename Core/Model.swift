@@ -105,6 +105,10 @@ struct Database: Codable {
     var extras: [ExtraActivity]?
     /// Check-ins com o assistente: como a pessoa está se sentindo ao longo do tempo.
     var checkins: [CheckIn]?
+    /// Jejuns intermitentes (o último sem fim é o atual).
+    var fasts: [FastingSession]?
+    /// Meta semanal de corrida (km).
+    var weeklyRunKm: Double?
     /// Metas de nutrição calculadas no onboarding (kcal e macros).
     var nutritionPlan: NutritionPlanData?
     var focusSessions: [FocusSession]?

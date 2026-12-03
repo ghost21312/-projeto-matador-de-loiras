@@ -49,6 +49,7 @@ struct Nutrition:View {
                         }.buttonStyle(.plain).panel()
                     }
                     HStack{macro("Proteínas",total(\.protein),accent,dayGoal?.protein);macro("Carboidratos",total(\.carbs),Tone.lilac.ink,dayGoal?.carbs);macro("Gorduras",total(\.fat),Tone.sand.ink,dayGoal?.fat)}
+                    if tab=="Hoje" { FastingCard() }
                     VStack(spacing:0){ForEach(groups,id:\.self){group in
                         let items=meals.filter{$0.group==group}
                         HStack{
