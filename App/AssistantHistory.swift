@@ -44,11 +44,19 @@ enum AssistantHistory {
                 parts.append("comeu \(kcal) kcal" + (goal.map { " (meta \($0))" } ?? ""))
             }
             for w in (db.watchWorkouts ?? []).filter({ cal.isDate($0.start, inSameDayAs: d) }) {
-                parts.append("relógio: \(w.kind) às \(hm.string(from: w.start)), \(w.minutes) min" + (w.kcal.map { ", \($0) kcal" } ?? "") + (w.avgHeartRate.map { ", FC média \($0)" } ?? ""))
+                var t: String = "relógio: " + w.kind + " às " + hm.string(from: w.start) + ", \(w.minutes) min"
+                if let k = w.kcal { t += ", \(k) kcal" }
+                if let hr = w.avgHeartRate { t += ", FC média \(hr)" }
+                parts.append(t)
             }
-            let dayKey = { let k = DateFormatter(); k.locale = Locale(identifier: "en_US_POSIX"); k.dateFormat = "yyyy-MM-dd"; return k.string(from: d) }()
+            let keyFormat = DateFormatter(); keyFormat.locale = Locale(identifier: "en_US_POSIX"); keyFormat.dateFormat = "yyyy-MM-dd"
+            let dayKey: String = keyFormat.string(from: d)
             if let n = db.sleepNights?.first(where: { $0.day == dayKey }) {
-                parts.append("sono (relógio): dormiu \(hm.string(from: n.bed)), acordou \(hm.string(from: n.wake)), \(n.asleep / 60)h\(String(format: "%02d", n.asleep % 60)) dormindo" + (n.deep.map { ", profundo \($0) min" } ?? "") + (n.rem.map { ", REM \($0) min" } ?? ""))
+                var t: String = "sono (relógio): dormiu " + hm.string(from: n.bed) + ", acordou " + hm.string(from: n.wake)
+                t += ", " + HealthCard.hours(n.asleep) + " dormindo"
+                if let deep = n.deep { t += ", profundo \(deep) min" }
+                if let rem = n.rem { t += ", REM \(rem) min" }
+                parts.append(t)
             }
             let extras = (db.extras ?? []).filter { cal.isDate($0.date, inSameDayAs: d) }.map { "\($0.title) \($0.minutes) min" }
             if !extras.isEmpty { parts.append("extras: " + extras.joined(separator: ", ")) }
