@@ -193,7 +193,10 @@ enum AssistantEdits {
             var d = db.day(day)
             if !d.plan.contains(where: { $0.id == h.id }) { d.plan.append(h) }
             if o.op == "check_habit" {
-                d.entries.append(Entry(habit: h.id, time: day, quantity: max(1, min(o.goal ?? 1, 1000))))
+                // Hora real em que fez (ex.: "almocei às 11:07"), não a prevista na agenda.
+                var at = cal.isDateInToday(day) ? Date.now : day
+                if let m = o.start, let t = cal.date(byAdding: .minute, value: m, to: cal.startOfDay(for: day)), t <= .now { at = t }
+                d.entries.append(Entry(habit: h.id, time: at, quantity: max(1, min(o.goal ?? 1, 1000)), loggedAt: .now))
             } else if let i = d.entries.lastIndex(where: { $0.habit == h.id }) {
                 d.entries.remove(at: i)
             }

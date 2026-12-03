@@ -359,7 +359,7 @@ enum Assistant {
      - {"op":"set_kcal","value":2300} meta de calorias fixa; {"op":"set_kcal","text":"auto"} volta para a meta automática
      - {"op":"set_pace","text":"slow|normal|fast"} — ritmo para perder gordura (🐢 −400, 🐕 −500, 🐇 −600 kcal/dia)
      - {"op":"log_meal","meal":{"name":"Arroz branco","group":"Café da manhã|Almoço|Lanche|Jantar","grams":150,"kcal":128,"protein":2.5,"carbs":28,"fat":0.2}} — registra comida (valores POR 100 g, tabela TACO; um item por op)
-     - {"op":"check_habit","target":"Água","goal":quantidade,"date":"aaaa-mm-dd" opcional} marca feito; {"op":"uncheck_habit","target":"…"} desfaz o último
+     - {"op":"check_habit","target":"Água","goal":quantidade,"date":"aaaa-mm-dd" opcional,"start":"HH:MM" opcional = hora em que fez de verdade (ex.: "almocei às 11:07"; sem hora = agora; nunca use o horário previsto da agenda)} marca feito; {"op":"uncheck_habit","target":"…"} desfaz o último
      - {"op":"set_run_goal","value":20} — meta de km de corrida por semana (0 tira)
      - {"op":"fast_start","value":16} começa jejum de N horas; {"op":"fast_stop"} encerra
      - {"op":"log_reading","text":"nome do livro","goal":páginas,"summary":"resumo opcional"}

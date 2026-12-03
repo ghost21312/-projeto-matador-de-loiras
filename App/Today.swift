@@ -13,6 +13,8 @@ struct Today: View {
     @State private var reviewing=false
     @ObservedObject private var router=AppRouter.shared
     @AppStorage("mdl.eventsDone") private var eventsDone=""
+    /// Hora em que cada compromisso foi marcado como feito ("marca=HH:MM|...").
+    @AppStorage("mdl.eventsDoneAt") private var eventsDoneAt=""
     @AppStorage("mdl.calendarAsked") private var calendarAsked=false
     @State private var removing:Habit?
     @State private var removingEvent:(id:String,title:String,start:Int)?
@@ -56,6 +58,14 @@ struct Today: View {
         let list=eventsDone.split(separator:"|")
         return list.contains{$0==Substring(key+Self.doneKey(e.title,e.start))} || list.contains{$0==Substring(key+e.id)}
     }
+    func eventDoneAt(_ e:(id:String,title:String,start:Int))->String? {
+        let mark=key+Self.doneKey(e.title,e.start)+"="
+        guard let hit=eventsDoneAt.split(separator:"|").first(where:{$0.hasPrefix(mark)}) else { return nil }
+        let clock=String(hit.dropFirst(mark.count)), parts=clock.split(separator:":").compactMap{Int($0)}
+        guard parts.count==2 else { return nil }
+        let diff=parts[0]*60+parts[1]-e.start
+        return "Feito às "+clock+(abs(diff)>=5 ? " ("+Self.gap(abs(diff))+(diff<0 ? " antes)" : " depois)") : "")
+    }
     private func eventRow(_ e:(id:String,title:String,start:Int))->some View {
         let done=eventDone(e)
         return HStack(spacing:14){
@@ -63,12 +73,19 @@ struct Today: View {
             VStack(alignment:.leading,spacing:4){
                 Text(e.title).font(.headline).foregroundStyle(ink)
                 Text(String(format:"%02d:%02d",e.start/60,e.start%60)+" · compromisso").font(.subheadline).foregroundStyle(muted)
+                if done, let at=eventDoneAt(e) { Label(at,systemImage:"clock.badge.checkmark").font(.caption.weight(.medium)).foregroundStyle(accentInk) }
             }
             Spacer()
             Button{
                 var list=eventsDone.split(separator:"|").map(String.init).filter{!$0.isEmpty}
                 let mark=key+Self.doneKey(e.title,e.start)
-                if done { list.removeAll{$0==mark || $0==key+e.id} } else { list.append(mark) }
+                var times=eventsDoneAt.split(separator:"|").map(String.init).filter{!$0.isEmpty && !$0.hasPrefix(mark+"=")}
+                if done { list.removeAll{$0==mark || $0==key+e.id} } else {
+                    list.append(mark)
+                    let c=Calendar.current.dateComponents([.hour,.minute],from:.now)
+                    if Calendar.current.isDateInToday(date) { times.append(mark+"="+String(format:"%02d:%02d",c.hour ?? 0,c.minute ?? 0)) }
+                }
+                eventsDoneAt=times.suffix(200).joined(separator:"|")
                 withAnimation(.spring(duration:0.3)){eventsDone=list.suffix(200).joined(separator:"|")}
                 store.replan(immediately:true)   // tira os avisos do que já foi feito
             }label:{
@@ -124,6 +141,31 @@ struct Today: View {
         }
         return nil
     }
+    /// Horário previsto do n-ésimo registro (refeições: 1º registro = 1ª refeição da agenda, e assim por diante).
+    func plannedSlot(_ h:Habit,index:Int)->Slot? {
+        let role=FoodSearch.normalize(h.role)
+        guard role.contains("aliment") || role.contains("refei") else { return relatedSlot(h) }
+        let today=store.db.slots.filter{$0.applies(date)}.sorted{$0.start<$1.start}
+        let meals=Set((store.db.lifePlan?.meals ?? []).map{FoodSearch.normalize($0.title)})
+        let mealWords=["cafe da manha","almoco","jantar","lanche"]
+        let mealSlots=today.filter{slot in let t=FoodSearch.normalize(slot.title); return meals.contains(t) || mealWords.contains{word in t.contains(word)}}
+        return mealSlots.indices.contains(index) ? mealSlots[index] : nil
+    }
+    /// "Feito às 11:07 · previsto 12:00 (53 min antes)": a hora em que a pessoa fez de verdade.
+    func doneText(_ h:Habit)->String? {
+        let entries=d.entries.filter{$0.habit==h.id}.sorted{$0.time<$1.time}
+        guard !h.limit, h.role != "Água", let last=entries.last else { return nil }
+        let cal=Calendar.current
+        let minute=cal.component(.hour,from:last.time)*60+cal.component(.minute,from:last.time)
+        var text="Feito às "+String(format:"%02d:%02d",minute/60,minute%60)
+        if let slot=plannedSlot(h,index:entries.count-1) {
+            let diff=minute-slot.start
+            text+=" · previsto "+slot.clock
+            if abs(diff)>=5 { text+=" ("+Self.gap(abs(diff))+(diff<0 ? " antes)" : " depois)") }
+        }
+        return text
+    }
+    static func gap(_ m:Int)->String { m<60 ? "\(m) min" : (m%60==0 ? "\(m/60) h" : "\(m/60) h \(m%60) min") }
     /// Quanto o hábito vale no dia (regras da competição).
     func worth(_ h:Habit)->Int {
         let rules=ScoreRules.competition
@@ -172,6 +214,7 @@ struct Today: View {
                     if let n=h.perWeek { Text("\(store.db.weekCount(h,on:date))/\(n) na semana").contentTransition(.numericText()) }
                     else { Text("\(d.count(h))/\(d.target(h)) \(h.unit)").contentTransition(.numericText()) }
                 }.font(.subheadline).foregroundStyle(muted)
+                if let t=doneText(h) { Label(t,systemImage:"clock.badge.checkmark").font(.caption.weight(.medium)).foregroundStyle(accentInk) }
                 if !h.limit { Text("vale \(worth(h)) pts").font(.caption2.weight(.semibold)).foregroundStyle(accentInk.opacity(0.8)) }
                 if h.role=="Água" || h.limit{
                     let records=d.entries.filter{$0.habit==h.id}
