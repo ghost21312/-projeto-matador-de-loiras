@@ -155,10 +155,10 @@ final class DailyFlow: XCTestCase {
         tour()
     }
 
-    /// Abas da barra própria (Início, Agenda, Treino, Nutrição).
+    /// Abas da barra nativa (Início, Agenda, Treino, Nutrição).
     func tab(_ title: String) {
-        let b = app.buttons["tab." + title]
-        if b.waitForExistence(timeout: 6) { b.tap() }
+        let b = app.tabBars.buttons[title]
+        if b.waitForExistence(timeout: 6) { b.tap() } else if app.buttons[title].exists { app.buttons[title].firstMatch.tap() }
     }
 
     /// Passeio pelas telas internas só para capturas (não falha se algo não abrir).

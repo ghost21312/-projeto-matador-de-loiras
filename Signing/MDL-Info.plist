@@ -3,6 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>MedellinReleaseBuild</key><string>$(CURRENT_PROJECT_VERSION)</string>
+	<!-- ProMotion: até 120 Hz; no Modo de Pouca Energia o iOS limita a 60 Hz sozinho. -->
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
 	<true/>
 	<key>UIBackgroundModes</key>

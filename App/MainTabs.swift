@@ -1,28 +1,39 @@
 import SwiftUI
+import UIKit
 
-/// Abas do app: Início e Agenda à esquerda, Treino e Nutrição à direita e o Leo (assistente) em destaque no meio.
+/// Abas nativas do iPhone (vidro no iOS 26): Início, Agenda | Leo no meio | Treino, Nutrição.
+/// Tocar no Leo abre o assistente em tela cheia e a aba anterior continua selecionada.
 /// O Grupo fica no topo do Início (troféu).
 struct MainTabs: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var router = AppRouter.shared
+    @AppStorage(LionName.key) private var lionName = "Leo"
     @State private var lionOpen = false
     @State private var groupOpen = false
     @State private var last: AppRouter.Tab = .hoje
 
-    private var selection: Binding<AppRouter.Tab> {
-        Binding(get: { [.hoje, .agenda, .treino, .nutricao].contains(router.tab) ? router.tab : last }, set: { router.tab = $0 })
-    }
-
     var body: some View {
-        TabView(selection: selection) {
-            page(.hoje) { Today() }
-            page(.agenda) { Agenda() }
-            page(.treino) { TrainingHome() }
-            page(.nutricao) { Nutrition() }
+        TabView(selection: $router.tab) {
+            NavigationStack { Today() }.legacySessionBar(store)
+                .tabItem { Label("Início", systemImage: "house") }.tag(AppRouter.Tab.hoje)
+            NavigationStack { Agenda() }.legacySessionBar(store)
+                .tabItem { Label("Agenda", systemImage: "calendar") }.tag(AppRouter.Tab.agenda)
+            Color.clear
+                .tabItem { Label { Text(lionName.isEmpty ? "Leo" : lionName) } icon: { Image(uiImage: LionGlyph.image) } }
+                .tag(AppRouter.Tab.assistente)
+                .accessibilityLabel("Falar com o \(lionName.isEmpty ? "Leo" : lionName), seu assistente")
+            NavigationStack { TrainingHome() }.legacySessionBar(store)
+                .tabItem { Label("Treino", systemImage: "dumbbell") }.tag(AppRouter.Tab.treino)
+            NavigationStack { Nutrition() }.legacySessionBar(store)
+                .tabItem { Label("Nutrição", systemImage: "fork.knife") }.tag(AppRouter.Tab.nutricao)
         }
+        .activeSessionBar(store)
+        .animation(.spring(duration: 0.35), value: ActiveSessionBar.active(store))
         .onChange(of: router.tab) { _, t in
             switch t {
-            case .assistente: lionOpen = true; router.tab = last
+            case .assistente:
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                lionOpen = true; router.tab = last
             case .grupo: groupOpen = true; router.tab = last
             default: last = t
             }
@@ -31,87 +42,48 @@ struct MainTabs: View {
         .sheet(isPresented: $groupOpen) {
             NavigationStack { GroupView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fechar") { groupOpen = false } } } }
         }
-        .animation(.spring(duration: 0.35), value: ActiveSessionBar.active(store))
-    }
-
-    private func page<C: View>(_ tab: AppRouter.Tab, @ViewBuilder _ content: () -> C) -> some View {
-        NavigationStack { content().toolbar(.hidden, for: .tabBar) }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: 6) {
-                    if ActiveSessionBar.active(store) {
-                        ActiveSessionBar().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                            .padding(.horizontal, 12)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
-                    LeoTabBar(selection: selection) { lionOpen = true }
-                }
-            }
-            .tag(tab)
     }
 }
 
-/// Barra de baixo com o botão do Leo no centro (maior, laranja e com o leão).
-struct LeoTabBar: View {
-    @Binding var selection: AppRouter.Tab
-    var openLeo: () -> Void
-    @AppStorage(LionName.key) private var name = "Leo"
-
-    var body: some View {
-        HStack(alignment: .bottom, spacing: 0) {
-            item(.hoje, "Início", "house", "house.fill")
-            item(.agenda, "Agenda", "calendar", "calendar")
-            leo
-            item(.treino, "Treino", "dumbbell", "dumbbell.fill")
-            item(.nutricao, "Nutrição", "fork.knife", "fork.knife")
-        }
-        .padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 6)
-        .background {
-            RoundedRectangle(cornerRadius: 30, style: .continuous).fill(.ultraThinMaterial)
-                .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(.white.opacity(0.25)))
-                .shadow(color: .black.opacity(0.12), radius: 14, y: 4)
-        }
-        .padding(.horizontal, 12).padding(.bottom, 2)
-    }
-
-    private func item(_ tab: AppRouter.Tab, _ title: String, _ symbol: String, _ filled: String) -> some View {
-        let on = selection == tab
-        return Button {
-            if !on { UISelectionFeedbackGenerator().selectionChanged() }
-            selection = tab
-        } label: {
-            VStack(spacing: 3) {
-                Image(systemName: on ? filled : symbol).font(.system(size: 20, weight: on ? .semibold : .regular)).frame(height: 24)
-                Text(title).font(.caption2.weight(on ? .semibold : .regular))
+/// Ícone do leão para a barra (silhueta: juba em volta, rosto vazado com olhos e focinho).
+/// Desenhado como template para ganhar a cor e o vidro nativos da barra, igual aos símbolos do sistema.
+enum LionGlyph {
+    static let image: UIImage = {
+        let side: CGFloat = 26
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        let img = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { ctx in
+            let c = CGPoint(x: side / 2, y: side / 2)
+            let g = ctx.cgContext
+            UIColor.black.setFill()
+            // Juba: círculo com 12 "tufos".
+            g.fillEllipse(in: CGRect(x: c.x - 10, y: c.y - 10, width: 20, height: 20))
+            for i in 0..<12 {
+                let a = Double(i) / 12 * 2 * .pi
+                let p = CGPoint(x: c.x + 9.6 * cos(a), y: c.y + 9.6 * sin(a))
+                g.fillEllipse(in: CGRect(x: p.x - 3.2, y: p.y - 3.2, width: 6.4, height: 6.4))
             }
-            .foregroundStyle(on ? accentInk : muted)
-            .frame(maxWidth: .infinity).padding(.vertical, 4)
-            .contentShape(Rectangle())
+            // Rosto vazado.
+            g.setBlendMode(.clear)
+            g.fillEllipse(in: CGRect(x: c.x - 7.4, y: c.y - 7, width: 14.8, height: 14.4))
+            g.setBlendMode(.normal)
+            // Orelhinhas por dentro da juba, olhos e focinho.
+            g.fillEllipse(in: CGRect(x: c.x - 6.6, y: c.y - 7.2, width: 3.6, height: 3.6))
+            g.fillEllipse(in: CGRect(x: c.x + 3.0, y: c.y - 7.2, width: 3.6, height: 3.6))
+            g.fillEllipse(in: CGRect(x: c.x - 3.9, y: c.y - 1.6, width: 2.3, height: 2.6))
+            g.fillEllipse(in: CGRect(x: c.x + 1.6, y: c.y - 1.6, width: 2.3, height: 2.6))
+            let nose = UIBezierPath()
+            nose.move(to: CGPoint(x: c.x - 1.9, y: c.y + 2.0))
+            nose.addLine(to: CGPoint(x: c.x + 1.9, y: c.y + 2.0))
+            nose.addLine(to: CGPoint(x: c.x, y: c.y + 4.0))
+            nose.close(); nose.fill()
+            let mouth = UIBezierPath()
+            mouth.move(to: CGPoint(x: c.x, y: c.y + 4.0)); mouth.addLine(to: CGPoint(x: c.x, y: c.y + 4.9))
+            mouth.addQuadCurve(to: CGPoint(x: c.x - 2.2, y: c.y + 5.4), controlPoint: CGPoint(x: c.x - 1, y: c.y + 6))
+            mouth.move(to: CGPoint(x: c.x, y: c.y + 4.9))
+            mouth.addQuadCurve(to: CGPoint(x: c.x + 2.2, y: c.y + 5.4), controlPoint: CGPoint(x: c.x + 1, y: c.y + 6))
+            mouth.lineWidth = 0.9; mouth.lineCapStyle = .round; UIColor.black.setStroke(); mouth.stroke()
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityIdentifier("tab." + title)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    private var leo: some View {
-        Button {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            openLeo()
-        } label: {
-            VStack(spacing: 2) {
-                ZStack {
-                    Circle().fill(LinearGradient(colors: [Color(red: 1, green: 0.72, blue: 0.3), Color(red: 0.93, green: 0.45, blue: 0.12)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .overlay(Circle().strokeBorder(.white.opacity(0.9), lineWidth: 3))
-                        .shadow(color: .orange.opacity(0.45), radius: 10, y: 4)
-                    LionMascot(size: 46, animated: false)
-                }
-                .frame(width: 64, height: 64)
-                .offset(y: -14).padding(.bottom, -14)
-                Text(name.isEmpty ? "Leo" : name).font(.caption2.weight(.bold)).foregroundStyle(Color(red: 0.85, green: 0.4, blue: 0.08))
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(PressScale())
-        .accessibilityLabel("Falar com o \(name.isEmpty ? "Leo" : name), seu assistente")
-    }
+        return img.withRenderingMode(.alwaysTemplate)
+    }()
 }
