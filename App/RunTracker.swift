@@ -17,6 +17,14 @@ import MapKit
     private var previewing = false
     private var lastLive = Date.distantPast
     private var announcedKm = 0
+    /// Treino do plano escolhido para a próxima corrida (o botão de começar vira "treino guiado").
+    @Published var planned: RunCoach.Session?
+    /// Treino guiado em andamento: etapa atual e onde ela começou.
+    struct Guide: Equatable { var session: RunCoach.Session; var index = 0; var startDistance = 0.0; var startTime = 0.0; var finished = false }
+    @Published private(set) var guide: Guide?
+    /// Dia do plano concluído pela última corrida guiada (marcado ao salvar).
+    var completedPlanKey: String?
+    private var lastPaceCue = Date.distantPast
     private var pausedTotal = 0.0
     private var pausedAt: Date?
     private var lastSaved = Date.distantPast
@@ -143,6 +151,68 @@ import MapKit
         saveDraft()
         mapFile = nil; mapThumbnail = nil; lastMap = .distantPast; lastMapDistance = 0
         if let start { LiveSession.startRun(liveState(), startedAt: start) }
+        if let session = planned, !session.segments.isEmpty {
+            guide = Guide(session: session)
+            completedPlanKey = nil
+            lastPaceCue = .now
+            CoachVoice.shared.say("Treino de hoje: \(session.title). " + Self.cue(session.segments[0]))
+        }
+        planned = nil
+    }
+    /// Frase falada no começo de cada etapa.
+    static func cue(_ s: RunCoach.Segment) -> String {
+        var amount = ""
+        if let m = s.meters { amount = m >= 1000 ? (m.truncatingRemainder(dividingBy: 1000) == 0 ? "\(Int(m / 1000)) quilômetro\(m >= 2000 ? "s" : "")" : String(format: "%.1f", m / 1000).replacingOccurrences(of: ".", with: ",") + " quilômetros") : "\(Int(m)) metros" }
+        else if let t = s.seconds { amount = t >= 60 ? "\(Int(t / 60)) minuto\(t >= 120 ? "s" : "")" + (Int(t) % 60 > 0 ? " e \(Int(t) % 60) segundos" : "") : "\(Int(t)) segundos" }
+        let pace = s.pace.map { p -> String in let v = Int(p.rounded()); return ", ritmo \(v / 60) e \(String(format: "%02d", v % 60)) por quilômetro" } ?? ""
+        switch s.part {
+        case .walk: return "Caminhada: \(amount)."
+        case .recover: return "Recupera: \(amount) andando ou trotando."
+        case .work: return "Agora forte: \(amount)\(pace)."
+        case .warmup: return "Aquecimento: \(amount) leve\(pace)."
+        case .cooldown: return "Desaquecimento: \(amount) bem leve."
+        case .steady: return "Corrida: \(amount)\(pace)."
+        }
+    }
+    /// Quanto falta na etapa atual (texto curto para a tela).
+    func guideRemaining(at now: Date = .now) -> String? {
+        guard let g = guide, !g.finished, g.index < g.session.segments.count else { return nil }
+        let seg = g.session.segments[g.index]
+        if let m = seg.meters { let left = max(0, m - (distance - g.startDistance)); return left >= 1000 ? String(format: "%.2f km", left / 1000).replacingOccurrences(of: ".", with: ",") : "\(Int(left)) m" }
+        if let t = seg.seconds { return RunMath.clock(max(0, t - (elapsed(at: now) - g.startTime))) }
+        return nil
+    }
+    /// Avança as etapas do treino guiado (chamado a cada posição do GPS e a cada segundo na tela).
+    func tickGuide(now: Date = .now) {
+        guard state == .running, var g = guide, !g.finished, g.index < g.session.segments.count else { return }
+        let seg = g.session.segments[g.index]
+        let doneSeg: Bool = {
+            if let m = seg.meters { return distance - g.startDistance >= m }
+            if let t = seg.seconds { return elapsed(at: now) - g.startTime >= t }
+            return true
+        }()
+        if doneSeg {
+            g.index += 1; g.startDistance = distance; g.startTime = elapsed(at: now)
+            if g.index >= g.session.segments.count {
+                g.finished = true
+                completedPlanKey = g.session.key
+                CoachVoice.shared.say("Treino concluído! Mandou bem. Pode encerrar quando quiser.")
+                if LiveSession.runActivity != nil { pushLive(alert: "Treino concluído 🎉") }
+            } else {
+                let next = g.session.segments[g.index]
+                CoachVoice.shared.say(Self.cue(next))
+                if LiveSession.runActivity != nil { pushLive(alert: next.label + (next.pace.map { " · " + RunCoach.clock($0) + "/km" } ?? "")) }
+            }
+            lastPaceCue = .now
+            guide = g
+            return
+        }
+        // Dica de ritmo a cada ~75 s nas etapas com alvo (fora do aquecimento).
+        if let target = seg.pace, seg.part != .warmup, now.timeIntervalSince(lastPaceCue) > 75, let pace = currentPace {
+            lastPaceCue = now
+            if pace > target * 1.08 { CoachVoice.shared.say("Acelera um pouco. Alvo \(RunCoach.clock(target)) por quilômetro.") }
+            else if pace < target * 0.92 { CoachVoice.shared.say("Segura, tá rápido demais. Alvo \(RunCoach.clock(target)).") }
+        }
     }
     func pause() {
         guard state == .running else { return }
@@ -174,6 +244,7 @@ import MapKit
         Task { await SocialStore.shared.endLive() }
         previewing = false
         state = .idle; start = nil; points = []; distance = 0; pausedTotal = 0; pausedAt = nil
+        guide = nil
         try? FileManager.default.removeItem(at: Self.draftURL)
     }
 
@@ -195,6 +266,7 @@ import MapKit
             }
             if Date.now.timeIntervalSince(self.lastSaved) > 15 { self.saveDraft() }
             self.announceKm()
+            self.tickGuide()
             if Date.now.timeIntervalSince(self.lastLive) > 10 { self.pushLive() }
         }
     }
@@ -286,7 +358,9 @@ struct RunView: View {
                             metric(RunMath.pace(tracker.distance > 50 ? tracker.elapsed(at: ctx.date) / (tracker.distance / 1000) : nil), "média /km")
                         }
                         LiveRunMode(points: tracker.points)
+                        if tracker.guide != nil { guideBanner(ctx.date) }
                     }
+                    .onChange(of: Int(ctx.date.timeIntervalSince1970)) { _, _ in tracker.tickGuide(now: ctx.date) }
                 }
                 if !social.live.isEmpty { groupPanel }
                 if tracker.state != .idle, LiveSession.runActivity == nil, LivePrefs.run, let why = LiveSession.blocker { LiveBlockerNote(text: why) }
@@ -295,7 +369,14 @@ struct RunView: View {
                 HStack(spacing: 12) {
                     switch tracker.state {
                     case .idle:
-                        Button("Começar corrida") { tracker.begin() }.buttonStyle(SoftButtonStyle())
+                        if let p = tracker.planned {
+                            VStack(spacing: 8) {
+                                Button { tracker.begin() } label: { Label("Começar: \(p.title)", systemImage: p.kind.symbol) }.buttonStyle(SoftButtonStyle())
+                                Button("Correr livre (sem o treino)") { tracker.planned = nil }.font(.footnote).foregroundStyle(muted)
+                            }
+                        } else {
+                            Button("Começar corrida") { tracker.begin() }.buttonStyle(SoftButtonStyle())
+                        }
                     case .running:
                         Button("Pausar") { tracker.pause() }.buttonStyle(SoftButtonStyle(prominent: false))
                         Button("Encerrar") { confirmEnd = true }.buttonStyle(SoftButtonStyle())
@@ -317,6 +398,32 @@ struct RunView: View {
         .confirmationDialog("Encerrar a corrida?", isPresented: $confirmEnd, titleVisibility: .visible) {
             Button("Salvar corrida") { onClose(tracker.finish(weightKg: Double(store.db.profile.weight.replacingOccurrences(of: ",", with: ".")))) }
             Button("Descartar", role: .destructive) { tracker.discard(); onClose(nil) }
+        }
+    }
+    /// Etapa atual do treino guiado: o que fazer, ritmo alvo e quanto falta.
+    @ViewBuilder private func guideBanner(_ now: Date) -> some View {
+        if let g = tracker.guide {
+            let segs = g.session.segments
+            HStack(spacing: 12) {
+                if g.finished {
+                    Image(systemName: "checkmark.seal.fill").font(.title2).foregroundStyle(accentInk)
+                    Text("Treino concluído! Encerre quando quiser.").font(.subheadline.weight(.semibold)).foregroundStyle(ink)
+                } else if g.index < segs.count {
+                    let seg = segs[g.index]
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Etapa \(g.index + 1) de \(segs.count)").font(.caption2.weight(.semibold)).foregroundStyle(muted)
+                        Text(seg.label).font(.headline).foregroundStyle(seg.part == .work ? Color(red: 0.93, green: 0.35, blue: 0.12) : ink)
+                        if let p = seg.pace { Text("alvo \(RunCoach.clock(p))/km").font(.caption.monospacedDigit()).foregroundStyle(muted) }
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(tracker.guideRemaining(at: now) ?? "").font(.title3.weight(.bold).monospacedDigit()).foregroundStyle(ink).contentTransition(.numericText())
+                        Text("faltam").font(.caption2).foregroundStyle(muted)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12).background(paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
     /// Métricas do grupo: cada pessoa e o ritmo médio do grupo.
@@ -419,6 +526,13 @@ extension Store {
     func saveRun(_ run: RunRecord) {
         save { db in
             db.runs = (db.runs ?? []) + [run]
+            // Treino guiado do plano concluído: marca o dia.
+            if let key = RunTracker.shared.completedPlanKey, db.runCoach != nil {
+                var done = db.runCoach?.done ?? [:]; done[key] = run.id; db.runCoach?.done = done
+                RunTracker.shared.completedPlanKey = nil
+            }
+            // Corrida mais rápida que o 5 km salvo: atualiza os ritmos do plano.
+            if let plan = db.runCoach, let best = RunCoach.estimate5K([run]), best < plan.fiveK { db.runCoach?.fiveK = best }
             if let habit = db.habits.first(where: { $0.enabled && FoodSearch.normalize($0.role).contains("corr") }) {
                 let key = Database.key(run.start, .current)
                 var day = db.day(run.start)

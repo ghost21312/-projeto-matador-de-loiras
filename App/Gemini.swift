@@ -24,7 +24,7 @@ enum Gemini {
             switch self {
             case .noKey: "Informe sua chave do Gemini em Configurações → Inteligência artificial."
             case .quota: "Limite da IA atingido por agora. Tente mais tarde ou preencha os campos."
-            case .rejected(let code): code == 401 ? "Sessão do servidor expirou. Feche e abra o app." : (code == 400 || code == 403 ? "A IA recusou o pedido (chave ou modelo). Avise no grupo." : "A IA respondeu com erro \(code).")
+            case .rejected(let code): code == 401 ? "Sessão do servidor expirou. Feche e abra o app." : (code == 400 || code == 403 ? "A IA recusou o pedido. Tente reformular." : "A IA deu uma travada agora. Tente de novo em instantes.")
             case .invalid: "A IA respondeu num formato inesperado. Tente de novo."
             }
         }
@@ -32,6 +32,19 @@ enum Gemini {
 
     /// Envia a conversa e devolve o texto da resposta (pedido em JSON).
     static func generate(model: String?, system: String, turns: [Turn], images: [UIImage] = [], json: Bool = true) async throws -> String {
+        // Uma nova tentativa silenciosa antes de mostrar qualquer erro (limite por minuto, instabilidade do provedor).
+        do { return try await attempt(model: model, system: system, turns: turns, images: images, json: json) }
+        catch let f as Failure {
+            if case .rejected(let code) = f, code == 401 || code == 400 || code == 403 { throw f }
+            try? await Task.sleep(for: .seconds(2))
+            return try await attempt(model: model, system: system, turns: turns, images: images, json: json)
+        } catch is URLError {
+            try? await Task.sleep(for: .seconds(1.5))
+            return try await attempt(model: model, system: system, turns: turns, images: images, json: json)
+        }
+    }
+
+    private static func attempt(model: String?, system: String, turns: [Turn], images: [UIImage], json: Bool) async throws -> String {
         let key = key
         let name = (model?.isEmpty == false ? model! : defaultModel).addingPercentEncoding(withAllowedCharacters:.urlPathAllowed) ?? defaultModel
         var request: URLRequest

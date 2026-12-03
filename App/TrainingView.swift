@@ -41,6 +41,7 @@ struct TrainingHome: View {
                         }.panel(mint)
                     }.buttonStyle(PressScale()).transition(.move(edge: .top).combined(with: .opacity))
                 }
+                RunCoachCard(running: $running)
                 runCard
                 RunStatsCard()
                 routines
@@ -67,9 +68,9 @@ struct TrainingHome: View {
         .sheet(isPresented: $briefing) { PlanBriefView(title: data.split ?? "Meu treino", author: nil, days: TrainingPlanDays.days(store.db), routines: data.routines, onUse: nil) }
         .runLauncher($running)
         .sheet(isPresented: $groupRun) { GroupRunSheet() }
-        .onChange(of: router.openRun) { _, open in if open { running = true; router.openRun = false } }
+        .onChange(of: router.openRun) { _, open in if open { openPlannedRun(); router.openRun = false } }
         .onChange(of: router.openWorkout) { _, open in if open { if data.active != nil { live = true }; router.openWorkout = false } }
-        .onAppear { if router.openRun { running = true; router.openRun = false } }
+        .onAppear { if router.openRun { openPlannedRun(); router.openRun = false } }
         .confirmationDialog("Excluir este treino do histórico?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             Button("Excluir treino", role: .destructive) { if let w = deleting { delete(w) }; deleting = nil }
         }
@@ -77,6 +78,11 @@ struct TrainingHome: View {
     }
 
     /// Corrida com GPS (estilo Strava) e as últimas corridas.
+    /// Aberto pela notificação: já vem com o treino do plano de hoje (se houver e ainda não foi feito).
+    private func openPlannedRun() {
+        if tracker.state == .idle, let s = RunCoachToday.session(store.db), s.kind != .rest, !RunCoachToday.done(store.db, s.key) { tracker.planned = s }
+        running = true
+    }
     @ViewBuilder private var runCard: some View {
         let runs = (store.db.runs ?? []).sorted { $0.start > $1.start }
         VStack(alignment: .leading, spacing: 12) {

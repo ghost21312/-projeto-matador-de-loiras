@@ -122,7 +122,7 @@ struct TypingDots: View {
         TimelineView(.animation(minimumInterval: 1 / 20)) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
             HStack(spacing: 6) {
-                Text("🦁").font(.title3)
+                LionMascot(size: 28, animated: false)
                 ForEach(0..<3, id: \.self) { i in
                     Circle().fill(.white.opacity(0.35 + 0.45 * max(0, sin(t * 6 - Double(i) * 0.8)))).frame(width: 9, height: 9)
                 }

@@ -115,6 +115,8 @@ struct Database: Codable {
     /// Do Apple Saúde (relógio/pulseira): noites de sono e treinos que não foram feitos pelo app.
     var sleepNights: [SleepNight]?
     var watchWorkouts: [WatchWorkout]?
+    /// Plano do treinador de corrida.
+    var runCoach: RunCoachPlan?
     /// Metas de nutrição calculadas no onboarding (kcal e macros).
     var nutritionPlan: NutritionPlanData?
     var focusSessions: [FocusSession]?

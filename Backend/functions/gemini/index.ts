@@ -8,7 +8,28 @@ const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
 const KEYS = ["GEMINI_API_KEY", "GEMINI_API_KEY_2", "GEMINI_API_KEY_3"].map((k) => Deno.env.get(k) ?? "").filter((k) => k.length > 0);
 const NVIDIA = Deno.env.get("NVIDIA_API_KEY") ?? "";
 // Cada modelo tem a própria cota diária no Google: trocar de modelo também "destrava".
-const FALLBACK_MODELS = ["gemini-flash-lite-latest", "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"];
+const FALLBACK_MODELS = ["gemini-flash-lite-latest", "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-2.5-flash"];
+// Gemma (também do Google, mesma chave): cota grátis bem maior. Não aceita "systemInstruction" nem JSON forçado,
+// então a instrução vai junto da primeira mensagem.
+const GEMMA_MODELS = ["gemma-3-27b-it", "gemma-3-12b-it"];
+const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+/** Registro só técnico (modelo, código, trecho do erro do provedor) para diagnosticar falhas. Sem dados da pessoa. */
+async function log(model: string, status: number, detail: string) {
+  if (!SERVICE) return;
+  try {
+    await fetch(`${URL_BASE}/rest/v1/ai_log`, { method: "POST", headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, "Content-Type": "application/json", Prefer: "return=minimal" },
+      body: JSON.stringify({ model, status, detail: detail.slice(0, 400) }) });
+  } catch (_) { /* diagnóstico não pode derrubar a resposta */ }
+}
+function gemmaPayload(body: { systemInstruction?: Content; contents?: Content[]; generationConfig?: Record<string, unknown> }) {
+  const system = (body.systemInstruction?.parts ?? []).map((p) => p.text ?? "").join("\n");
+  const wantsJSON = body.generationConfig?.responseMimeType === "application/json";
+  const contents = structuredClone(body.contents ?? []) as Content[];
+  const first = contents.find((c) => c.role !== "model");
+  const prefix = system + (wantsJSON ? "\n\nResponda somente com JSON válido, sem texto fora do JSON e sem ```." : "");
+  if (first) first.parts = [{ text: prefix + "\n\n---\n\n" }, ...(first.parts ?? [])];
+  return { contents, generationConfig: { temperature: body.generationConfig?.temperature ?? 0.4 } };
+}
 const NVIDIA_TEXT = "meta/llama-3.3-70b-instruct";
 const NVIDIA_VISION = "meta/llama-4-maverick-17b-128e-instruct";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -66,18 +87,34 @@ Deno.serve(async (req) => {
   const payload = { systemInstruction: body.systemInstruction, contents: body.contents, generationConfig: body.generationConfig };
   const models = [asked, ...FALLBACK_MODELS.filter((m) => m !== asked)];
   let last = { status: 503, text: JSON.stringify({ error: { message: "IA indisponível." } }) };
+  let sawLimit = false;
+  const done = (r: { status: number; text: string }) => new Response(r.text, { status: r.status, headers: { "Content-Type": "application/json" } });
   // Primeiro o modelo pedido em todas as chaves, depois os modelos reserva.
   for (const model of models) {
     for (const key of KEYS) {
       last = await gemini(model, key, payload);
-      if (!retryable(last.status)) return new Response(last.text, { status: last.status, headers: { "Content-Type": "application/json" } });
+      if (!retryable(last.status)) return done(last);
+      if (last.status === 429) sawLimit = true;
+      await log(model, last.status, last.text);
+    }
+  }
+  // Gemma: mesma chave, outra cota.
+  const gp = gemmaPayload(body);
+  for (const model of GEMMA_MODELS) {
+    for (const key of KEYS) {
+      const r = await gemini(model, key, gp);
+      if (r.status === 200) return done(r);
+      if (r.status === 429) sawLimit = true;
+      await log(model, r.status, r.text);
     }
   }
   if (NVIDIA) {
     const n = await nvidia(body);
-    if (n.status === 200) return new Response(n.text, { status: 200, headers: { "Content-Type": "application/json" } });
-    console.log("nvidia", n.status, n.text.slice(0, 300));
+    if (n.status === 200) return done(n);
+    await log("nvidia", n.status, n.text);
   }
-  console.log("gemini esgotado", last.status, last.text.slice(0, 300));
-  return new Response(last.text, { status: last.status, headers: { "Content-Type": "application/json" } });
+  // Nunca devolve 404 de modelo reserva: se foi limite, o app mostra a mensagem certa.
+  if (sawLimit) return json({ error: { message: "Limite da IA atingido por agora." } }, 429);
+  if (last.status === 404) last = { status: 503, text: JSON.stringify({ error: { message: "IA indisponível." } }) };
+  return done(last);
 });

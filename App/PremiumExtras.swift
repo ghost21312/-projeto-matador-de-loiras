@@ -17,7 +17,7 @@ struct RunStatsCard: View {
                     Label("Suas corridas", systemImage: "chart.bar.xaxis").font(.headline).foregroundStyle(ink)
                     Spacer()
                     let streak = RunStats.weekStreak(runs.map(\.start), now: .now)
-                    if streak > 0 { Text("🔥 \(streak) sem.").font(.caption.weight(.bold)).foregroundStyle(Sticker.orange) }
+                    if streak > 0 { Label("\(streak) sem.", systemImage: "flame.fill").font(.caption.weight(.bold)).foregroundStyle(Sticker.orange).labelStyle(.titleAndIcon) }
                     Image(systemName: "chevron.right").foregroundStyle(muted)
                 }
                 HStack(alignment: .firstTextBaseline) {

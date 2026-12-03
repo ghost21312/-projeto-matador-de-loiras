@@ -351,7 +351,8 @@ struct WorkoutLiveActivity: Widget {
                     Group {
                         if let left = s.restPaused { Text(String(format: "%d:%02d", Int(left) / 60, Int(left) % 60)) }
                         else if let end = s.restEnd, end > .now { Text(timerInterval: Date.now...end, countsDown: true) }
-                        else { Text(s.finished ? "✓" : "\(min(s.setIndex + 1, s.setCount))/\(s.setCount)") }
+                        else if s.finished { Image(systemName: "checkmark.circle.fill") }
+                        else { Text("\(min(s.setIndex + 1, s.setCount))/\(s.setCount)") }
                     }
                     .font(.system(size: 22, weight: .bold, design: .rounded).monospacedDigit())
                     .foregroundStyle(resting(s) ? LC.islandGreen : .white)
@@ -375,7 +376,7 @@ struct WorkoutLiveActivity: Widget {
                     Text(timerInterval: Date.now...end, countsDown: true).font(.system(size: 14, weight: .semibold).monospacedDigit())
                         .foregroundStyle(LC.islandGreen).frame(width: 46).multilineTextAlignment(.trailing)
                 } else {
-                    Text(s.finished ? "✓" : "\(min(s.setIndex + 1, s.setCount))/\(s.setCount)").font(.system(size: 13, weight: .bold).monospacedDigit())
+                    (s.finished ? Text(Image(systemName: "checkmark")) : Text("\(min(s.setIndex + 1, s.setCount))/\(s.setCount)")).font(.system(size: 13, weight: .bold).monospacedDigit())
                         .foregroundStyle(.white).padding(.horizontal, 7).padding(.vertical, 2).background(LC.islandGreen.opacity(0.35), in: Capsule())
                 }
             } minimal: {

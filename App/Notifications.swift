@@ -71,6 +71,9 @@ enum NotificationTemplates {
             let routine = TrainingMath.next(db.training?.routines ?? [], after: db.training?.workouts ?? [])
             return ("academia", "Hora da academia", routine.map { "\($0.name)\($0.detail.isEmpty ? "" : " · \($0.detail)")" } ?? "Começa às \(clock).", "treino")
         case .corrida:
+            if let s = RunCoachToday.session(db, on: day), !RunCoachToday.done(db, s.key) {
+                return ("corrida", s.kind == .rest ? "Hoje é descanso da corrida" : "Hora da corrida: \(s.title)", s.kind == .rest ? s.detail : s.detail + " Toque para começar o treino guiado.", "run")
+            }
             return ("corrida", "Hora da corrida", "Toque para abrir o mapa e começar a gravar.", "run")
         case .alimentacao:
             return (lower(slot.title), "Hora do \(lower(slot.title))", "Registre sua refeição no Medellin.", "nutricao")

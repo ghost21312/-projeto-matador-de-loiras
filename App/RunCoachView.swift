@@ -1,0 +1,382 @@
+import SwiftUI
+
+/// Treinador de corrida: plano por objetivo, treino do dia guiado por voz e ajuste para quem também faz academia.
+enum RunCoachToday {
+    static let orange = Color(red: 0.98, green: 0.42, blue: 0.13)
+    /// Treino de perna no dia anterior (pelo nome da rotina ou dos grupos dos exercícios).
+    static func legsYesterday(_ db: Database, on day: Date = .now) -> Bool {
+        let cal = Calendar.current
+        guard let y = cal.date(byAdding: .day, value: -1, to: day) else { return false }
+        let words = ["perna", "leg", "inferior", "quadricep", "posterior", "gluteo"]
+        return (db.training?.workouts ?? []).contains { w in
+            guard cal.isDate(w.start, inSameDayAs: y) else { return false }
+            let t = FoodSearch.normalize(w.routine)
+            return words.contains { t.contains($0) }
+        }
+    }
+    static func fiveK(_ db: Database) -> Double {
+        guard let p = db.runCoach else { return 30 * 60 }
+        return min(p.fiveK, RunCoach.estimate5K(db.runs ?? []) ?? p.fiveK)
+    }
+    static func sessions(_ db: Database) -> [RunCoach.Session] {
+        guard let p = db.runCoach else { return [] }
+        return RunCoach.plan(p, fiveK: fiveK(db))
+    }
+    /// Treino de hoje já ajustado (perna ontem, "não estou 100%").
+    static func session(_ db: Database, on day: Date = .now) -> RunCoach.Session? {
+        guard let p = db.runCoach else { return nil }
+        let key = RunCoach.dayKey(day, .current)
+        guard let s = sessions(db).first(where: { $0.key == key }) else { return nil }
+        return RunCoach.adapt(s, legsYesterday: legsYesterday(db, on: day), notFeelingWell: (p.unwell ?? []).contains(key), fiveK: fiveK(db), goal: p.goal, weeks: p.weeks)
+    }
+    static func done(_ db: Database, _ key: String) -> Bool { db.runCoach?.done?[key] != nil }
+    static func tone(_ k: RunCoach.Kind) -> Tone {
+        switch k { case .intervals, .test: .rose; case .tempo: .sand; case .long: .lilac; case .runWalk: .green; case .easy, .recovery: .blue; case .rest: .gray }
+    }
+    /// Linha para o Leo saber do plano.
+    static func context(_ db: Database) -> String? {
+        guard let p = db.runCoach else { return nil }
+        let week = (Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: p.start), to: .now).day ?? 0) / 7 + 1
+        var t = "Plano de corrida: \(p.goal.title), semana \(min(max(1, week), p.weeks)) de \(p.weeks), 5 km em \(RunMath.clock(fiveK(db)))"
+        if let s = session(db) { t += "; hoje: \(s.title) (\(s.detail))" + (done(db, s.key) ? " — já feito" : "") } else { t += "; hoje sem corrida no plano" }
+        return t
+    }
+}
+
+/// Cartão na aba Treino: treino de corrida de hoje ou convite para montar o plano.
+struct RunCoachCard: View {
+    @EnvironmentObject var store: Store
+    @ObservedObject private var tracker = RunTracker.shared
+    @Binding var running: Bool
+    @State private var setup = false
+    @State private var planOpen = false
+
+    var body: some View {
+        Group {
+            if store.db.runCoach == nil { intro } else { today }
+        }
+        .sheet(isPresented: $setup) { RunCoachSetup().environmentObject(store) }
+        .sheet(isPresented: $planOpen) { RunPlanView(running: $running).environmentObject(store) }
+    }
+
+    private var intro: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle().fill(LinearGradient(colors: [RunCoachToday.orange, Color(red: 1, green: 0.62, blue: 0.25)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    Image(systemName: "figure.run").font(.title3.weight(.bold)).foregroundStyle(.white)
+                }.frame(width: 46, height: 46)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Treinador de corrida").font(.headline).foregroundStyle(ink)
+                    Text("Plano semanal com tiros, ritmo e longão, guiado por voz").font(.caption).foregroundStyle(muted)
+                }
+            }
+            HStack(spacing: 8) {
+                chip("5 km", "flag.checkered"); chip("10 km", "flag.checkered"); chip("21 km", "flag.checkered"); chip("Híbrido", "dumbbell")
+            }
+            Button { setup = true } label: { Label("Montar meu plano", systemImage: "sparkles") }.buttonStyle(SoftButtonStyle())
+        }.panel()
+    }
+    private func chip(_ t: String, _ s: String) -> some View {
+        Label(t, systemImage: s).font(.caption.weight(.semibold)).foregroundStyle(RunCoachToday.orange)
+            .padding(.horizontal, 10).padding(.vertical, 6).background(RunCoachToday.orange.opacity(0.1), in: Capsule())
+    }
+
+    @ViewBuilder private var today: some View {
+        let db = store.db
+        let s = RunCoachToday.session(db)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label("Corrida de hoje", systemImage: "figure.run").font(.caption.weight(.bold)).foregroundStyle(RunCoachToday.orange)
+                Spacer()
+                Button { planOpen = true } label: { Text("Ver plano").font(.caption.weight(.semibold)) }.foregroundStyle(accentInk)
+            }
+            if let s {
+                let tone = RunCoachToday.tone(s.kind)
+                HStack(alignment: .top, spacing: 14) {
+                    IconBadge(symbol: RunCoachToday.done(db, s.key) ? "checkmark" : s.kind.symbol, tone: RunCoachToday.done(db, s.key) ? .green : tone, size: 48)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(s.title).font(.title3.weight(.bold)).foregroundStyle(ink)
+                        Text(s.detail).font(.subheadline).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+                        if s.km > 0 { Text("≈ \(String(format: "%.1f", s.km).replacingOccurrences(of: ".", with: ",")) km").font(.caption.weight(.semibold)).foregroundStyle(tone.ink) }
+                    }
+                }
+                if !s.segments.isEmpty { SegmentStrip(segments: s.segments).frame(height: 26) }
+                if let note = s.note {
+                    Label(note, systemImage: "info.circle").font(.caption).foregroundStyle(Tone.sand.ink)
+                        .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(Tone.sand.fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                if RunCoachToday.done(db, s.key) {
+                    Label("Feito hoje. Boa!", systemImage: "checkmark.seal.fill").font(.subheadline.weight(.semibold)).foregroundStyle(accentInk)
+                } else if s.kind != .rest && tracker.state == .idle {
+                    HStack(spacing: 10) {
+                        Button { tracker.planned = s; running = true } label: { Label("Começar treino guiado", systemImage: "play.fill") }.buttonStyle(SoftButtonStyle())
+                        Button { toggleUnwell(s.key) } label: {
+                            Image(systemName: (db.runCoach?.unwell ?? []).contains(s.key) ? "heart.fill" : "bandage")
+                                .font(.headline).frame(width: 48, height: 48)
+                                .background(Tone.rose.fill, in: Circle()).foregroundStyle(Tone.rose.ink)
+                        }.buttonStyle(PressScale()).accessibilityLabel("Não estou 100% hoje")
+                    }
+                }
+            } else {
+                HStack(spacing: 12) {
+                    IconBadge(symbol: "bed.double.fill", tone: .gray, size: 44)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Sem corrida hoje no plano").font(.headline).foregroundStyle(ink)
+                        Text(next(db).map { "Próxima: \($0.title) · \($0.date.formatted(.dateTime.weekday(.wide)))" } ?? "Plano concluído. Monte o próximo!").font(.caption).foregroundStyle(muted)
+                    }
+                }
+            }
+        }.panel()
+    }
+    private func next(_ db: Database) -> RunCoach.Session? {
+        let today = RunCoach.dayKey(.now, .current)
+        return RunCoachToday.sessions(db).first { $0.key > today }
+    }
+    private func toggleUnwell(_ key: String) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(.spring(duration: 0.35)) {
+            store.save { db in
+                var list = db.runCoach?.unwell ?? []
+                if list.contains(key) { list.removeAll { $0 == key } } else { list.append(key) }
+                db.runCoach?.unwell = list
+            }
+        }
+    }
+}
+
+/// Barra colorida com as etapas do treino (largura proporcional à distância/tempo).
+struct SegmentStrip: View {
+    var segments: [RunCoach.Segment]
+    var body: some View {
+        GeometryReader { g in
+            let weights = segments.map { max(0.05, ($0.meters ?? (($0.seconds ?? 60) / 300 * 1000)) / 1000) }
+            let total = weights.reduce(0, +)
+            HStack(spacing: 2) {
+                ForEach(Array(segments.enumerated()), id: \.offset) { i, s in
+                    RoundedRectangle(cornerRadius: 4, style: .continuous).fill(color(s.part))
+                        .frame(width: max(3, (g.size.width - CGFloat(segments.count - 1) * 2) * weights[i] / total), height: s.part == .work ? g.size.height : g.size.height * 0.55)
+                }
+            }.frame(maxHeight: .infinity, alignment: .bottom)
+        }
+        .accessibilityHidden(true)
+    }
+    func color(_ p: RunCoach.Segment.Part) -> Color {
+        switch p {
+        case .work: RunCoachToday.orange
+        case .warmup, .cooldown: Tone.blue.ink.opacity(0.45)
+        case .recover, .walk: Color.gray.opacity(0.3)
+        case .steady: Tone.blue.ink.opacity(0.7)
+        }
+    }
+}
+
+/// Montar o plano: objetivo, semanas, dias, longão e ritmo atual.
+struct RunCoachSetup: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var goal: RunCoach.Goal = .hybrid
+    @State private var weeks = 8
+    @State private var days: Set<Int> = [2, 4, 7]
+    @State private var longDay = 7
+    @State private var minutes = 30
+    @State private var seconds = 0
+    private let names = ["", "Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Objetivo") {
+                    ForEach(RunCoach.Goal.allCases) { g in
+                        Button { withAnimation { goal = g; weeks = g.defaultWeeks } } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(g.title).foregroundStyle(ink)
+                                    Text(g.detail).font(.caption).foregroundStyle(muted)
+                                }
+                                Spacer()
+                                if goal == g { Image(systemName: "checkmark.circle.fill").foregroundStyle(RunCoachToday.orange) }
+                            }
+                        }
+                    }
+                }
+                Section {
+                    HStack(spacing: 6) {
+                        ForEach([2, 3, 4, 5, 6, 7, 1], id: \.self) { d in
+                            let on = days.contains(d)
+                            Button {
+                                withAnimation(.snappy) { if on { if days.count > 2 { days.remove(d) } } else { days.insert(d) } }
+                                if !days.contains(longDay), let l = days.sorted().last { longDay = l }
+                            } label: {
+                                Text(names[d]).font(.caption.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 10)
+                                    .background(on ? RunCoachToday.orange : Color.gray.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .foregroundStyle(on ? .white : ink)
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                    Picker("Longão", selection: $longDay) { ForEach(days.sorted(), id: \.self) { Text(names[$0]).tag($0) } }
+                    Stepper("\(weeks) semanas", value: $weeks, in: 4...20)
+                } header: { Text("Dias de corrida (\(days.count) por semana)") } footer: {
+                    Text(days.count >= 6 ? "Correndo quase todo dia: a maioria vira leve/regenerativo. Só 2 treinos fortes por semana." : "Treinos fortes ficam longe do longão e um do outro.")
+                }
+                Section {
+                    HStack {
+                        Text("Seus 5 km hoje")
+                        Spacer()
+                        Picker("min", selection: $minutes) { ForEach(15...60, id: \.self) { Text("\($0) min").tag($0) } }.labelsHidden()
+                        Picker("s", selection: $seconds) { ForEach(Array(stride(from: 0, to: 60, by: 5)), id: \.self) { Text(String(format: "%02d s", $0)).tag($0) } }.labelsHidden()
+                    }
+                    let p = RunCoach.Paces(fiveKSeconds: Double(minutes * 60 + seconds))
+                    LabeledContent("Leve", value: RunCoach.clock(p.easy) + "/km")
+                    LabeledContent("Ritmo forte", value: RunCoach.clock(p.tempo) + "/km")
+                    LabeledContent("Tiros", value: RunCoach.clock(p.interval) + "/km")
+                } header: { Text("Ritmo") } footer: {
+                    Text("Estimado pelas suas corridas recentes. Quando você correr mais rápido, os ritmos se ajustam sozinhos.")
+                }
+                Section("Academia + corrida") {
+                    Label("No dia seguinte ao treino de perna, o treino forte vira leve automaticamente.", systemImage: "dumbbell")
+                    Label("Mesmo dia: academia antes ou corrida leve, com algumas horas entre os dois.", systemImage: "clock")
+                    Label("Sentiu dor ou cansaço? Toque no curativo: o treino vira regenerativo.", systemImage: "bandage")
+                }.font(.footnote).foregroundStyle(muted)
+            }
+            .navigationTitle("Plano de corrida").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Criar") { save() }.fontWeight(.semibold) }
+            }
+            .onAppear(perform: load)
+        }
+    }
+    private func load() {
+        if let p = store.db.runCoach {
+            goal = p.goal; weeks = p.weeks; days = Set(p.runDays); longDay = p.longDay
+            minutes = Int(p.fiveK) / 60; seconds = Int(p.fiveK) % 60 / 5 * 5
+        } else if let t = RunCoach.estimate5K(store.db.runs ?? []) {
+            minutes = max(15, min(60, Int(t) / 60)); seconds = Int(t) % 60 / 5 * 5
+        }
+    }
+    private func save() {
+        let cal = Calendar.current
+        // Começa na segunda desta semana (os dias que já passaram ficam como histórico).
+        var start = cal.startOfDay(for: .now)
+        while cal.component(.weekday, from: start) != 2 { start = cal.date(byAdding: .day, value: -1, to: start) ?? start }
+        let plan = RunCoachPlan(goal: goal, start: start, weeks: weeks, runDays: days.sorted(), longDay: days.contains(longDay) ? longDay : (days.sorted().last ?? 7), fiveK: Double(minutes * 60 + seconds))
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        store.save { $0.runCoach = plan }
+        dismiss()
+    }
+}
+
+/// Plano inteiro por semana, com o status de cada treino.
+struct RunPlanView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @Binding var running: Bool
+    @State private var detail: RunCoach.Session?
+    @State private var editing = false
+    @State private var confirmDelete = false
+
+    var body: some View {
+        NavigationStack {
+            let all = RunCoachToday.sessions(store.db)
+            let weeks = Dictionary(grouping: all, by: \.week).sorted { $0.key < $1.key }
+            let today = RunCoach.dayKey(.now, .current)
+            List {
+                if let p = store.db.runCoach {
+                    Section {
+                        HStack(spacing: 14) {
+                            ProgressRing(value: Double(p.done?.count ?? 0) / Double(max(1, all.count)))
+                                .frame(width: 58, height: 58)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(p.goal.title).font(.headline).foregroundStyle(ink)
+                                Text("\(p.done?.count ?? 0) de \(all.count) treinos · 5 km em \(RunMath.clock(RunCoachToday.fiveK(store.db)))").font(.caption).foregroundStyle(muted)
+                            }
+                        }.padding(.vertical, 4)
+                    }
+                }
+                ForEach(weeks, id: \.key) { w, list in
+                    Section("Semana \(w)" + (w % 4 == 0 && w < (store.db.runCoach?.weeks ?? 0) ? " · mais leve" : "")) {
+                        ForEach(list) { s in
+                            let done = RunCoachToday.done(store.db, s.key)
+                            Button { detail = s } label: {
+                                HStack(spacing: 12) {
+                                    IconBadge(symbol: done ? "checkmark" : s.kind.symbol, tone: done ? .green : RunCoachToday.tone(s.kind), size: 36)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(s.title).font(.subheadline.weight(.semibold)).foregroundStyle(ink)
+                                        Text(s.date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))).font(.caption).foregroundStyle(muted)
+                                    }
+                                    Spacer()
+                                    if s.key == today { Text("Hoje").font(.caption2.weight(.bold)).foregroundStyle(.white).padding(.horizontal, 8).padding(.vertical, 3).background(RunCoachToday.orange, in: Capsule()) }
+                                    else if s.key < today && !done { Text("Perdido").font(.caption2).foregroundStyle(muted) }
+                                }
+                            }
+                        }
+                    }
+                }
+                Section {
+                    Button("Editar plano") { editing = true }
+                    Button("Apagar plano", role: .destructive) { confirmDelete = true }
+                }
+            }
+            .navigationTitle("Plano de corrida").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fechar") { dismiss() } } }
+            .sheet(item: $detail) { s in SessionDetail(session: s) { tracker in tracker.planned = s; dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { running = true } }.presentationDetents([.medium, .large]) }
+            .sheet(isPresented: $editing) { RunCoachSetup().environmentObject(store) }
+            .confirmationDialog("Apagar o plano de corrida?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Apagar", role: .destructive) { store.save { $0.runCoach = nil }; dismiss() }
+            } message: { Text("Suas corridas continuam salvas.") }
+        }
+    }
+}
+
+private struct ProgressRing: View {
+    var value: Double
+    var body: some View {
+        ZStack {
+            Circle().stroke(RunCoachToday.orange.opacity(0.15), lineWidth: 7)
+            Circle().trim(from: 0, to: max(0.001, min(1, value))).stroke(RunCoachToday.orange, style: StrokeStyle(lineWidth: 7, lineCap: .round)).rotationEffect(.degrees(-90))
+            Text("\(Int((value * 100).rounded()))%").font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(ink)
+        }
+    }
+}
+
+/// Etapas do treino, com ritmo alvo de cada uma.
+private struct SessionDetail: View {
+    var session: RunCoach.Session
+    var start: (RunTracker) -> Void
+    @ObservedObject private var tracker = RunTracker.shared
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(session.detail).font(.subheadline).foregroundStyle(muted)
+                        if !session.segments.isEmpty { SegmentStrip(segments: session.segments).frame(height: 24) }
+                    }.padding(.vertical, 4)
+                }
+                if !session.segments.isEmpty {
+                    Section("Etapas") {
+                        ForEach(Array(session.segments.enumerated()), id: \.offset) { _, s in
+                            HStack {
+                                Circle().fill(SegmentStrip(segments: []).color(s.part)).frame(width: 10, height: 10)
+                                Text(s.label).foregroundStyle(ink)
+                                Spacer()
+                                Text(amount(s)).foregroundStyle(muted).monospacedDigit()
+                                if let p = s.pace { Text(RunCoach.clock(p) + "/km").font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(ink).frame(width: 74, alignment: .trailing) }
+                            }
+                        }
+                    }
+                }
+                if session.kind != .rest && tracker.state == .idle && Calendar.current.isDateInToday(session.date) {
+                    Section { Button { start(tracker) } label: { Label("Começar treino guiado", systemImage: "play.fill") } }
+                }
+            }
+            .navigationTitle(session.title).navigationBarTitleDisplayMode(.inline)
+        }
+    }
+    private func amount(_ s: RunCoach.Segment) -> String {
+        if let m = s.meters { return m >= 1000 ? String(format: "%.1f km", m / 1000).replacingOccurrences(of: ".", with: ",") : "\(Int(m)) m" }
+        if let t = s.seconds { return t >= 60 ? "\(Int(t / 60)) min" + (Int(t) % 60 > 0 ? " \(Int(t) % 60) s" : "") : "\(Int(t)) s" }
+        return ""
+    }
+}

@@ -349,6 +349,7 @@ enum AssistantEdits {
         lines.append(profileLine(db))
         lines.append(nutritionLine(db))
         lines.append(socialLine())
+        if let run = RunCoachToday.context(db) { lines.append(run) }
         if let p = db.lifePlan {
             lines.append("Acordar \(clock(p.wake))" + (p.weekendWake.map { " (fim de semana \(clock($0)))" } ?? "") + "; dormir \(clock(p.sleep))" + (p.weekendSleep.map { " (fim de semana \(clock($0)))" } ?? ""))
         }
