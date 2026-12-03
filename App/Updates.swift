@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UserNotifications
 
 /// Manifesto publicado pelo CI em ghost21312/mdl-updates (arquivo version.json).
 struct UpdateManifest: Codable, Equatable {
@@ -76,6 +77,36 @@ struct RemoteConfig: Codable, Equatable {
         guard let latest, !latest.mandatory else { return }
         skipped = latest.build
         UserDefaults.standard.set(latest.build,forKey:"mdl.update.skipped")
+    }
+
+    /// "Atualização disponível": avisa uma vez por build novo (com o app fechado, pela atualização em segundo plano).
+    /// Se a pessoa não atualizar, lembra de novo no dia seguinte às 12:00.
+    func notifyIfNew(appOpen: Bool = false) {
+        guard let latest, latest.build > installedBuild else { return }
+        let d = UserDefaults.standard
+        let title = "Atualização disponível"
+        let highlight = latest.notes.first.map { " " + $0 + "." } ?? ""
+        let body = "Medellin \(latest.version) chegou.\(highlight) Toque para atualizar."
+        if d.integer(forKey: "mdl.update.notified") != latest.build {
+            d.set(latest.build, forKey: "mdl.update.notified")
+            Inbox.shared.add(id: "update.\(latest.build)", title: title, body: body, route: "updates")
+            if !appOpen {
+                let c = UNMutableNotificationContent(); c.title = title; c.body = body; c.sound = .default; c.userInfo = ["route": "updates"]
+                UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "mdl.update.\(latest.build)", content: c, trigger: nil))
+            }
+        }
+        // Lembrete para amanhã ao meio-dia (some quando instalar: o build instalado passa a ser igual).
+        let c = UNMutableNotificationContent(); c.title = "Sua atualização está esperando"; c.body = "Medellin \(latest.version): toque para instalar."; c.sound = .default; c.userInfo = ["route": "updates"]
+        var when = DateComponents(); when.hour = 12; when.minute = 0
+        if let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: .now) {
+            let day = Calendar.current.dateComponents([.year, .month, .day], from: tomorrow)
+            when.year = day.year; when.month = day.month; when.day = day.day
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "mdl.update.reminder", content: c, trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false)))
+        }
+    }
+    /// Já está na versão mais nova: tira o lembrete pendente.
+    func clearReminderIfCurrent() {
+        if let latest, latest.build <= installedBuild { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["mdl.update.reminder"]) }
     }
 
     /// Consulta silenciosa; falhas de rede não interrompem o uso do app.

@@ -127,6 +127,7 @@ import BackgroundTasks
                     photoCheckIn = store.db.first != nil && !Store.uiTesting && store.db.care.photosPending(at:.now)
                     await updates.check()
                     if updates.pending != nil { updates.presented = true }
+                    updates.notifyIfNew(appOpen: true); updates.clearReminderIfCurrent()
                     if let u = updates.pending { Inbox.shared.add(id: "update.\(u.build)", title: "Medellin \(u.version) disponível", body: u.notes.first ?? "Confira as novidades desta versão.", route: "updates") }
                     GroupService.shared.configure(updates.config)
                     GroupService.shared.scheduleSync(store.db)
@@ -157,6 +158,8 @@ import BackgroundTasks
         .backgroundTask(.appRefresh("mdl.refresh")) {
             await Task { @MainActor in
                 MDLApp.scheduleRefresh()
+                await updates.check(force: true)
+                if NotificationTemplates.allowed(.sistema) { updates.notifyIfNew() }
                 await SocialStore.shared.loadInvites()
             }.value
         }
