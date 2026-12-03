@@ -11,7 +11,28 @@ const NVIDIA = Deno.env.get("NVIDIA_API_KEY") ?? "";
 const FALLBACK_MODELS = ["gemini-flash-lite-latest", "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-2.5-flash"];
 // Gemma (também do Google, mesma chave): cota grátis bem maior. Não aceita "systemInstruction" nem JSON forçado,
 // então a instrução vai junto da primeira mensagem.
-const GEMMA_MODELS = ["gemma-3-27b-it", "gemma-3-12b-it"];
+let GEMMA_MODELS = ["gemma-3-27b-it", "gemma-3-12b-it"];
+/** Modelos que a chave pode usar de verdade (cache de 1 h por instância). Os nomes mudam com o tempo no Google. */
+let cache: { at: number; names: string[] } = { at: 0, names: [] };
+async function listModels(): Promise<string[]> {
+  if (Date.now() - cache.at < 3600_000 || KEYS.length === 0) return cache.names;
+  try {
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": KEYS[0] } });
+    if (!r.ok) return cache.names;
+    const j = await r.json();
+    const names: string[] = (j.models ?? []).filter((m: { supportedGenerationMethods?: string[] }) => (m.supportedGenerationMethods ?? []).includes("generateContent"))
+      .map((m: { name: string }) => m.name.replace(/^models\//, ""));
+    cache = { at: Date.now(), names };
+    await log("lista", 200, names.filter((n) => /flash|gemma/.test(n)).join(" "));
+    const gemma = names.filter((n) => /^gemma-/.test(n) && /it$/.test(n)).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+    if (gemma.length) GEMMA_MODELS = gemma.slice(0, 2);
+  } catch (_) { /* sem lista: usa os nomes fixos */ }
+  return cache.names;
+}
+/** Ordem dos reservas: flash-lite "latest" primeiro, depois flash; versões mais novas antes. */
+function score(m: string): number {
+  return (m.includes("lite") ? 0 : 10) + (m.includes("latest") ? 0 : 5) - (parseFloat(m.replace(/^[^0-9]*/, "")) || 0);
+}
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 /** Registro só técnico (modelo, código, trecho do erro do provedor) para diagnosticar falhas. Sem dados da pessoa. */
 async function log(model: string, status: number, detail: string) {
@@ -85,17 +106,26 @@ Deno.serve(async (req) => {
   const body = JSON.parse(text);
   const asked = typeof body.model === "string" && /^[a-z0-9.\-]{3,60}$/.test(body.model) ? body.model : FALLBACK_MODELS[0];
   const payload = { systemInstruction: body.systemInstruction, contents: body.contents, generationConfig: body.generationConfig };
-  const models = [asked, ...FALLBACK_MODELS.filter((m) => m !== asked)];
+  const available = await listModels();
+  const usable = (m: string) => available.length === 0 || available.includes(m);
+  const reserves = available.filter((m) => /flash/.test(m) && !/(image|tts|audio|live|embed|thinking|exp)/.test(m))
+    .sort((a, b) => score(a) - score(b));
+  const models = [asked, ...FALLBACK_MODELS.filter((m) => m !== asked && usable(m)), ...reserves].filter((m, i, a) => a.indexOf(m) === i).slice(0, 6);
   let last = { status: 503, text: JSON.stringify({ error: { message: "IA indisponível." } }) };
   let sawLimit = false;
   const done = (r: { status: number; text: string }) => new Response(r.text, { status: r.status, headers: { "Content-Type": "application/json" } });
   // Primeiro o modelo pedido em todas as chaves, depois os modelos reserva.
+  // "Alta demanda" (503) é passageiro: espera um pouco e tenta o mesmo modelo de novo.
   for (const model of models) {
     for (const key of KEYS) {
-      last = await gemini(model, key, payload);
-      if (!retryable(last.status)) return done(last);
-      if (last.status === 429) sawLimit = true;
-      await log(model, last.status, last.text);
+      for (let attempt = 0; attempt < (model === asked ? 3 : 1); attempt++) {
+        last = await gemini(model, key, payload);
+        if (!retryable(last.status)) return done(last);
+        if (last.status === 429) sawLimit = true;
+        await log(model, last.status, last.text);
+        if (last.status !== 503) break;
+        await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+      }
     }
   }
   // Gemma: mesma chave, outra cota.

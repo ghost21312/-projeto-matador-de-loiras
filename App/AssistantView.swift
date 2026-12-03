@@ -85,7 +85,7 @@ struct AssistantView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        Color.clear.frame(height: 120)
+                        Color.clear.frame(height: 150)
                         ForEach(messages) { m in bubble(m).id(m.id) }
                         if messages.count == 1 && !checkIn { shortcuts }
                         if thinking { TypingDots().id("thinking") }
@@ -97,10 +97,14 @@ struct AssistantView: View {
             }
             .background(Color.black.ignoresSafeArea())
             .overlay(alignment: .top) {
-                ZStack(alignment: .top) {
-                    LinearGradient(colors: [.black, .black.opacity(0.85), .clear], startPoint: .top, endPoint: .bottom).frame(height: 150).ignoresSafeArea(edges: .top).allowsHitTesting(false)
-                    LionHeader(thinking: thinking, listening: dictation.recording).padding(.top, 2)
-                }
+                // Cabeçalho com fundo próprio: as mensagens somem por baixo dele em vez de ficarem atrás do leão.
+                LionHeader(thinking: thinking, listening: dictation.recording).padding(.top, 2).padding(.bottom, 26)
+                    .frame(maxWidth: .infinity)
+                    .background {
+                        LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.74), .init(color: .black.opacity(0), location: 1)],
+                                       startPoint: .top, endPoint: .bottom)
+                            .ignoresSafeArea(edges: .top).allowsHitTesting(false)
+                    }
             }
             .safeAreaInset(edge: .bottom) { composer }
             .toolbar(.hidden, for: .navigationBar)
@@ -251,7 +255,17 @@ struct AssistantView: View {
                     store.replan(immediately: false)
                 }
             } catch {
-                messages.append(ChatMessage(mine: false, text: error.localizedDescription))
+                // Erro técnico vira fala do Leo (sem "preencha os campos" nem código de erro no chat).
+                let busy = "Eita, tô recebendo muita mensagem agora 😅 Me manda de novo daqui a uns segundos?"
+                let text: String
+                if let f = error as? Gemini.Failure {
+                    switch f {
+                    case .noKey: text = f.localizedDescription
+                    case .rejected(let code) where code == 401: text = f.localizedDescription
+                    default: text = busy
+                    }
+                } else { text = (error as? URLError) != nil ? "Parece que a internet caiu. Tenta de novo quando voltar." : busy }
+                messages.append(ChatMessage(mine: false, text: text))
             }
         }
     }
