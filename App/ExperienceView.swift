@@ -10,9 +10,9 @@ enum Credential {
     }
     static func set(_ token:String,_ service:String)->Bool{
         var q=query(service);let data=Data(token.utf8)
-        let updated=SecItemUpdate(q as CFDictionary,[kSecValueData as String:data] as CFDictionary)
+        let updated=SecItemUpdate(q as CFDictionary,[kSecValueData as String:data,kSecAttrAccessible as String:kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly] as CFDictionary)
         if updated==errSecSuccess{return true};guard updated==errSecItemNotFound else{return false}
-        q[kSecValueData as String]=data;q[kSecAttrAccessible as String]=kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        q[kSecValueData as String]=data;q[kSecAttrAccessible as String]=kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         return SecItemAdd(q as CFDictionary,nil)==errSecSuccess
     }
 }

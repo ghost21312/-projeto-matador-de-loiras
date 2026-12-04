@@ -9,9 +9,12 @@ struct GroupView: View {
     @State private var tab = "Ranking"
     @State private var posting = false
     @State private var myProfile = false
+    @State private var relogin = false
+    @ObservedObject private var account = CloudAccount.shared
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                if service.configured && account.needsRelogin { reloginCard }
                 if !service.configured { notConfigured }
                 else {
                     Picker("Grupo", selection: $tab) { Text("Ranking").tag("Ranking"); Text("Feed").tag("Feed"); Text("Descobrir").tag("Descobrir"); Text("Notícias").tag("Notícias") }.pickerStyle(.segmented)
@@ -37,6 +40,23 @@ struct GroupView: View {
         .task { service.configure(updates.config); service.scheduleSync(store.db); await service.run { try await service.refresh() } }
         .sheet(isPresented: $posting) { NewPost() }
         .sheet(isPresented: $myProfile) { if let me = service.userID { ProfileView(memberID: me) } }
+        .sheet(isPresented: $relogin, onDismiss: { Task { await service.run { try await service.refresh() } } }) {
+            NavigationStack { CloudAccountView().toolbar { Button("Fechar") { relogin = false } } }.environmentObject(store)
+        }
+    }
+
+    private var reloginCard: some View {
+        Button { relogin = true } label: {
+            HStack(spacing: 12) {
+                IconBadge(symbol: "person.crop.circle.badge.exclamationmark", tone: .rose, size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Entre de novo na sua conta").font(.headline).foregroundStyle(ink)
+                    Text("O app perdeu o login depois da atualização. Entre com @\(account.username) para ver seu grupo.").font(.caption).foregroundStyle(muted).multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").foregroundStyle(muted)
+            }
+        }.buttonStyle(.plain).panel()
     }
 
     private var notConfigured: some View {

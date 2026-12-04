@@ -18,6 +18,14 @@ import SwiftUI
     private func remember(_ user: String) {
         username = user
         UserDefaults.standard.set(user, forKey: "mdl.account.user")
+        if let id = service.userID { UserDefaults.standard.set(id, forKey: "mdl.account.uid") }
+    }
+    /// A conta existe neste aparelho, mas a sessão do servidor não é mais dela (token perdido ao reinstalar).
+    var needsRelogin: Bool {
+        guard signedIn else { return false }
+        if service.sessionExpired { return true }
+        guard let uid = UserDefaults.standard.string(forKey: "mdl.account.uid") else { return false }
+        return uid != service.userID
     }
     static func clean(_ user: String) -> String { user.trimmingCharacters(in: .whitespaces).lowercased().replacingOccurrences(of: "@", with: "") }
 
@@ -120,6 +128,14 @@ struct CloudAccountView: View {
                     LabeledContent("Último backup", value: account.lastBackup?.formatted(date: .abbreviated, time: .shortened) ?? "nunca")
                     Button { Task { await run { try await account.backupNow(); account.message = "Backup feito." } } } label: { Label("Fazer backup agora", systemImage: "icloud.and.arrow.up") }
                 } footer: { Text("O app faz backup sozinho a cada 12 horas quando você sai dele. Guardamos os 5 mais recentes.") }
+                Section {
+                    SecureField("Senha", text: $password).textContentType(.password)
+                    Button("Entrar de novo como @\(account.username)") {
+                        Task { await run { try await account.signIn(account.username, password: password); password = ""; GroupService.shared.adoptRestoredSession(); account.message = "Pronto, sessão restaurada. Grupo e ranking voltaram." } }
+                    }.disabled(password.count < 6 || account.busy)
+                } header: { Text(account.needsRelogin ? "Sessão expirada" : "Sessão") } footer: {
+                    Text(account.needsRelogin ? "Depois da atualização o app perdeu o login do servidor. Entre de novo para voltar ao seu grupo e ao ranking." : "Use se o grupo ou o ranking aparecerem vazios depois de reinstalar.")
+                }
                 Section("Restaurar") {
                     if account.backups.isEmpty { Text("Nenhum backup ainda.").foregroundStyle(.secondary) }
                     ForEach(account.backups) { b in

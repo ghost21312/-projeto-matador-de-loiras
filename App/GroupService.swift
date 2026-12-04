@@ -72,20 +72,25 @@ struct SharedPlan: Codable, Equatable, Identifiable {
     // MARK: Sessão
     func token() async throws -> String {
         if let access, access.expires > .now.addingTimeInterval(60) { return access.token }
-        let refresh = Credential.get("sb.refresh")
-        let body: [String: Any]
-        let path: String
-        if !refresh.isEmpty { path = "auth/v1/token?grant_type=refresh_token"; body = ["refresh_token": refresh] }
-        else { path = "auth/v1/signup"; body = ["data": [String: String]()] }
-        do {
-            let data = try await raw(path, method: "POST", json: body, auth: false)
-            return try storeSession(data)
-        } catch where !refresh.isEmpty {
-            _ = Credential.set("", "sb.refresh")
+        let refresh = SessionStore.refresh
+        // Já existe um usuário neste aparelho: nunca cria outro sozinho (isso tirava a pessoa do grupo).
+        // Sem o token (app reassinado, chaveiro trancado), pede para entrar de novo.
+        if refresh.isEmpty, userID != nil { throw Failure.server(401, "Sua sessão expirou. Entre na sua conta em Configurações → Conta.") }
+        if refresh.isEmpty {
             let data = try await raw("auth/v1/signup", method: "POST", json: ["data": [String: String]()], auth: false)
             return try storeSession(data)
         }
+        do {
+            let data = try await raw("auth/v1/token?grant_type=refresh_token", method: "POST", json: ["refresh_token": refresh], auth: false)
+            return try storeSession(data)
+        } catch Failure.server(let code, let message) where code == 400 || code == 401 {
+            // Token recusado pelo servidor (não é falta de internet): mantém o usuário e pede login.
+            sessionExpired = true
+            throw Failure.server(401, message.isEmpty ? "Sua sessão expirou. Entre na sua conta em Configurações → Conta." : message)
+        }
     }
+    /// O servidor recusou a sessão salva: o app mostra o aviso para entrar de novo.
+    @Published var sessionExpired = false
     /// Entra numa conta com usuário e senha (mesmo id em qualquer instalação).
     func signIn(email: String, password: String) async throws {
         do {
@@ -96,9 +101,9 @@ struct SharedPlan: Codable, Equatable, Identifiable {
         }
     }
     /// Sessão atual (para não ser trocada por uma antiga ao restaurar um backup).
-    var refreshToken: String { Credential.get("sb.refresh") }
+    var refreshToken: String { SessionStore.refresh }
     func keepSession(refresh: String, user: String?) {
-        if !refresh.isEmpty { _ = Credential.set(refresh, "sb.refresh") }
+        if !refresh.isEmpty { SessionStore.refresh = refresh }
         if let user { userID = user; UserDefaults.standard.set(user, forKey: "mdl.group.user") }
         access = nil
     }
@@ -107,7 +112,7 @@ struct SharedPlan: Codable, Equatable, Identifiable {
               let token = root["access_token"] as? String else { throw Failure.server(0, "Login anônimo indisponível. Ative 'anonymous sign-ins' no Supabase.") }
         let expires = Date.now.addingTimeInterval(TimeInterval(root["expires_in"] as? Int ?? 3600))
         access = (token, expires)
-        if let refresh = root["refresh_token"] as? String { _ = Credential.set(refresh, "sb.refresh") }
+        if let refresh = root["refresh_token"] as? String { SessionStore.refresh = refresh; sessionExpired = false }
         if let user = root["user"] as? [String: Any], let id = user["id"] as? String {
             if userID != id { userID = id; UserDefaults.standard.set(id, forKey: "mdl.group.user") }
         }
@@ -337,5 +342,28 @@ extension Color {
     init(hex: String) {
         let v = UInt64(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0x4ABF6B
         self.init(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+    }
+}
+
+
+/// Token de sessão do servidor: no Chaveiro (disponível com a tela bloqueada, após o primeiro desbloqueio)
+/// e uma cópia protegida no app, para não se perder quando o app é reinstalado/reassinado por cima.
+enum SessionStore {
+    private static var file: URL { URL.applicationSupportDirectory.appending(path: "sessao.dat") }
+    static var refresh: String {
+        get {
+            let k = Credential.get("sb.refresh")
+            if !k.isEmpty { return k }
+            guard let data = try? Data(contentsOf: file) else { return "" }
+            let t = String(decoding: data, as: UTF8.self)
+            if !t.isEmpty { _ = Credential.set(t, "sb.refresh") }
+            return t
+        }
+        set {
+            _ = Credential.set(newValue, "sb.refresh")
+            try? FileManager.default.createDirectory(at: URL.applicationSupportDirectory, withIntermediateDirectories: true)
+            if newValue.isEmpty { try? FileManager.default.removeItem(at: file) }
+            else { try? Data(newValue.utf8).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+        }
     }
 }
