@@ -59,11 +59,26 @@ const retryable = (s: number) => s === 429 || s === 404 || s >= 500;
 type Part = { text?: string; inline_data?: { mime_type: string; data: string } };
 type Content = { role?: string; parts?: Part[] };
 
-async function gemini(model: string, key: string, payload: unknown) {
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-    method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(payload),
+type Result = { status: number; text: string };
+/** Uma chamada com tempo máximo: modelo lento conta como fora do ar (504) e o próximo assume. */
+async function gemini(model: string, key: string, payload: unknown, ms = 18_000): Promise<Result> {
+  try {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(Math.max(1_000, ms)),
+    });
+    return { status: r.status, text: await r.text() };
+  } catch (_) {
+    return { status: 504, text: JSON.stringify({ error: { message: "Demorou demais." } }) };
+  }
+}
+const sleep = (ms: number) => new Promise<null>((r) => setTimeout(() => r(null), ms));
+/** Primeiro resultado útil entre tentativas em paralelo (ou null se todas falharem). */
+function firstOk(tasks: Promise<Result | null>[]): Promise<Result | null> {
+  return new Promise((resolve) => {
+    let left = tasks.length;
+    for (const t of tasks) t.then((r) => { if (r) resolve(r); else if (--left === 0) resolve(null); });
   });
-  return { status: r.status, text: await r.text() };
 }
 
 /** Converte o pedido no formato do Gemini para a API da NVIDIA (compatível com OpenAI) e volta. */
@@ -111,32 +126,41 @@ Deno.serve(async (req) => {
   const reserves = available.filter((m) => /flash/.test(m) && !/(image|tts|audio|live|embed|thinking|exp)/.test(m))
     .sort((a, b) => score(a) - score(b));
   const models = [asked, ...FALLBACK_MODELS.filter((m) => m !== asked && usable(m)), ...reserves].filter((m, i, a) => a.indexOf(m) === i).slice(0, 6);
-  let last = { status: 503, text: JSON.stringify({ error: { message: "IA indisponível." } }) };
+  let last: Result = { status: 503, text: JSON.stringify({ error: { message: "IA indisponível." } }) };
   let sawLimit = false;
-  const done = (r: { status: number; text: string }) => new Response(r.text, { status: r.status, headers: { "Content-Type": "application/json" } });
-  // Primeiro o modelo pedido em todas as chaves, depois os modelos reserva.
-  // "Alta demanda" (503) é passageiro: espera um pouco e tenta o mesmo modelo de novo.
-  for (const model of models) {
+  const done = (r: Result) => new Response(r.text, { status: r.status, headers: { "Content-Type": "application/json" } });
+  const deadline = Date.now() + 40_000;
+  /** Um modelo em todas as chaves; devolve a resposta (ou erro definitivo) ou null para seguir adiante. */
+  const runModel = async (model: string, p: unknown = payload): Promise<Result | null> => {
     for (const key of KEYS) {
-      for (let attempt = 0; attempt < (model === asked ? 3 : 1); attempt++) {
-        last = await gemini(model, key, payload);
-        if (!retryable(last.status)) return done(last);
-        if (last.status === 429) sawLimit = true;
-        await log(model, last.status, last.text);
-        if (last.status !== 503) break;
-        await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
-      }
+      const left = deadline - Date.now();
+      if (left < 1_500) return null;
+      const r = await gemini(model, key, p, Math.min(18_000, left));
+      if (!retryable(r.status)) return r;
+      last = r;
+      if (r.status === 429) sawLimit = true;
+      await log(model, r.status, r.text);
     }
+    return null;
+  };
+  // "Alta demanda" (503) ou lentidão: não fica esperando o mesmo modelo. Se em 6 s não veio resposta,
+  // dispara em paralelo um modelo leve e usa o que responder primeiro.
+  const first = runModel(models[0]);
+  const quick = await Promise.race([first, sleep(6_000)]);
+  if (quick) return done(quick);
+  const partner = models.slice(1).find((m) => /lite/.test(m)) ?? models[1];
+  const raced = await firstOk(partner ? [first, runModel(partner)] : [first]);
+  if (raced) return done(raced);
+  for (const model of models.slice(1)) {
+    if (model === partner) continue;
+    const r = await runModel(model);
+    if (r) return done(r);
   }
   // Gemma: mesma chave, outra cota.
   const gp = gemmaPayload(body);
   for (const model of GEMMA_MODELS) {
-    for (const key of KEYS) {
-      const r = await gemini(model, key, gp);
-      if (r.status === 200) return done(r);
-      if (r.status === 429) sawLimit = true;
-      await log(model, r.status, r.text);
-    }
+    const r = await runModel(model, gp);
+    if (r && r.status === 200) return done(r);
   }
   if (NVIDIA) {
     const n = await nvidia(body);
