@@ -14,7 +14,7 @@ struct GroupView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if service.configured && account.needsRelogin { reloginCard }
+                if service.configured && account.needsRelogin && !service.outsideGroup { reloginCard }
                 if !service.configured { notConfigured }
                 else {
                     Picker("Grupo", selection: $tab) { Text("Ranking").tag("Ranking"); Text("Feed").tag("Feed"); Text("Descobrir").tag("Descobrir"); Text("Notícias").tag("Notícias") }.pickerStyle(.segmented)
@@ -121,13 +121,18 @@ struct GroupSetup: View {
 
 /// Ranking do dia (e da semana, aos sábados e domingos ou na aba Grupo).
 struct RankingBoard: View {
+    @EnvironmentObject var store: Store
     @ObservedObject var service = GroupService.shared
+    @ObservedObject private var account = CloudAccount.shared
+    @State private var relogin = false
+    @State private var rejoining = false
     var full = false
     @State private var shown = false
     @State private var profile: String?
     var weekend: Bool { [1, 7].contains(Calendar.current.component(.weekday, from: .now)) }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if service.outsideGroup { outside }
             board(title: "Ranking de hoje", rows: service.points(on: Database.key(.now, .current)), max: 100)
             if full || weekend {
                 let week = service.weekTotals(containing: .now)
@@ -145,11 +150,37 @@ struct RankingBoard: View {
         }
         .onAppear { withAnimation(.spring(duration: 0.8, bounce: 0.2).delay(0.1)) { shown = true } }
         .sheet(item: Binding(get: { profile.map(ProfileID.init) }, set: { profile = $0?.id })) { ProfileView(memberID: $0.id) }
+        .sheet(isPresented: $relogin, onDismiss: { Task { await service.run { try await service.refresh() } } }) {
+            NavigationStack { CloudAccountView().toolbar { Button("Fechar") { relogin = false } } }.environmentObject(store)
+        }
+    }
+
+    /// Login trocado: com conta, entra de novo (volta com histórico). Sem conta, volta ao grupo pelo código.
+    private var outside: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                IconBadge(symbol: "person.crop.circle.badge.exclamationmark", tone: .rose, size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(account.signedIn ? "Entre de novo na sua conta" : "Volte para o grupo").font(.headline).foregroundStyle(ink)
+                    Text(account.signedIn ? "O app perdeu o login depois de reinstalar. Entre com @\(account.username) e seu grupo, pontos e perfil voltam." : "Este aparelho está com um login novo. Entre de novo no grupo para aparecer no ranking.")
+                        .font(.caption).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Button { relogin = true } label: {
+                Label(account.signedIn ? "Entrar como @\(account.username)" : "Entrar na minha conta", systemImage: "person.crop.circle.badge.checkmark").frame(maxWidth: .infinity)
+            }.buttonStyle(SoftButtonStyle())
+            if !account.signedIn, let code = service.group?.code {
+                Button { rejoining = true; Task { await service.run { try await service.join(code) }; rejoining = false } } label: {
+                    Label(rejoining ? "Entrando…" : "Entrar de novo no grupo", systemImage: "person.2.fill").frame(maxWidth: .infinity)
+                }.buttonStyle(SoftButtonStyle()).disabled(rejoining)
+            }
+        }.panel()
     }
     private func board(title: String, rows: [(MemberProfile, Int)], max: Int, crown: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack { Text(title).font(.headline).foregroundStyle(ink); Spacer(); if crown { Image(systemName: "crown.fill").foregroundStyle(Tone.sand.ink) } }
-            if rows.isEmpty { Text("Ninguém no grupo ainda.").font(.subheadline).foregroundStyle(muted) }
+            if rows.isEmpty && service.outsideGroup { Text("Seu login neste aparelho saiu do grupo. Toque no aviso acima.").font(.subheadline).foregroundStyle(muted) }
+            else if rows.isEmpty { Text("Ninguém no grupo ainda.").font(.subheadline).foregroundStyle(muted) }
             ForEach(Array(rows.enumerated()), id: \.element.0.id) { index, row in
                 let m = row.0, p = row.1
                 VStack(alignment: .leading, spacing: 6) {

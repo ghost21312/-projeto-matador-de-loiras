@@ -91,6 +91,18 @@ struct SharedPlan: Codable, Equatable, Identifiable {
     }
     /// O servidor recusou a sessão salva: o app mostra o aviso para entrar de novo.
     @Published var sessionExpired = false
+    /// Este aparelho está num login que não faz parte do grupo salvo.
+    @Published var outsideGroup = false
+    /// A sessão atual é anônima (sem usuário e senha), lida do próprio token.
+    var anonymousSession: Bool {
+        guard let token = access?.token else { return false }
+        let pieces = token.split(separator: ".")
+        guard pieces.count == 3 else { return false }
+        var part = String(pieces[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while part.count % 4 != 0 { part += "=" }
+        guard let data = Data(base64Encoded: part), let claims = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return claims["is_anonymous"] as? Bool ?? false
+    }
     /// Entra numa conta com usuário e senha (mesmo id em qualquer instalação).
     func signIn(email: String, password: String) async throws {
         do {
@@ -187,7 +199,10 @@ struct SharedPlan: Codable, Equatable, Identifiable {
     func refresh() async throws {
         guard configured, let group else { return }
         let ids: [[String: String]] = try await rest("members?select=user_id&group_id=eq.\(group.id)", [[String: String]].self)
-        let list = ids.compactMap { $0["user_id"] }.joined(separator: ",")
+        let memberIDs = ids.compactMap { $0["user_id"] }
+        // O grupo salvo existe, mas este login não é membro (sessão trocada ao reinstalar): avisa em vez de mostrar vazio.
+        outsideGroup = !memberIDs.contains(userID ?? "")
+        let list = memberIDs.joined(separator: ",")
         let profiles = list.isEmpty ? [] : try await rest("profiles?select=id,name,color,avatar_path,banner_path,bio,handle,note&id=in.(\(list))", [MemberProfile].self)
         let year = Calendar.current.date(byAdding: .day, value: -370, to: .now) ?? .now
         let since = Database.key(year, .current)

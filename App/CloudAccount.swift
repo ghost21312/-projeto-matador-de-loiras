@@ -23,7 +23,7 @@ import SwiftUI
     /// A conta existe neste aparelho, mas a sessão do servidor não é mais dela (token perdido ao reinstalar).
     var needsRelogin: Bool {
         guard signedIn else { return false }
-        if service.sessionExpired { return true }
+        if service.sessionExpired || service.outsideGroup || service.anonymousSession { return true }
         guard let uid = UserDefaults.standard.string(forKey: "mdl.account.uid") else { return false }
         return uid != service.userID
     }
