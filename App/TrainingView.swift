@@ -16,6 +16,7 @@ struct TrainingHome: View {
     @State private var deleting: Workout?
     @State private var briefing = false
     @State private var groupRun = false
+    @State private var stravaImport = false
     @ObservedObject private var router = AppRouter.shared
     @State private var expanded: Set<UUID> = []
     var data: TrainingData { store.db.training ?? TrainingData() }
@@ -65,6 +66,7 @@ struct TrainingHome: View {
         .sheet(item: $summary) { WorkoutSummary(workout: $0) }
         .sheet(item: $logging) { LogWorkoutSheet(routine: $0) }
         .sheet(item: $runSummary) { RunSummary(run: $0) }
+        .sheet(isPresented: $stravaImport) { NavigationStack { StravaImportView().toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fechar") { stravaImport = false } } } }.environmentObject(store) }
         .sheet(isPresented: $briefing) { PlanBriefView(title: data.split ?? "Meu treino", author: nil, days: TrainingPlanDays.days(store.db), routines: data.routines, onUse: nil) }
         .runLauncher($running)
         .sheet(isPresented: $groupRun) { GroupRunSheet() }
@@ -99,6 +101,9 @@ struct TrainingHome: View {
                     Button("Correr sozinho") { running = true }.buttonStyle(SoftButtonStyle())
                     Button("Correr em grupo") { groupRun = true }.buttonStyle(SoftButtonStyle(prominent: false))
                 }
+                Button { stravaImport = true } label: {
+                    Label("Lançar corrida com print do Strava", systemImage: "photo.badge.plus").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+                }.buttonStyle(SoftButtonStyle(prominent: false))
             } else {
                 Button("Voltar para a corrida") { running = true }.buttonStyle(SoftButtonStyle())
             }

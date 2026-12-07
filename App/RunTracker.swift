@@ -485,12 +485,16 @@ struct RunSummary: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if coordinates.isEmpty {
+                        Label("Corrida lançada sem GPS (print ou manual)", systemImage: "photo.badge.checkmark").font(.subheadline).foregroundStyle(muted).frame(maxWidth: .infinity, alignment: .leading).panel()
+                    } else {
                     Map(initialPosition: .automatic, interactionModes: [.zoom, .pan]) {
                         if coordinates.count > 1 { MapPolyline(coordinates: coordinates).stroke(Color(red: 0.98, green: 0.42, blue: 0.13), lineWidth: 5) }
                         if let first = coordinates.first { Annotation("Início", coordinate: first) { Circle().fill(accent).frame(width: 12, height: 12).overlay(Circle().stroke(.white, lineWidth: 2)) } }
                         if let last = coordinates.last { Annotation("Fim", coordinate: last) { Circle().fill(Color.red).frame(width: 12, height: 12).overlay(Circle().stroke(.white, lineWidth: 2)) } }
                     }
                     .frame(height: 260).clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    }
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                         tile(String(format: "%.2f km", run.distance / 1000).replacingOccurrences(of: ".", with: ","), "Distância")
                         tile(RunMath.clock(run.duration), "Tempo em movimento")
