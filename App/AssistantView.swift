@@ -395,7 +395,12 @@ struct AssistantView: View {
                 let wanted = Set(((p.habits ?? []).map(\.name) + (p.blocks ?? []).map(\.title)).map(FoodSearch.normalize))
                 for i in db.habits.indices where wanted.contains(FoodSearch.normalize(db.habits[i].name)) {
                     db.habits[i].enabled = true
-                    if let h = p.habits?.first(where: { FoodSearch.normalize($0.name) == FoodSearch.normalize(db.habits[i].name) }) { db.habits[i].perWeek = h.perWeek }
+                    if let h = p.habits?.first(where: { FoodSearch.normalize($0.name) == FoodSearch.normalize(db.habits[i].name) }) {
+                        // Meta com quantidade (ex.: 10 sites às 13:20): o block cria o hábito com 1; vale a quantidade pedida.
+                        db.habits[i].perWeek = h.perWeek
+                        if h.goal > 0 { db.habits[i].goal = h.goal }
+                        if !h.unit.isEmpty { db.habits[i].unit = h.unit }
+                    }
                 }
                 for h in p.habits ?? [] where !db.habits.contains(where: { FoodSearch.normalize($0.name) == FoodSearch.normalize(h.name) }) {
                     db.apply(Habit(name: h.name, symbol: h.symbol, unit: h.unit, goal: h.goal, area: h.area, weekdays: h.days, limit: h.limit, perWeek: h.perWeek))
