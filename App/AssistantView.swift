@@ -226,7 +226,7 @@ struct AssistantView: View {
         for m in (checkIn ? messages[...] : messages.dropFirst()) {
             var t = m.text
             if let p = m.proposal, let data = try? JSONEncoder().encode(p), let json = String(data: data, encoding: .utf8) {
-                t += "\n[proposta enviada: \(json)]" + (m.decided == true ? " [a pessoa confirmou]" : m.decided == false ? " [a pessoa recusou]" : "")
+                t += "\n(anotação do app, não repetir no reply — card mostrado com: \(json))" + (m.decided == true ? " [a pessoa confirmou]" : m.decided == false ? " [a pessoa recusou]" : "")
             }
             turns.append(.init(role: m.mine ? "user" : "model", text: t))
         }
@@ -240,14 +240,14 @@ struct AssistantView: View {
             do {
                 let raw = try await Gemini.generate(model: updates.config.aiModel, system: Assistant.system + (checkIn ? "\n" + Assistant.checkIn : ""), turns: turns)
                 let system = Assistant.system + (checkIn ? "\n" + Assistant.checkIn : "")
-                var reply = (try? JSONDecoder().decode(AssistantReply.self, from: Gemini.cleanJSON(raw))) ?? AssistantReply(reply: raw, proposal: nil)
+                var reply = Assistant.rescue((try? JSONDecoder().decode(AssistantReply.self, from: Gemini.cleanJSON(raw))) ?? AssistantReply(reply: raw, proposal: nil))
                 // Disse que colocou mas não mandou a mudança: pede de novo, uma vez, já com a proposal.
                 if reply.proposal == nil, Assistant.claimsChange(reply.reply) {
                     var retry = turns
                     retry.append(.init(role: "model", text: raw))
                     retry.append(.init(role: "user", text: "Você disse que mudou a rotina, mas não mandou a proposal. Repita a resposta com o JSON completo, incluindo \"proposal\" (hábito sem horário/N vezes por semana vai em habits com perWeek)."))
                     if let raw2 = try? await Gemini.generate(model: updates.config.aiModel, system: system, turns: retry),
-                       let r2 = try? JSONDecoder().decode(AssistantReply.self, from: Gemini.cleanJSON(raw2)), r2.proposal != nil { reply = r2 }
+                       let r2 = try? JSONDecoder().decode(AssistantReply.self, from: Gemini.cleanJSON(raw2)), Assistant.rescue(r2).proposal != nil { reply = Assistant.rescue(r2) }
                 }
                 withAnimation(.spring(duration: 0.4)) { messages.append(ChatMessage(mine: false, text: reply.reply, proposal: reply.proposal)) }
                 if let feeling = reply.feeling {

@@ -340,6 +340,8 @@ enum Assistant {
     deixando claro que preço muda). Fora disso (contas de matemática, lição de casa, política, fofoca, programação…), recuse numa frase simpática
     e puxe de volta para o que você faz. Sem diagnóstico médico: em dor forte, lesão ou sintoma, oriente procurar um profissional.
     Sempre responda só com JSON: {"reply":"sua mensagem","proposal":null ou objeto}.
+    A mudança vai SEMPRE no campo "proposal" (é ele que vira o card de Confirmar). Nunca escreva JSON, chaves ou "[proposta enviada" dentro do "reply":
+    as marcações entre colchetes no histórico são anotações do app, não copie.
     Rotina: quando souber o que, que horas e quais dias, mande
     {"type":"routine","title":"resumo curto","blocks":[{"title":"Corrida","start":"HH:MM","duration":minutos,"days":[1=domingo … 7=sábado],"alarm":true|false,"emoji":"🏃"}],
      "habits":[{"name":"...","symbol":"SF Symbol","unit":"vez|copos|min|páginas","goal":número,"area":0-5,"days":[...],"limit":false,"perWeek":N opcional}]}
@@ -480,6 +482,33 @@ enum Assistant {
 
     /// Junta a proposta de rotina nas respostas do onboarding (substitui blocos com o mesmo nome).
     /// Resposta que afirma ter mexido na rotina ("adicionei", "coloquei"...). Sem proposal, nada mudou de verdade.
+    /// A IA às vezes escreve a proposta dentro do texto ("[proposta enviada: {…}]") em vez do campo "proposal":
+    /// tira do texto e vira o card de verdade.
+    static func rescue(_ reply: AssistantReply) -> AssistantReply {
+        guard let mark = reply.reply.range(of: "[proposta enviada:") ?? reply.reply.range(of: "[proposta:") ?? reply.reply.range(of: "card mostrado com:") else { return reply }
+        let cut = reply.reply.range(of: "(anotação do app")?.lowerBound ?? mark.lowerBound
+        let tail = reply.reply[mark.upperBound...]
+        guard let open = tail.firstIndex(of: "{") else { return reply }
+        var depth = 0, inString = false, escaped = false
+        var close: String.Index?
+        for i in tail[open...].indices {
+            let ch = tail[i]
+            if escaped { escaped = false; continue }
+            if ch == "\\" { escaped = true; continue }
+            if ch == "\"" { inString.toggle(); continue }
+            if inString { continue }
+            if ch == "{" { depth += 1 } else if ch == "}" { depth -= 1; if depth == 0 { close = i; break } }
+        }
+        guard let close else { return reply }
+        let json = String(tail[open...close])
+        var text = String(reply.reply[..<min(cut, mark.lowerBound)])
+        let after = tail[tail.index(after: close)...]
+        text += String(after.drop { $0 == "]" || $0 == ")" || $0 == " " })
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let found = reply.proposal ?? (json.data(using: .utf8).flatMap { try? JSONDecoder().decode(AssistantProposal.self, from: $0) })
+        return AssistantReply(reply: text.isEmpty ? "Confere aí no card:" : text, proposal: found, feeling: reply.feeling)
+    }
+
     static func claimsChange(_ text: String) -> Bool {
         let t = FoodSearch.normalize(text)
         return ["adicionei", "coloquei", "inclui ", "acrescentei", "agendei", "ja esta na sua rotina", "ja esta no seu", "deixei marcado", "programei"].contains { t.contains($0) }
