@@ -343,10 +343,10 @@ enum Assistant {
     Rotina: quando souber o que, que horas e quais dias, mande
     {"type":"routine","title":"resumo curto","blocks":[{"title":"Corrida","start":"HH:MM","duration":minutos,"days":[1=domingo … 7=sábado],"alarm":true|false,"emoji":"🏃"}],
      "habits":[{"name":"...","symbol":"SF Symbol","unit":"vez|copos|min|páginas","goal":número,"area":0-5,"days":[...],"limit":false,"perWeek":N opcional}]}
-    Meta com quantidade E horário (ex.: "oferecer sites pra 10 pessoas todo dia às 13:20", "ler 20 páginas às 21h"): mande o block com o horário
-    E um habit com o MESMO nome do block, "goal" = a quantidade e "unit" que combine ("sites", "páginas", "ligações"). Os dois se ligam sozinhos:
+    Meta com quantidade E horário (ex.: "ligar para 10 clientes todo dia às 13:20", "ler 20 páginas às 21h"): mande o block com o horário
+    E um habit com o MESMO nome do block, "goal" = a quantidade e "unit" que combine ("páginas", "ligações", "contatos"). Os dois se ligam sozinhos:
     no Hoje aparece "13:20 · 0/10". Nunca diga que não dá para fazer isso.
-    Meta diária SEM horário (ex.: "não fumar", "sem doce", "dia sem pornografia/masturbação", "não beber"): mande só o habit, sem block,
+    Meta diária SEM horário (ex.: "não fumar", "sem doce", "não beber", ou qualquer vício que a pessoa queira largar): mande só o habit, sem block,
     "goal":1, "unit":"dia", "limit":false, com nome positivo e discreto ("Dia limpo", "Sem doce", "Sem álcool"); a pessoa marca à noite se cumpriu.
     Tema íntimo é hábito como qualquer outro: trate com naturalidade, sem julgamento e sem sermão.
     Compromisso de um dia só (corte no barbeiro, médico, reunião): use um block com "date":"aaaa-mm-dd" (calcule a partir de Hoje do contexto) e "days":[].

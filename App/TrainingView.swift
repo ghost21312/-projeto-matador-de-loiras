@@ -396,6 +396,10 @@ struct ActiveWorkout: View {
                 .navigationTitle(workout.routine).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Minimizar") { onFinish(nil) } }
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button("OK") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }.bold()
+                    }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Finalizar") {
                             if (workout.doneSets == 0 && workout.cardioMinutes == 0) || Date.now.timeIntervalSince(workout.start) < 60 { confirmShort = true }
@@ -488,6 +492,17 @@ struct ActiveWorkout: View {
         }.panel()
     }
 
+    private struct RepsField: View {
+        var reps: Int
+        var label: String
+        var commit: (Int) -> Void
+        @FocusState private var focused: Bool
+        var body: some View {
+            QuickNumberField(value: Double(reps), label: label, focused: $focused) { v in if let v { commit(Int(v)) } }
+                .padding(.vertical, 8).background(paper, in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+
     private func setRow(_ w: Workout, _ i: Int, _ j: Int, _ set: WorkoutSet, previous: [WorkoutSet]?) -> some View {
         let ghost = TrainingMath.ghostWeight(sets: w.exercises[i].sets, index: j, previous: previous)
         let last = previous.flatMap { j < $0.count ? $0[j] : nil }
@@ -496,9 +511,8 @@ struct ActiveWorkout: View {
             Text(last.map { "\(Self.kg($0.weight)) × \($0.reps)" } ?? "–").font(.caption.monospacedDigit()).foregroundStyle(muted).lineLimit(1).minimumScaleFactor(0.7).frame(width: 66)
             GhostWeightField(value: set.weight, ghost: ghost, label: "Carga da série \(j + 1)") { v in update { $0.exercises[i].sets[j].weight = v } }
                 .frame(maxWidth: .infinity)
-            TextField("–", value: Binding(get: { set.reps }, set: { v in update { $0.exercises[i].sets[j].reps = max(0, v) } }), format: .number)
-                .keyboardType(.numberPad).multilineTextAlignment(.center).padding(.vertical, 8).background(paper, in: RoundedRectangle(cornerRadius: 10)).frame(maxWidth: .infinity)
-                .accessibilityLabel("Repetições da série \(j + 1)")
+            RepsField(reps: set.reps, label: "Repetições da série \(j + 1)") { v in update { $0.exercises[i].sets[j].reps = max(0, v) } }
+                .frame(maxWidth: .infinity)
             Button { toggle(i, j, ghost: ghost) } label: {
                 Image(systemName: "checkmark").font(.subheadline.weight(.bold)).foregroundStyle(set.done ? .white : muted)
                     .frame(width: 36, height: 36).background(set.done ? accent : Tone.gray.fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))

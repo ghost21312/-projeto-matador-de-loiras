@@ -13,10 +13,8 @@ struct GhostWeightField: View {
     @FocusState private var focused: Bool
     var body: some View {
         ZStack {
-            TextField("–", value: Binding(get: { value }, set: { onChange($0) }), format: .number)
-                .keyboardType(.decimalPad).multilineTextAlignment(.center).focused($focused)
+            QuickNumberField(value: value, decimal: true, label: label, focused: $focused) { onChange($0) }
                 .opacity(value == nil && ghost != nil && !focused ? 0 : 1)
-                .accessibilityLabel(label)
             if value == nil, let ghost, !focused {
                 Button {
                     onChange(ghost)
@@ -34,6 +32,55 @@ struct GhostWeightField: View {
             if value == nil && ghost != nil && !focused {
                 RoundedRectangle(cornerRadius: 10).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 3])).foregroundStyle(muted.opacity(0.35))
             }
+        }
+    }
+}
+
+/// Campo de número leve para o treino: digita no próprio campo (dá para apagar tudo e escrever outro número)
+/// e só grava quando para de digitar ou sai do campo. Antes cada tecla salvava o app inteiro, por isso travava.
+struct QuickNumberField: View {
+    var value: Double?
+    var decimal = false
+    var label: String
+    var focused: FocusState<Bool>.Binding
+    var commit: (Double?) -> Void
+    @State private var text = ""
+    @State private var pending: Task<Void, Never>?
+    static func show(_ v: Double?) -> String {
+        guard let v else { return "" }
+        return v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v).replacingOccurrences(of: ".", with: ",")
+    }
+    var parsed: Double? { Double(text.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)) }
+    var body: some View {
+        TextField("–", text: $text)
+            .keyboardType(decimal ? .decimalPad : .numberPad)
+            .multilineTextAlignment(.center).monospacedDigit()
+            .focused(focused)
+            .accessibilityLabel(label)
+            .onAppear { text = Self.show(value) }
+            .onChange(of: value) { _, v in if !focused.wrappedValue { text = Self.show(v) } }
+            .onChange(of: focused.wrappedValue) { _, isOn in
+                if isOn {
+                    // Seleciona para substituir: ao tocar, já pode digitar o número novo por cima.
+                    DispatchQueue.main.async { UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil) }
+                } else { save(now: true) }
+            }
+            .onChange(of: text) { _, _ in save(now: false) }
+    }
+    private func save(now: Bool) {
+        pending?.cancel()
+        let v = parsed
+        if now {
+            if text.isEmpty && !decimal { text = Self.show(value); return }
+            if v != value { commit(v) }
+            text = Self.show(v ?? (decimal ? nil : value))
+            return
+        }
+        guard !text.isEmpty || decimal else { return }
+        pending = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled, v != value else { return }
+            commit(v)
         }
     }
 }
