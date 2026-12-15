@@ -268,6 +268,7 @@ struct Today: View {
                     }.buttonStyle(PressScale())
                 }
                 header.padding(.bottom,6)
+                if Calendar.current.isDateInToday(date) && !Store.uiTesting { CheckInCard() }
                 if Calendar.current.isDateInToday(date) { FreeActivityCard() }
                 if Calendar.current.isDateInToday(date) && HealthSync.enabled { HealthCard(compact:true).panel() }
                 if Calendar.current.isDateInToday(date) && !CloudAccount.shared.signedIn && !Store.uiTesting { AccountNudge() }

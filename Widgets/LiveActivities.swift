@@ -16,6 +16,10 @@ private enum LC {
     static let paper = Color(red: 0.973, green: 0.976, blue: 0.965)
     static let gray = Color(red: 0.925, green: 0.925, blue: 0.925)
     static let islandGreen = Color(red: 0.55, green: 0.93, blue: 0.45)
+    // Tema do treino na tela bloqueada: preto com vermelho.
+    static let red = Color(red: 0.96, green: 0.18, blue: 0.20)
+    static let night = Color(red: 0.055, green: 0.055, blue: 0.07)
+    static let nightCard = Color(red: 0.11, green: 0.11, blue: 0.13)
 }
 
 /// Selo do app (nome + ícone) no canto dos cards.
@@ -273,12 +277,12 @@ private struct WorkoutActions: View {
                 }.buttonStyle(.plain)
                 Button(intent: LiveActionIntent("rest.skip")) {
                     Label("Pular", systemImage: "forward.fill").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 34).background(LC.lilac, in: Capsule())
+                        .frame(maxWidth: .infinity, minHeight: 34).background(dark ? LC.red : LC.lilac, in: Capsule())
                 }.buttonStyle(.plain)
             } else if state.finished {
                 Button(intent: LiveActionIntent("workout.finish")) {
-                    Label("Finalizar treino", systemImage: "flag.checkered").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 34).background(LC.green, in: Capsule())
+                    Label("Finalizar", systemImage: "flag.checkered").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 34).background(dark ? LC.red : LC.green, in: Capsule())
                 }.buttonStyle(.plain)
             } else {
                 Button(intent: LiveActionIntent("exercise.next")) {
@@ -287,8 +291,67 @@ private struct WorkoutActions: View {
                 }.buttonStyle(.plain)
                 Button(intent: LiveActionIntent("set.done")) {
                     Label("Feito", systemImage: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 34).background(LC.green, in: Capsule())
+                        .frame(maxWidth: .infinity, minHeight: 34).background(dark ? LC.red : LC.green, in: Capsule())
                 }.buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+/// Frases do Leo na tela bloqueada (trocam a cada série).
+private enum LeoLines {
+    static let work: [(String, String)] = [
+        ("Uma série de cada vez.", "Foco no movimento."),
+        ("Técnica primeiro.", "A carga vem atrás."),
+        ("Constância ganha de vontade.", "Hoje conta."),
+        ("Leo tá de olho.", "Termina essa com capricho."),
+        ("Controla a descida.", "É ali que cresce."),
+        ("Sem pressa, sem desculpa.", "Só execução."),
+    ]
+    static let rest: [(String, String)] = [
+        ("Respira fundo.", "A próxima vem mais forte."),
+        ("Descanso também é treino.", "Bebe uma água."),
+        ("Recarregando.", "Já já é a sua vez."),
+    ]
+    static func pick(_ s: WorkoutActivityAttributes.ContentState) -> (String, String) {
+        if s.finished { return ("Treino pago.", "Agora é comer e dormir bem.") }
+        let list = resting(s) ? rest : work
+        return list[abs(s.exerciseNumber * 7 + s.setIndex) % list.count]
+    }
+}
+
+/// Anel das séries do exercício, com o descanso (ou o tempo de treino) no meio.
+private struct SetRing: View {
+    var state: WorkoutActivityAttributes.ContentState
+    var body: some View {
+        let total = Double(max(1, state.setCount))
+        let done = state.finished ? total : Double(min(state.setIndex, state.setCount))
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.12), lineWidth: 5)
+            Circle().trim(from: 0, to: max(0.02, done / total)).stroke(LC.red, style: StrokeStyle(lineWidth: 5, lineCap: .round)).rotationEffect(.degrees(-90))
+            Group {
+                if let left = state.restPaused { Text(String(format: "%d:%02d", Int(left) / 60, Int(left) % 60)) }
+                else if let end = state.restEnd, end > .now { Text(timerInterval: Date.now...end, countsDown: true) }
+                else if state.finished { Text(Image(systemName: "checkmark")) }
+                else { clockText(state.clockStart, paused: nil) }
+            }
+            .font(.system(size: 15, weight: .bold, design: .rounded).monospacedDigit())
+            .foregroundStyle(resting(state) ? LC.red : .white)
+            .multilineTextAlignment(.center).minimumScaleFactor(0.6).lineLimit(1).frame(width: 46)
+        }
+        .frame(width: 60, height: 60)
+    }
+}
+
+/// Barras das séries: feitas em vermelho, atual com contorno, pendentes apagadas.
+private struct SetBars: View {
+    var state: WorkoutActivityAttributes.ContentState
+    var body: some View {
+        HStack(spacing: 5) {
+            ForEach(0..<max(1, min(state.setCount, 8)), id: \.self) { i in
+                let done = i < state.setIndex || state.finished
+                let current = i == state.setIndex && !state.finished
+                Capsule().fill(done ? LC.red : Color.white.opacity(current ? 0.28 : 0.12)).frame(height: 7)
             }
         }
     }
@@ -296,48 +359,48 @@ private struct WorkoutActions: View {
 
 struct WorkoutLockScreen: View {
     var state: WorkoutActivityAttributes.ContentState
+    var routine = ""
     var body: some View {
-        VStack(spacing: 8) {
-            HStack(alignment: .top, spacing: 12) {
-                ZStack(alignment: .topLeading) {
-                    ExerciseArt(state: state).frame(width: 118, height: 92).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(state.finished ? "Treino completo!" : state.exercise).font(.system(size: 17, weight: .bold)).foregroundStyle(LC.ink).lineLimit(1).minimumScaleFactor(0.75)
-                    if !state.muscle.isEmpty && !state.finished {
-                        Label(state.muscle, systemImage: "figure.arms.open").font(.system(size: 12, weight: .medium)).foregroundStyle(LC.muted).labelStyle(TightLabel())
-                    }
-                    Text(state.finished ? "\(state.doneSets) séries feitas" : "Série \(min(state.setIndex + 1, state.setCount)) de \(state.setCount)")
-                        .font(.system(size: 15, weight: .bold)).foregroundStyle(LC.ink).contentTransition(.numericText())
-                    SetPills(state: state)
+        let line = LeoLines.pick(state)
+        VStack(spacing: 10) {
+            HStack(alignment: .center, spacing: 12) {
+                SetRing(state: state)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(routine.isEmpty ? "Treino" : routine).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                    Text(state.finished ? "Treino completo!" : state.exercise).font(.system(size: 18, weight: .heavy)).foregroundStyle(LC.red)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                    Text(state.finished ? "\(state.doneSets) séries feitas" : "Série \(min(state.setIndex + 1, state.setCount)) de \(state.setCount)" + (state.muscle.isEmpty ? "" : " · " + state.muscle))
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.8)).lineLimit(1).contentTransition(.numericText())
                 }
                 Spacer(minLength: 0)
-            }
-            Rectangle().fill(LC.gray).frame(height: 1)
-            HStack(spacing: 8) {
-                if resting(state) { RestPill(state: state).frame(width: 128) }
-                else {
-                    HStack(spacing: 6) {
-                        Image(systemName: "timer").foregroundStyle(LC.lilac)
-                        clockText(state.clockStart, paused: nil).font(.system(size: 18, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(LC.ink)
-                    }.padding(.horizontal, 10).frame(width: 128, height: 40, alignment: .leading)
-                    .background(LC.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text("\(min(state.exerciseNumber, max(1, state.exerciseCount)))/\(max(1, state.exerciseCount))").font(.system(size: 18, weight: .heavy, design: .rounded).monospacedDigit()).foregroundStyle(.white)
+                    Text("exercícios").font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.5))
                 }
-                WorkoutActions(state: state)
+            }
+            SetBars(state: state)
+            HStack(spacing: 10) {
+                Image("LionMark").resizable().scaledToFit().frame(width: 34, height: 34)
+                    .background(LC.nightCard, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(line.0).font(.system(size: 12, weight: .bold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(line.1).font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                WorkoutActions(state: state, dark: true).frame(width: 150)
             }
         }
         .padding(14)
-        .background(.white)
+        .background(LinearGradient(colors: [LC.night, Color(red: 0.16, green: 0.03, blue: 0.04)], startPoint: .topLeading, endPoint: .bottomTrailing))
     }
 }
 
 struct WorkoutLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: WorkoutActivityAttributes.self) { context in
-            WorkoutLockScreen(state: context.state)
-                .activityBackgroundTint(.white)
-                .activitySystemActionForegroundColor(LC.ink)
+            WorkoutLockScreen(state: context.state, routine: context.attributes.routine)
+                .activityBackgroundTint(LC.night)
+                .activitySystemActionForegroundColor(.white)
                 .widgetURL(URL(string: "medellin://workout"))
         } dynamicIsland: { context in
             let s = context.state
@@ -355,7 +418,7 @@ struct WorkoutLiveActivity: Widget {
                         else { Text("\(min(s.setIndex + 1, s.setCount))/\(s.setCount)") }
                     }
                     .font(.system(size: 22, weight: .bold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(resting(s) ? LC.islandGreen : .white)
+                    .foregroundStyle(resting(s) ? LC.red : .white)
                     .multilineTextAlignment(.trailing).frame(maxWidth: 70, alignment: .trailing).padding(.trailing, 2)
                 }
                 DynamicIslandExpandedRegion(.center) {
@@ -370,25 +433,25 @@ struct WorkoutLiveActivity: Widget {
                     WorkoutActions(state: s, dark: true).frame(height: 34).padding(.horizontal, 2).padding(.top, 2)
                 }
             } compactLeading: {
-                Image(systemName: "dumbbell.fill").font(.system(size: 13, weight: .bold)).foregroundStyle(LC.islandGreen)
+                Image(systemName: "dumbbell.fill").font(.system(size: 13, weight: .bold)).foregroundStyle(LC.red)
             } compactTrailing: {
                 if let end = s.restEnd, s.restPaused == nil, end > .now {
                     Text(timerInterval: Date.now...end, countsDown: true).font(.system(size: 14, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(LC.islandGreen).frame(width: 46).multilineTextAlignment(.trailing)
+                        .foregroundStyle(LC.red).frame(width: 46).multilineTextAlignment(.trailing)
                 } else {
                     (s.finished ? Text(Image(systemName: "checkmark")) : Text("\(min(s.setIndex + 1, s.setCount))/\(s.setCount)")).font(.system(size: 13, weight: .bold).monospacedDigit())
-                        .foregroundStyle(.white).padding(.horizontal, 7).padding(.vertical, 2).background(LC.islandGreen.opacity(0.35), in: Capsule())
+                        .foregroundStyle(.white).padding(.horizontal, 7).padding(.vertical, 2).background(LC.red.opacity(0.35), in: Capsule())
                 }
             } minimal: {
                 if let end = s.restEnd, s.restPaused == nil, end > .now {
                     ProgressView(timerInterval: end.addingTimeInterval(-s.restTotal)...end, countsDown: true) { EmptyView() } currentValueLabel: { Image(systemName: "dumbbell.fill").font(.system(size: 8)) }
-                        .progressViewStyle(.circular).tint(LC.islandGreen)
+                        .progressViewStyle(.circular).tint(LC.red)
                 } else {
-                    Image(systemName: "dumbbell.fill").foregroundStyle(LC.islandGreen)
+                    Image(systemName: "dumbbell.fill").foregroundStyle(LC.red)
                 }
             }
             .widgetURL(URL(string: "medellin://workout"))
-            .keylineTint(LC.islandGreen)
+            .keylineTint(LC.red)
         }
     }
 }
@@ -402,7 +465,7 @@ struct WorkoutLiveActivity: Widget {
     RunActivityAttributes.ContentState(clockStart: .now, pausedElapsed: 1723, distance: 5420, pace: 318, kcal: 420,
                                        route: [], routeAspect: 1, mapFile: nil, showRoute: true, showKcal: true)
 }
-#Preview("Academia", as: .content, using: WorkoutActivityAttributes(routine: "Push")) {
+#Preview("Academia", as: .content, using: WorkoutActivityAttributes(routine: "Upper completo")) {
     WorkoutLiveActivity()
 } contentStates: {
     WorkoutActivityAttributes.ContentState(clockStart: .now.addingTimeInterval(-900), exercise: "Supino inclinado", muscle: "Peito", exerciseID: "", imageFile: nil,

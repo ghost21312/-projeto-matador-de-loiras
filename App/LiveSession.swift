@@ -189,7 +189,8 @@ enum LivePrefs {
         let ex = w.exercises[cur.index]
         if w.exercises[cur.index].sets[cur.set].weight == nil {
             let previous = TrainingMath.previous(ex.exercise, in: history, before: w.start)
-            w.exercises[cur.index].sets[cur.set].weight = TrainingMath.ghostWeight(sets: ex.sets, index: cur.set, previous: previous)
+            w.exercises[cur.index].sets[cur.set].weight = TrainingMath.ghostWeight(sets: ex.sets, index: cur.set, previous: previous,
+                                                                                   best: TrainingMath.bestWeight(ex.exercise, in: history, before: w.start))
         }
         w.exercises[cur.index].sets[cur.set].done = true
         w.exercises[cur.index].sets[cur.set].doneAt = .now

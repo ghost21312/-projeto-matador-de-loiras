@@ -485,7 +485,8 @@ struct ActiveWorkout: View {
             HStack {
                 Text("Série").frame(width: 34, alignment: .leading); Text("Anterior").frame(width: 66); Text("kg").frame(maxWidth: .infinity); Text("Reps").frame(maxWidth: .infinity); Spacer().frame(width: 44)
             }.font(.caption.weight(.semibold)).foregroundStyle(muted)
-            ForEach(ex.sets.indices, id: \.self) { j in setRow(w, i, j, ex.sets[j], previous: previous) }
+            let best = TrainingMath.bestWeight(ex.exercise, in: history, before: w.start)
+            ForEach(ex.sets.indices, id: \.self) { j in setRow(w, i, j, ex.sets[j], previous: previous, best: best) }
             Button { update { w in let last = w.exercises[i].sets.last; w.exercises[i].sets.append(WorkoutSet(weight: last?.weight, reps: last?.reps ?? 10)) } } label: {
                 Label("Adicionar série", systemImage: "plus").font(.subheadline.weight(.medium)).frame(maxWidth: .infinity).padding(.vertical, 8).background(Tone.gray.fill, in: Capsule())
             }.buttonStyle(PressScale()).foregroundStyle(ink)
@@ -503,8 +504,8 @@ struct ActiveWorkout: View {
         }
     }
 
-    private func setRow(_ w: Workout, _ i: Int, _ j: Int, _ set: WorkoutSet, previous: [WorkoutSet]?) -> some View {
-        let ghost = TrainingMath.ghostWeight(sets: w.exercises[i].sets, index: j, previous: previous)
+    private func setRow(_ w: Workout, _ i: Int, _ j: Int, _ set: WorkoutSet, previous: [WorkoutSet]?, best: Double?) -> some View {
+        let ghost = TrainingMath.ghostWeight(sets: w.exercises[i].sets, index: j, previous: previous, best: best)
         let last = previous.flatMap { j < $0.count ? $0[j] : nil }
         return HStack {
             Text("\(j + 1)").font(.subheadline.weight(.semibold)).frame(width: 34, alignment: .leading).foregroundStyle(ink)

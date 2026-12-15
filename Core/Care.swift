@@ -8,6 +8,8 @@ struct Care:Codable {
     var visits:[Visit]=[]
     var bodyRecords:[BodyRecord]?
     var photoInterval:Int?
+    /// Check-ins de acompanhamento (a cada 15 dias): peso, medida, como foram as semanas.
+    var checkIns:[CheckInRecord]?
     var toTrim=14
     var toCut=15
     var remind=false
@@ -44,5 +46,34 @@ extension Care {
     /// Verdadeiro quando falta foto de algum tipo ou alguma venceu.
     func photosPending(at date:Date)->Bool {
         Self.photoKinds.contains{kind in photoDue(kind).map{$0 <= date} ?? true}
+    }
+}
+
+/// Check-in de acompanhamento: junto com as fotos, a cada `photoInterval` dias (padrão 15).
+struct CheckInRecord:Codable,Identifiable,Equatable {
+    var id=UUID()
+    var date=Date()
+    var weight:Double?
+    var waist:Double?
+    /// 1 (difícil) a 5 (excelente).
+    var feeling:Int?
+    var summary:String?
+}
+extension Care {
+    var interval:Int { max(7,photoInterval ?? 15) }
+    /// Último acompanhamento: check-in respondido ou, antes do primeiro, o último conjunto de fotos.
+    var lastCheckIn:Date? {
+        let answered=(checkIns ?? []).map(\.date).max()
+        let photos=(bodyRecords ?? []).filter{$0.kind != nil && $0.photo != nil}.map(\.date).max()
+        return [answered,photos].compactMap{$0}.max()
+    }
+    func checkInDue(at date:Date,calendar:Calendar = .current)->Date? {
+        guard let last=lastCheckIn else{return nil}
+        return calendar.date(byAdding:.day,value:interval,to:calendar.startOfDay(for:last))
+    }
+    /// Hora de responder: nunca fez, ou já passaram os dias do intervalo.
+    func checkInPending(at date:Date,calendar:Calendar = .current)->Bool {
+        guard let due=checkInDue(at:date,calendar:calendar) else{return true}
+        return due <= date
     }
 }

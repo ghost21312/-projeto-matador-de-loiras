@@ -204,11 +204,17 @@ enum TrainingMath {
         return nil
     }
     /// Carga sugerida para a série `index`: a já digitada numa série anterior deste treino;
-    /// senão a da mesma série na última vez.
-    static func ghostWeight(sets: [WorkoutSet], index: Int, previous: [WorkoutSet]?) -> Double? {
+    /// senão o recorde (maior carga já feita no exercício); sem recorde, a da mesma série na última vez.
+    static func ghostWeight(sets: [WorkoutSet], index: Int, previous: [WorkoutSet]?, best: Double? = nil) -> Double? {
         if index > 0, let typed = sets.prefix(index).last(where: { $0.weight != nil })?.weight { return typed }
+        if let best, best > 0 { return best }
         guard let previous, !previous.isEmpty else { return nil }
         return (index < previous.count ? previous[index] : previous[previous.count - 1]).weight
+    }
+    /// Maior carga já feita (séries concluídas) no exercício antes de `before`.
+    static func bestWeight(_ exercise: String, in workouts: [Workout], before: Date = .distantFuture) -> Double? {
+        workouts.filter { $0.start < before }.flatMap { $0.exercises.filter { $0.exercise == exercise }.flatMap(\.sets) }
+            .filter(\.done).compactMap(\.weight).filter { $0 > 0 }.max()
     }
     /// 1RM estimado (Epley, 1985): carga × (1 + reps/30).
     static func oneRM(weight: Double, reps: Int) -> Double { reps <= 1 ? weight : weight * (1 + Double(reps) / 30) }

@@ -99,3 +99,13 @@ final class PersonalPlanTests: XCTestCase {
         XCTAssertEqual(PersonalPlan.weeklyInvest([old[1]]).first?.weekdays, [7])
     }
 }
+
+final class GhostRecordTests: XCTestCase {
+    func testGhostUsesPersonalRecord() {
+        let old = Workout(routine: "A", start: .now.addingTimeInterval(-86400 * 9), exercises: [WorkoutExercise(exercise: "x", name: "X", primary: [], secondary: [], sets: [WorkoutSet(weight: 30, reps: 8, done: true)])])
+        let last = Workout(routine: "A", start: .now.addingTimeInterval(-86400 * 2), exercises: [WorkoutExercise(exercise: "x", name: "X", primary: [], secondary: [], sets: [WorkoutSet(weight: 24, reps: 10, done: true)])])
+        let best = TrainingMath.bestWeight("x", in: [old, last], before: .now)
+        XCTAssertEqual(best, 30)
+        XCTAssertEqual(TrainingMath.ghostWeight(sets: [WorkoutSet(reps: 10)], index: 0, previous: [WorkoutSet(weight: 24, reps: 10, done: true)], best: best), 30)
+    }
+}
