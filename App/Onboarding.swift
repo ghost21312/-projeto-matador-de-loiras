@@ -9,6 +9,8 @@ struct Onboarding: View {
     var redoing = false
     @State private var restoring = false
     @State private var cloud = false
+    /// Primeira tela: entrar na conta (restaura tudo da nuvem) ou começar do zero.
+    @State private var welcomed = false
     @StateObject private var permissions = PermissionCenter()
 
     enum Step: Hashable {
@@ -50,6 +52,12 @@ struct Onboarding: View {
     var firstName: String { profile.name.split(separator: " ").first.map(String.init) ?? "" }
 
     var body: some View {
+        if !redoing && !welcomed {
+            WelcomeChoice { withAnimation(.spring(duration: 0.45)) { welcomed = true } }
+        } else { flow }
+    }
+
+    private var flow: some View {
         VStack(spacing: 0) {
             topBar
             ZStack {
@@ -188,7 +196,7 @@ struct Onboarding: View {
                     Label("Já tenho conta: entrar e restaurar", systemImage: "person.crop.circle.badge.checkmark").font(.headline)
                         .frame(maxWidth: .infinity).padding(14).background(mint, in: RoundedRectangle(cornerRadius: 18, style: .continuous)).foregroundStyle(accentInk)
                 }.padding(.top, 10)
-                .sheet(isPresented: $cloud) { NavigationStack { CloudAccountView().toolbar { Button("Fechar") { cloud = false } } }.environmentObject(store) }
+                .sheet(isPresented: $cloud) { NavigationStack { AccountSignIn().toolbar { Button("Fechar") { cloud = false } } }.environmentObject(store).environmentObject(updates) }
                 Button { restoring = true } label: {
                     Label("Já usava o Medellin? Receber transferência", systemImage: "arrow.counterclockwise.circle").font(.subheadline.weight(.semibold))
                 }.padding(.top, 6)
