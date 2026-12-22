@@ -154,3 +154,19 @@ enum LionArt {
         return try? UNNotificationAttachment(identifier: "leo", url: copy)
     }
 }
+
+
+/// Só para as capturas automáticas: o Leo grande e sozinho (fundo do app ou fundo magenta para recorte).
+struct MascotPoster: View {
+    static var mode: Bool? {
+        let a = ProcessInfo.processInfo.arguments
+        return a.contains("-mdl-mascot-key") ? true : a.contains("-mdl-mascot") ? false : nil
+    }
+    var key: Bool
+    var body: some View {
+        ZStack {
+            (key ? Color(red: 1, green: 0, blue: 1) : paper).ignoresSafeArea()
+            LionMascot(size: 330, animated: false)
+        }.statusBarHidden()
+    }
+}

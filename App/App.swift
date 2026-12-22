@@ -109,7 +109,8 @@ import BackgroundTasks
     var body: some Scene {
         WindowGroup {
             Group {
-                if store.locked { ContentUnavailableView("Dados indisponíveis",systemImage:"lock.doc") }
+                if Store.uiTesting, let key = MascotPoster.mode { MascotPoster(key: key) }
+                else if store.locked { ContentUnavailableView("Dados indisponíveis",systemImage:"lock.doc") }
                 else if store.db.first == nil { Onboarding() }
                 else {
                     MainTabs()

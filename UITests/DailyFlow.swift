@@ -159,6 +159,14 @@ final class DailyFlow: XCTestCase {
         capture("Grupo")
         dismiss("Fechar")
         tour()
+        // O Leo sozinho, grande: no fundo do app e num fundo magenta (para recortar).
+        for (arg, name) in [("-mdl-mascot", "Leo · Mascote"), ("-mdl-mascot-key", "Leo · Mascote (recorte)")] {
+            app.terminate()
+            app.launchArguments = ["-mdl-ui-testing", arg]
+            app.launch()
+            Thread.sleep(forTimeInterval: 2)
+            capture(name)
+        }
     }
 
     /// Abas da barra nativa (Início, Agenda, Treino, Nutrição).
