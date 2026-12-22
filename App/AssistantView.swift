@@ -118,6 +118,7 @@ struct AssistantView: View {
             .environment(\.colorScheme, .dark)
             .onChange(of: dictation.text) { _, t in if dictation.recording { input = t } }
             .task {
+                if Store.uiTesting, ProcessInfo.processInfo.arguments.contains("-mdl-demo-chat"), messages.count == 1 { messages += AssistantView.demo }
                 if checkIn, messages.count == 1 {
                     let name = store.db.profile.name.split(separator: " ").first.map(String.init) ?? ""
                     messages = [ChatMessage(mine: false, text: AssistantView.checkInOpener(name: name))]
@@ -149,6 +150,17 @@ struct AssistantView: View {
     }
 
     /// Boas-vindas genéricas (sem exemplos prontos), variando a cada vez.
+    /// Conversa de exemplo, só para as capturas automáticas de tela.
+    static let demo: [ChatMessage] = [
+        ChatMessage(mine: true, text: "Almocei arroz, feijão, frango grelhado e salada"),
+        ChatMessage(mine: false, text: "Anotei no almoço: umas 620 kcal e 42 g de proteína 💪 Ainda faltam 1.480 kcal pra sua meta de hoje."),
+        ChatMessage(mine: true, text: "Quero começar a correr 3x por semana de manhã"),
+        ChatMessage(mine: false, text: "Bora! Montei 3 corridas de 40 min às 6:30 e um hábito de água pra acompanhar. Confere aí:",
+                    proposal: AssistantProposal(type: "routine", title: "Corrida de manhã",
+                                                blocks: [AssistantBlock(title: "Corrida", start: 390, duration: 40, days: [2, 4, 6], emoji: "🏃")],
+                                                habits: [HabitChoice(name: "Água", symbol: "drop.fill", unit: "copo", goal: 8)]))
+    ]
+
     static func greeting() -> String {
         let name = (UserDefaults.standard.string(forKey: LionName.key)).flatMap { $0.isEmpty ? nil : $0 } ?? "Leo"
         return [

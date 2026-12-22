@@ -51,8 +51,14 @@ final class DailyFlow: XCTestCase {
 
     func testOnboardingTrainingPersistenceAndNavigation() {
         app = XCUIApplication()
-        app.launchArguments = ["-mdl-ui-testing"]
+        app.launchArguments = ["-mdl-ui-testing", "-mdl-demo-chat"]
         app.launch()
+        // Tela de entrada: entrar na conta ou começar do zero.
+        if app.buttons["comecar"].waitForExistence(timeout: 10) {
+            capture("Boas-vindas")
+            if visit(app.buttons["entrar-conta"]) { capture("Entrar na conta"); dismiss("Fechar") }
+            tap(app.buttons["comecar"], "comecar")
+        }
         // Onboarding: uma captura por etapa.
         XCTAssertTrue(app.textFields["nome"].waitForExistence(timeout: 10))
         capture("Onboarding · Nome")
@@ -163,6 +169,15 @@ final class DailyFlow: XCTestCase {
 
     /// Passeio pelas telas internas só para capturas (não falha se algo não abrir).
     func tour() {
+        tab("Início")
+        capture("Hoje")
+        let leo = app.tabBars.buttons.element(boundBy: 2)
+        if leo.waitForExistence(timeout: 4) {
+            leo.tap()
+            Thread.sleep(forTimeInterval: 1.5)
+            capture("Leo · Conversa")
+            dismiss("Fechar")
+        }
         tab("Agenda")
         if visit(app.buttons["Semana"]) { capture("Agenda · Semana") }
         if visit(app.buttons["Mês"]) { capture("Agenda · Mês") }

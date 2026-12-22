@@ -17,6 +17,14 @@ let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: dir.appen
 collect(manifest, into: &items)
 items = items.filter { $0.0.range(of: #"^\d{3} "#, options: .regularExpression) != nil }.sorted { $0.0 < $1.0 }
 print("Capturas:", items.count)
+// Também cada tela em resolução total (para divulgação), com o nome da tela.
+for (i, item) in items.enumerated() {
+    var t = String(item.0.dropFirst(4))
+    if let r = t.range(of: #"_\d+_[0-9A-F-]+\.png$"#, options: .regularExpression) { t.removeSubrange(r) }
+    let safe = t.replacingOccurrences(of: " · ", with: "-").replacingOccurrences(of: " ", with: "-")
+        .folding(options: .diacriticInsensitive, locale: nil).filter { $0.isLetter || $0.isNumber || $0 == "-" }
+    try? FileManager.default.copyItem(at: dir.appendingPathComponent(item.1), to: out.appendingPathComponent(String(format: "HD-%03d-", i + 1) + safe + ".png"))
+}
 
 let cellW: CGFloat = 590, cellH: CGFloat = 1278, label: CGFloat = 80, pad: CGFloat = 44
 let cols = 3, rows = 2
