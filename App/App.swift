@@ -129,6 +129,8 @@ import BackgroundTasks
                     // Check-in de 15 dias agora é um card em Hoje (dá para fechar); volta a cada abertura até responder.
                     CheckInPrompt.shared.hidden = false
                     await updates.check()
+                    GroupService.shared.configure(updates.config)
+                    await LeoInbox.check(store)
                     if updates.pending != nil { updates.presented = true }
                     updates.notifyIfNew(appOpen: true); updates.clearReminderIfCurrent()
                     if !Store.uiTesting { await HealthSync.shared.sync(into: store) }

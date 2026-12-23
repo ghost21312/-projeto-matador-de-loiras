@@ -337,17 +337,33 @@ struct AssistantView: View {
     }
 
     private func apply(_ p: AssistantProposal) {
+        if p.type == "start" {
+            let title = p.title ?? "Atividade"
+            Task { await FreeActivityCenter.shared.start(title: title, emoji: p.emoji) }
+            return
+        }
+        lastMissing = ProposalApplier.apply(p, store: store, asked: messages.last(where: \.mine)?.text ?? "")
+        if p.type == "remove" || p.type == "edit" {
+            for o in p.ops ?? [] {
+                if o.op == "invite" { invite(o) }
+                if o.op == "open", let route = o.text {
+                    Task { try? await Task.sleep(for: .milliseconds(900)); dictation.stop(); if !embedded { dismiss() }; AppRouter.shared.open(route) }
+                }
+            }
+        }
+    }
+}
+
+/// Aplica uma proposta do Leo nos dados (sem interface). Usado pelo chat e pelos ajustes enviados para a conta.
+enum ProposalApplier {
+    /// Devolve os nomes que não encontrou. `asked`: a frase da pessoa (para "só hoje"/"amanhã").
+    @MainActor @discardableResult static func apply(_ p: AssistantProposal, store: Store, asked: String = "") -> [String] {
         if let e = p.extra {
             let cal = Calendar.current
             let date = e.start.flatMap { cal.date(bySettingHour: $0 / 60, minute: $0 % 60, second: 0, of: .now) }.map { min($0, .now) } ?? .now
             let item = ExtraActivity(date: date, title: e.title, emoji: e.emoji, minutes: e.minutes, intensity: e.intensity, kcal: e.kcal, points: e.points, effects: e.effects, why: e.why, sources: e.sources)
             store.save { $0.extras = ($0.extras ?? []) + [item] }
-            return
-        }
-        if p.type == "start" {
-            let title = p.title ?? "Atividade"
-            Task { await FreeActivityCenter.shared.start(title: title, emoji: p.emoji) }
-            return
+            return []
         }
         if p.type == "remove" || p.type == "edit" {
             var missing: [String] = []
@@ -355,27 +371,20 @@ struct AssistantView: View {
                 PersonalMigration.remove(p.remove ?? [], from: &db)
                 missing = AssistantEdits.apply(p.ops ?? [], to: &db)
             }
-            lastMissing = missing
-            for o in p.ops ?? [] {
-                if o.op == "invite" { invite(o) }
-                if o.op == "open", let route = o.text {
-                    Task { try? await Task.sleep(for: .milliseconds(900)); dictation.stop(); if !embedded { dismiss() }; AppRouter.shared.open(route) }
-                }
-            }
-            return
+            return missing
         }
         if p.type == "workout" {
             let routines = Assistant.routines(p, db: ExerciseDB.all)
-            guard !routines.isEmpty else { return }
+            guard !routines.isEmpty else { return [] }
             store.save { db in var t = db.training ?? TrainingData(); t.routines = routines; t.split = p.title ?? "Treino personalizado"; db.training = t }
-            return
+            return []
         }
         // A IA mandou "novo horário" para algo que já existe (ex.: academia, jantar)? Vira mudança no que existe,
         // ou mudança só no dia se a pessoa falou "hoje"/"amanhã" — nunca um segundo item igual.
         var p = p
-        let asked = messages.last(where: \.mine)?.text ?? ""
         let snapshot = store.db
         var converted: [AssistantOp] = []
+        var allMissing: [String] = []
         p.blocks = p.blocks?.filter { b in
             guard let name = AssistantEdits.existing(b.title, in: snapshot) else { return true }
             let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
@@ -389,8 +398,8 @@ struct AssistantView: View {
         if !converted.isEmpty {
             var missing: [String] = []
             store.save { db in missing = AssistantEdits.apply(converted, to: &db) }
-            lastMissing = missing
-            if (p.blocks ?? []).isEmpty && (p.habits ?? []).isEmpty { return }
+            allMissing += missing
+            if (p.blocks ?? []).isEmpty && (p.habits ?? []).isEmpty { return allMissing }
         }
         let alarms = Set((p.blocks ?? []).filter { $0.alarm == true }.map { FoodSearch.normalize($0.title) })
         // Compromissos de um dia só entram direto na agenda daquele dia (não viram rotina).
@@ -431,8 +440,10 @@ struct AssistantView: View {
         #if canImport(AlarmKit)
         if #available(iOS 26.0, *), !alarms.isEmpty { let db = store.db; Task { try? await WakeAlarm.sync(db) } }
         #endif
+        return allMissing
     }
 }
+
 
 /// Card da proposta: o que vai entrar, com Confirmar / Modificar / Recusar.
 struct ProposalCard: View {
