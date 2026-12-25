@@ -66,7 +66,7 @@ enum FoodSearch {
                           "ovo, de galinha, inteiro, cozido", "batata, inglesa, cozida", "queijo, minas, frescal", "frango, peito, sem pele, grelhado", "macarrao, trigo, cozido",
                           "carne, bovina, patinho, sem gordura, grelhado"]
     /// Busca mais comum → nome da TACO.
-    static let synonyms: [String: String] = ["bife": "carne bovina grelhado", "file de frango": "frango peito", "frango file": "frango peito", "filé de frango": "frango peito", "carne moida": "carne bovina moido",
+    static let synonyms: [String: String] = ["bife": "carne bovina grelhado", "file de frango": "frango peito", "frango file": "frango peito", "pao de forma": "pao trigo forma", "filé de frango": "frango peito", "carne moida": "carne bovina moido",
                                              "frango desfiado": "frango peito cozido", "macarrao": "macarrao trigo cozido", "arroz branco": "arroz tipo 1 cozido",
                                              "ovo mexido": "ovo mexido usda", "ovos mexidos": "ovo mexido usda", "cafe com leite": "cafe com leite preparado",
                                              "mussarela": "queijo mozarela", "muçarela": "queijo mozarela", "tomate": "tomate cru"]

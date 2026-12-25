@@ -226,9 +226,12 @@ extension FoodAI {
             var fromTaco = false
             if let ref = reference(for: x.name, in: table), let rp = ref.p, let rk = ref.k {
                 // Referência clara: diferença acima de 10% fica com a TACO (a IA erra para os dois lados).
-                var off = abs(x.protein - rp) > max(2, rp * 0.1) || abs(x.kcal - rk) > max(10, rk * 0.1)
-                // Acima da TACO só por gordura (óleo do preparo caseiro, até +35%): a IA está certa, a TACO é sem óleo.
-                if off, abs(x.protein - rp) <= max(2, rp * 0.15), x.fat > (ref.f ?? 0), x.kcal > rk, x.kcal <= rk * 1.35 { off = false }
+                var off = abs(x.protein - rp) > max(2, rp * 0.05) || abs(x.kcal - rk) > max(10, rk * 0.03)
+                // Acima da TACO só pelo óleo do preparo caseiro (arroz, feijão, refogado…, até +35%): a gordura a mais explica
+                // a diferença de kcal; a TACO é sem óleo.
+                let rf = ref.f ?? 0
+                if off, abs(x.protein - rp) <= max(2, rp * 0.15), x.fat > rf, x.kcal > rk, x.kcal <= rk * 1.35,
+                   abs((x.kcal - rk) - 9 * (x.fat - rf)) <= max(10, rk * 0.05) { off = false }
                 fromTaco = true
                 if off {
                     x.kcal = rk; x.protein = rp; x.carbs = ref.cb ?? x.carbs; x.fat = ref.f ?? x.fat

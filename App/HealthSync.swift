@@ -145,8 +145,8 @@ import CoreLocation
         let dist = w.statistics(for: HKQuantityType(.distanceWalkingRunning))?.sumQuantity()?.doubleValue(for: .meter()) ?? 0
         let locations = await route(of: w)
         let points = locations.map { RunPoint(lat: $0.coordinate.latitude, lon: $0.coordinate.longitude, alt: $0.altitude, t: $0.timestamp.timeIntervalSince(w.startDate)) }
-        var gain = 0.0
-        for (a, b) in zip(points, points.dropFirst()) where b.alt > a.alt { gain += b.alt - a.alt }
+        // Mesma subida filtrada da corrida gravada no app (ruído do GPS não vira morro).
+        let gain = RunMath.elevationGain(points)
         // Parciais por km a partir da rota (sem rota, ficam vazias).
         var splits: [Double] = [], acc = 0.0, last = 0.0
         for (a, b) in zip(points, points.dropFirst()) {

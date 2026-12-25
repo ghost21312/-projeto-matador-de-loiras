@@ -25,12 +25,15 @@ enum ExerciseEnergy {
             let dup = runList.contains { o in
                 HealthMerge.overlaps((o.start, o.end), (r.start, r.end))
                     || (abs(o.start.timeIntervalSince(r.start)) < 2 * 3600 && o.distance > 0 && abs(o.distance - r.distance) <= max(150, o.distance * 0.05))
+                    // Print/manual sem rota (horário aproximado) × corrida com rota no mesmo dia e distância quase igual.
+                    || ((o.points.isEmpty != r.points.isEmpty) && Calendar.current.isDate(o.start, inSameDayAs: r.start) && o.distance > 0 && abs(o.distance - r.distance) <= max(100, o.distance * 0.02))
             }
             if !dup { runList.append(r) }
         }
         let runs = runList.map { r in
             // Importada (Strava costuma dar o gasto bruto): fica com o menor entre o valor salvo e o líquido pela ACSM.
-            let net = RunMath.calories(distance: r.distance, duration: r.duration, elevationGain: r.elevationGain, weightKg: kg)
+            let climb = r.points.isEmpty ? r.elevationGain : RunMath.elevationGain(r.points)
+            let net = RunMath.calories(distance: r.distance, duration: r.duration, elevationGain: climb, weightKg: kg)
             let kcal = !r.points.isEmpty ? (net ?? r.kcal ?? 0) : [r.kcal, net].compactMap { $0 }.min() ?? 0
             return ExerciseBurn(id: "r" + r.id.uuidString, date: r.start, title: "Corrida", detail: String(format: "%.2f km · %@", r.distance / 1000, RunMath.clock(r.duration)).replacingOccurrences(of: ".", with: ","), kcal: kcal, kind: .run)
         }
@@ -55,7 +58,7 @@ enum ExerciseEnergy {
             guard !taken.contains(where: { HealthMerge.overlaps($0, (w.start, w.end)) }) else { continue }
             // Musculação do relógio no mesmo dia de um treino lançado no app (lançado depois, com outro horário): conta uma vez.
             // Inclui treino lançado na manhã seguinte (até 18 h) e relógio que grava como funcional/cross/HIIT.
-            let strengthKinds = ["Musculação", "Treino funcional", "Cross training", "HIIT", "Treino", "Força", "Core"]
+            let strengthKinds = ["Musculação", "Cross training"]
             if strengthKinds.contains(w.kind), workouts.contains(where: { $0.doneSets > 0 && abs($0.start.timeIntervalSince(w.start)) < 18 * 3600 }) { continue }
             taken.append((w.start, w.end))
             var detail: String = "\(w.minutes) min"

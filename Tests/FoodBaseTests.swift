@@ -30,6 +30,7 @@ final class FoodBaseTests: XCTestCase {
         XCTAssertTrue(first("maçã").hasPrefix("Maçã"))
         XCTAssertEqual(first("pães"), "Pão, trigo, francês")
         XCTAssertEqual(first("mussarela"), "Queijo, mozarela")
+        XCTAssertEqual(first("pão de forma"), "Pão, trigo, forma")
     }
 
     func testAIReferenceNeverUsesRawOrPowder() {
@@ -83,5 +84,16 @@ final class FoodBaseTests: XCTestCase {
         // Patinho grelhado tem 35,9 g/100 g na TACO: não pode ser cortado para 32.
         let ai = AIMealResult(summary: "", items: [AIFood(name: "Patinho grelhado", grams: 120, kcal: 215, protein: 35, carbs: 0, fat: 7.5)])
         XCTAssertGreaterThanOrEqual(FoodAI.checked(ai, table: Self.foods, typedAmounts: false).items[0].protein, 35)
+    }
+}
+
+extension FoodBaseTests {
+    func testHomeCookedRiceKeepsOilButBananaDoesNot() {
+        // Arroz caseiro: +27 kcal explicados por +3 g de gordura (óleo) → fica o da IA.
+        let rice = AIMealResult(summary: "", items: [AIFood(name: "Arroz branco", grams: 150, kcal: 155, protein: 2.5, carbs: 28, fat: 3.2)])
+        XCTAssertEqual(FoodAI.checked(rice, table: Self.foods, typedAmounts: true).items[0].kcal, 155)
+        // Banana com kcal inflada sem gordura que explique: volta para a TACO.
+        let banana = AIMealResult(summary: "", items: [AIFood(name: "Banana prata", grams: 75, kcal: 120, protein: 1.3, carbs: 26, fat: 0.3)])
+        XCTAssertEqual(FoodAI.checked(banana, table: Self.foods, typedAmounts: true).items[0].kcal, 98)
     }
 }

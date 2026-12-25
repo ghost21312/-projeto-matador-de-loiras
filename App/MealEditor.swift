@@ -167,7 +167,7 @@ struct MealEditor: View {
             VStack(spacing: 8) {
                 IconBadge(symbol: "fork.knife", tone: .green, size: 48)
                 Text("Digite o nome do alimento").font(.headline).foregroundStyle(ink)
-                Text("São 598 alimentos brasileiros, com medidas como colher, xícara e unidade.").font(.subheadline).foregroundStyle(muted).multilineTextAlignment(.center)
+                Text("São mais de 600 alimentos brasileiros, com medidas como colher, xícara e unidade.").font(.subheadline).foregroundStyle(muted).multilineTextAlignment(.center)
             }.frame(maxWidth: .infinity).padding(.vertical, 20)
         }
     }
