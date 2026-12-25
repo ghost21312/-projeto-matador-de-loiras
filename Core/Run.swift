@@ -66,13 +66,13 @@ enum RunMath {
         return gain
     }
     /// Gasto pela equação de corrida do ACSM: VO₂ = 3,5 + 0,2·v + 0,9·v·inclinação (mL/kg/min, v em m/min);
-    /// ≈ 5 kcal por litro de O₂. Estimativa.
+    /// ≈ 5 kcal por litro de O₂. Gasto LÍQUIDO: sem os 3,5 de repouso, que a TMB × 1,2 da meta já conta.
     static func calories(distance: Double, duration: Double, elevationGain: Double, weightKg: Double?) -> Int? {
         guard let kg = weightKg, (25...350).contains(kg), duration > 0, distance > 0 else { return nil }
         let minutes = duration / 60
         let speed = distance / minutes
         let grade = min(0.15, max(0, elevationGain / distance))
-        let vo2 = 3.5 + 0.2 * speed + 0.9 * speed * grade
+        let vo2 = 0.2 * speed + 0.9 * speed * grade
         return Int((vo2 * kg / 1000 * 5 * minutes).rounded())
     }
     static func pace(_ secondsPerKm: Double?) -> String {

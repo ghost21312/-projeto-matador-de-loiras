@@ -28,8 +28,14 @@ struct FoodItem: Codable, Identifiable, Hashable {
     var defaultMeasure: FoodMeasure {
         m.first { $0.n.hasPrefix("porção") } ?? m.first { $0.n == "unidade" } ?? m.first ?? FoodMeasure(n: "g", g: 100)
     }
-    /// Líquidos usam ml (densidade ≈ 1, aproximação usual da tabela).
-    var liquid: Bool { c.hasPrefix("Bebidas") || n.hasPrefix("Leite") || n.hasPrefix("Suco") || n.hasPrefix("Café, infusão") }
+    /// Líquidos usam ml (densidade ≈ 1, aproximação usual da tabela). Leite em pó/condensado é pesado em gramas.
+    var liquid: Bool {
+        let parts = FoodSearch.normalize(n).split(whereSeparator: { !$0.isLetter }).map(String.init)
+        if parts.contains("po") || parts.contains("condensado") { return false }
+        return c.hasPrefix("Bebidas") || n.hasPrefix("Leite") || n.hasPrefix("Suco") || n.hasPrefix("Café, infusão")
+    }
+    /// Valor de alimento cru (a pessoa costuma pesar pronto): o app avisa.
+    var isRaw: Bool { let l = FoodSearch.normalize(n); return l.hasSuffix(", cru") || l.hasSuffix(", crua") || l.contains(", cru,") || l.contains(", crua,") }
 }
 
 struct Nutrients: Equatable {
@@ -47,22 +53,64 @@ enum FoodSearch {
     static func normalize(_ s: String) -> String {
         s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "pt_BR")).lowercased()
     }
-    /// Todas as palavras precisam aparecer. Ordem: começa com a busca > primeira palavra igual > outras.
+    /// Palavras que não ajudam a achar o alimento na TACO ("peito de frango" = "Frango, peito").
+    static let filler: Set<String> = ["de", "do", "da", "dos", "das", "com", "e", "o", "a", "em", "no", "na", "ao", "tipo", "branco", "branca", "comum", "normal", "caseiro", "caseira"]
+    /// Pronto para comer (o que a pessoa pesa no prato).
+    static let readyWords = ["cozid", "grelhad", "assad", "frit", "refogad", "ensopad", "pronto", "torrad"]
+    /// Estado ou parte que muda muito as calorias: vai para o fim, a não ser que a pessoa escreva.
+    static let rawOrOdd = ["cru", "crua", "po", "condensado", "desidratado", "figado", "coracao", "moela", "bucho", "lingua", "miolo", "rim", "com pele"]
+    /// Alimentos do dia a dia que aparecem primeiro quando a busca é genérica ("leite", "pão", "arroz").
+    static let staples = ["leite, de vaca, integral", "pao, trigo, frances", "arroz, tipo 1, cozido", "azeite, de oliva", "banana, prata", "feijao, carioca, cozido",
+                          "ovo, de galinha, inteiro, cozido", "batata, inglesa, cozida", "queijo, minas, frescal", "frango, peito, sem pele, grelhado", "macarrao, trigo, cozido",
+                          "carne, bovina, patinho, sem gordura, grelhado"]
+    /// Busca mais comum → nome da TACO.
+    static let synonyms: [String: String] = ["bife": "carne bovina grelhado", "file de frango": "frango peito", "filé de frango": "frango peito", "carne moida": "carne bovina moido",
+                                             "frango desfiado": "frango peito cozido", "macarrao": "macarrao trigo cozido", "arroz branco": "arroz tipo 1 cozido"]
+    /// Raiz da palavra: "moída" acha "moído", "cozida" acha "cozido".
+    static func stem(_ w: String) -> String {
+        var w = w
+        if w.count > 4, w.hasSuffix("s") { w.removeLast() }
+        if w.count > 4, w.hasSuffix("a") || w.hasSuffix("o") { w.removeLast() }
+        return w
+    }
+    /// Todas as palavras importantes precisam aparecer. Ordem: alimento do dia a dia e pronto antes de cru (quando existe a versão pronta),
+    /// comum antes de miúdo/pó/condensado, começa com a busca > primeira palavra igual > nome mais curto.
     static func search(_ query: String, in items: [FoodItem], limit: Int = 40) -> [FoodItem] {
         let q = normalize(query).trimmingCharacters(in: .whitespaces)
-        let words = q.split(whereSeparator: { $0 == " " || $0 == "," }).map(String.init).filter { !$0.isEmpty }
+        let primary = rank(q, in: items, limit: limit)
+        guard let alt = synonyms[q] else { return primary }
+        let extra = rank(alt, in: items, limit: limit).filter { e in !primary.contains { $0.id == e.id && $0.n == e.n } }
+        return Array((extra + primary).prefix(limit))
+    }
+    private static func rank(_ q: String, in items: [FoodItem], limit: Int) -> [FoodItem] {
+        let typed = q.split(whereSeparator: { $0 == " " || $0 == "," }).map(String.init).filter { !$0.isEmpty }
+        let kept = typed.filter { !filler.contains($0) }
+        let words = (kept.isEmpty ? typed : kept).map(stem)
         guard !words.isEmpty else { return [] }
-        func score(_ item: FoodItem) -> Int? {
+        let matches = items.filter { item in item.usable && words.allSatisfy { normalize(item.n).contains($0) } }
+        // "Batata, doce, crua" só vai pro fim se existe "Batata, doce, cozida"; banana crua (é assim que se come) não.
+        func key(_ n: String) -> String { n.split(separator: ",").prefix(2).joined(separator: ",") }
+        let readyKeys = Set(matches.map { normalize($0.n) }.filter { n in readyWords.contains { n.contains($0) } }.map(key))
+        let saysBranco = typed.contains("branco") || typed.contains("branca")
+        func score(_ item: FoodItem) -> Int {
             let name = normalize(item.n)
-            guard item.usable, words.allSatisfy({ name.contains($0) }) else { return nil }
+            let parts = Set(name.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
             var s = 0
             if name.hasPrefix(q) { s += 100 }
             if name.hasPrefix(words[0]) { s += 50 }
-            if name.contains("cozid") || name.contains("grelhad") || name.contains("crua") || name.contains("cru,") { s += 5 }
+            if staples.contains(where: { name.hasPrefix($0) }) { s += 20 }
+            if readyWords.contains(where: { name.contains($0) }) { s += 12 }
+            for w in rawOrOdd {
+                let has = w.contains(" ") ? name.contains(w) : parts.contains(w)
+                guard has, !q.contains(w) else { continue }
+                if w == "cru" || w == "crua" { if readyKeys.contains(key(name)) { s -= 40 } } else { s -= 40 }
+            }
+            if saysBranco && parts.contains("integral") { s -= 30 }
+            if parts.contains("peito") { s += 6 }
             s -= name.count / 10
             return s
         }
-        return items.compactMap { item in score(item).map { (item, $0) } }
+        return matches.map { ($0, score($0)) }
             .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.n < $1.0.n }
             .prefix(limit).map(\.0)
     }

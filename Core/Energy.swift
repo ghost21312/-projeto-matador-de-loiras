@@ -5,7 +5,7 @@ import Foundation
 // Gasto total = TMB × 1,2 (dia a dia) + média diária do exercício dos últimos 7 dias (estável; não muda no meio do dia).
 // Déficit para perder gordura: ≈ 0,5% do peso por semana (5,5 kcal × kg por dia), entre 300 e 750 kcal e no máximo 25% do gasto.
 //   Perder 0,5–1%/sem preserva massa magra; mais rápido aumenta a perda de músculo (Helms et al., JISSN 2014; Garthe et al., IJSNEM 2011).
-//   Nunca abaixo da TMB. Recomposição: metade do déficit. Ganhar massa: +275 kcal (≈0,25 kg/sem; Iraki et al., Sports 2019).
+//   Piso fixo 1500/1200 kcal. Recomposição: metade do déficit. Ganhar massa: +275 kcal (≈0,25 kg/sem; Iraki et al., Sports 2019).
 // Macros por kg de peso (consenso ACSM/AND/DC, Thomas et al., Med Sci Sports Exerc 2016; Morton et al., BJSM 2018):
 //   proteína 1,8 g/kg em déficit/recomposição e 1,6 g/kg nos demais (faixa eficaz 1,6–2,2);
 //   gordura 0,8 g/kg, nunca abaixo de 20% das calorias (hormônios e vitaminas lipossolúveis);
@@ -79,15 +79,26 @@ struct NutritionPlanData: Codable, Equatable {
     var weight: Double? = nil
     /// Ritmo escolhido para perder gordura (planos antigos: normal).
     var pace: LossPace? = nil
+    /// Ajuste fino da pessoa (−300…+300 kcal), somado à meta de todo dia.
+    var extra: Int? = nil
     var adjustment: Int { kcal - tdee }
 }
 
 extension NutritionPlanData {
+    /// Mesmo plano com o peso de hoje: a TMB de Mifflin muda 10 kcal por kg, e o gasto sem exercício acompanha.
+    func updated(weightKg kg: Double) -> NutritionPlanData {
+        guard let w = weight, (25...350).contains(kg), abs(kg - w) >= 0.1 else { return self }
+        var p = self
+        p.bmr = max(800, bmr + Int((10 * (kg - w)).rounded()))
+        p.tdee = Energy.round10(Double(p.bmr) * Energy.restFactor)
+        p.weight = kg
+        return p
+    }
     /// Refaz o plano pela regra atual (sem exercício; o exercício entra na meta do dia).
     func recalculated(weightKg: Double? = nil) -> NutritionPlanData {
         let kg = weightKg ?? weight ?? Double(protein) / 2.0
         let d = Energy.dailyGoal(self, weightKg: kg, avgExercise: 0)
-        return NutritionPlanData(bmr: bmr, tdee: tdee, kcal: d.kcal, protein: d.protein, fat: d.fat, carbs: d.carbs, goal: goal, weight: kg, pace: pace)
+        return NutritionPlanData(bmr: bmr, tdee: tdee, kcal: d.kcal, protein: d.protein, fat: d.fat, carbs: d.carbs, goal: goal, weight: kg, pace: pace, extra: extra)
     }
 }
 
@@ -124,10 +135,13 @@ enum Energy {
         let d = dailyGoal(base, weightKg: weightKg, avgExercise: 0)
         return NutritionPlanData(bmr: bmr, tdee: base.tdee, kcal: d.kcal, protein: d.protein, fat: d.fat, carbs: d.carbs, goal: goal, weight: weightKg, pace: base.pace)
     }
-    /// Meta do dia: gasto sem exercício + média diária de exercício dos últimos 7 dias + ajuste do objetivo; nunca abaixo da TMB.
+    /// Meta do dia: gasto sem exercício + média diária de exercício dos últimos 7 dias + ajuste do objetivo + ajuste fino da pessoa.
+    /// Piso fixo de segurança (1500 homens / 1200 mulheres). Ficar abaixo da TMB com o déficit é normal e esperado:
+    /// a TMB é só o repouso, o gasto real é maior. O antigo piso na TMB comia o déficit (−500 virava −390).
     static func dailyGoal(_ p: NutritionPlanData, weightKg kg: Double, avgExercise: Double) -> (kcal: Int, protein: Int, fat: Int, carbs: Int) {
-        let total = Double(p.tdee) + max(0, min(avgExercise, 1500))
-        let kcal = Double(round10(max(Double(p.bmr), floor(bmr: p.bmr), total + adjustment(p.goal, pace: p.pace, weightKg: kg, total: total))))
+        let total = Double(p.tdee) + max(0, min(avgExercise, 1200))
+        let target = total + adjustment(p.goal, pace: p.pace, weightKg: kg, total: total) + Double(max(-300, min(p.extra ?? 0, 300)))
+        let kcal = Double(round10(max(floor(bmr: p.bmr), target)))
         let m = macros(kcal, weightKg: kg, goal: p.goal)
         return (Int(kcal), m.protein, m.fat, m.carbs)
     }

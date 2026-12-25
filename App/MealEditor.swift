@@ -282,7 +282,9 @@ struct MealEditor: View {
             guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any], let list = root["products"] as? [[String: Any]] else { throw URLError(.cannotParseResponse) }
             products = list.compactMap { p in
                 guard let name = p["product_name"] as? String, !name.isEmpty, let n = p["nutriments"] as? [String: Any],
-                      let kcal = n["energy-kcal_100g"] as? Double else { return nil }
+                      let kcal = n["energy-kcal_100g"] as? Double,
+                      // Sem proteína, carbo e gordura no rótulo: não entra (viraria 0 g sem ninguém perceber).
+                      n["proteins_100g"] is Double, n["carbohydrates_100g"] is Double, n["fat_100g"] is Double else { return nil }
                 let brand = (p["brands"] as? String)?.split(separator: ",").first.map(String.init) ?? ""
                 let serving = (p["serving_quantity"] as? Double) ?? Double(p["serving_quantity"] as? String ?? "")
                 let food = FoodItem(id: -3, n: name, c: "Produto", k: kcal, p: n["proteins_100g"] as? Double ?? 0, cb: n["carbohydrates_100g"] as? Double ?? 0,

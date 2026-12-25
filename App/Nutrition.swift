@@ -2,6 +2,7 @@ import SwiftUI
 
 struct Nutrition:View {
     @EnvironmentObject var store:Store
+    @Environment(\.scenePhase) private var scenePhase
     @State private var date=Date()
     /// Meta do dia mostrado (automática acompanha o exercício da semana; ou a fixa que a pessoa digitou).
     var dayGoal:(kcal:Int,protein:Int,fat:Int,carbs:Int)? { ExerciseEnergy.goal(store.db,on:date) }
@@ -21,13 +22,12 @@ struct Nutrition:View {
                 if !apologized && store.db.nutritionPlan != nil { NutritionApologyCard{recalculating=true} }
                 if tab=="Plano"{
                     Button{recalculating=true}label:{Label("Refazer cálculo da meta",systemImage:"arrow.triangle.2.circlepath").frame(maxWidth:.infinity)}.buttonStyle(.bordered).tint(accent)
-                    NutritionEstimate(goal:$goal)
                     VStack(alignment:.leading,spacing:14){
                         Text("Meta calórica diária").font(.headline)
                         TextField("Energia em kcal",text:$goal).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
-                        Button("Salvar meta fixa"){if let value=Int(goal),(1...100000).contains(value){store.save{$0.kcalGoal=Double(value);$0.kcalManual=true};if store.issue==nil{tab="Hoje"}}}.disabled(!(1...100000).contains(Int(goal) ?? 0))
+                        Button("Salvar meta fixa"){if let value=Int(goal),(1000...6000).contains(value){store.save{$0.kcalGoal=Double(value);$0.kcalManual=true};if store.issue==nil{tab="Hoje"}}}.disabled(!(1000...6000).contains(Int(goal) ?? 0))
                         if store.db.kcalManual == true { Button("Voltar para a meta automática"){store.save{$0.kcalManual=nil};tab="Hoje"}.font(.subheadline) }
-                        Text("Automática (como o MyFitnessPal): metabolismo basal × 1,2 + a média de exercício dos últimos 7 dias, menos o déficit do seu ritmo (🐢 400, 🐕 500 ou 🐇 600 kcal), nunca abaixo do metabolismo basal. Proteína 1,6–1,8 g/kg, gordura ≥ 0,8 g/kg e o resto em carboidrato — recomendações do ACSM e da ISSN para quem treina.").font(.caption).foregroundStyle(muted)
+                        Text("Automática (como o MyFitnessPal): metabolismo basal × 1,2 + a média de exercício dos últimos 7 dias, menos o déficit do seu ritmo (🐢 400, 🐕 500 ou 🐇 600 kcal), nunca abaixo de 1500 kcal. O peso novo que você registra já muda a meta. Proteína 1,6–1,8 g/kg, gordura ≥ 0,8 g/kg e o resto em carboidrato — recomendações do ACSM e da ISSN para quem treina.").font(.caption).foregroundStyle(muted)
                     }.panel()
                 } else{
                     if tab=="Histórico"{DatePicker("Dia",selection:$date,in:...Date.now,displayedComponents:.date)}
@@ -70,7 +70,7 @@ struct Nutrition:View {
                     Button{editing=Meal(date:date)}label:{Label("Adicionar refeição",systemImage:"plus")}.buttonStyle(SoftButtonStyle(prominent:false))
                 }
             }.padding()
-        }.background(paper).navigationTitle("Nutrição").onChange(of:tab){_,v in if v=="Hoje"{date = .now}}.onAppear{goal=dayGoal.map{String($0.kcal)} ?? ""}
+        }.background(paper).navigationTitle("Nutrição").onChange(of:tab){_,v in if v=="Hoje"{date = .now}}.onChange(of:scenePhase){_,ph in if ph == .active, tab=="Hoje", !Calendar.current.isDateInToday(date){date = .now}}.onAppear{goal=dayGoal.map{String($0.kcal)} ?? ""}
         .sheet(item:$editing){MealEditor(meal:$0)}
         .sheet(isPresented:$recalculating,onDismiss:{goal=dayGoal.map{String($0.kcal)} ?? ""}){NutritionRecalcSheet()}
     }

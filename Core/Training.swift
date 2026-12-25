@@ -133,12 +133,13 @@ struct TrainingData: Codable, Equatable {
 }
 
 enum TrainingMath {
-    /// MET do Compendium of Physical Activities 2024: 02054 (vários exercícios, 8–15 repetições) = 3,5;
-    /// 02050 (musculação vigorosa) = 6,0. kcal = MET × kg × horas.
+    /// MET do Compendium of Physical Activities 2024: 02054 (vários exercícios, 8–15 repetições) = 3,5.
+    /// "Intenso" = 5,0: o 02050 (6,0) é medido sem os descansos entre séries, que somam metade de uma sessão longa.
+    /// Gasto LÍQUIDO: (MET − 1) × kg × horas. O 1 MET de repouso já está na TMB × 1,2 da meta (sem isso contaria duas vezes).
     static func calories(weightKg: Double?, start: Date, end: Date, vigorous: Bool) -> Int? {
         guard let kg = weightKg, (25...350).contains(kg) else { return nil }
         let hours = max(0, end.timeIntervalSince(start)) / 3600
-        return ((vigorous ? 6.0 : 3.5) * kg * min(hours, 5)).roundedDown
+        return (((vigorous ? 5.0 : 3.5) - 1) * kg * min(hours, 3)).roundedDown
     }
 
     /// MET do cardio. Esteira pelas equações do ACSM (caminhada até 8 km/h, corrida acima), com inclinação;
@@ -159,10 +160,16 @@ enum TrainingMath {
     }
     static func cardioCalories(_ c: CardioBlock, weightKg: Double?) -> Int? {
         guard let kg = weightKg, (25...350).contains(kg) else { return nil }
-        return (cardioMET(c) * kg * Double(max(0, min(c.minutes, 300))) / 60).roundedDown
+        // Líquido: tira o 1 MET de repouso, que a meta já conta.
+        return (max(0, cardioMET(c) - 1) * kg * Double(max(0, min(c.minutes, 300))) / 60).roundedDown
     }
     /// Total do treino: musculação no tempo que sobra + cada bloco de cardio (sem contar o mesmo tempo duas vezes).
     static func workoutCalories(_ w: Workout, weightKg: Double?, end: Date) -> Int? {
+        // Treino esquecido aberto: conta só até 10 min depois da última série feita.
+        var end = end
+        if let last = w.exercises.flatMap(\.sets).compactMap(\.doneAt).filter({ $0 > w.start }).max() {
+            end = min(end, last.addingTimeInterval(10 * 60 + Double(w.cardioMinutes * 60)))
+        }
         let cardioSeconds = Double(w.cardioMinutes * 60)
         let strengthEnd = max(w.start, end.addingTimeInterval(-cardioSeconds))
         guard let strength = calories(weightKg: weightKg, start: w.start, end: strengthEnd, vigorous: w.vigorous) else { return nil }

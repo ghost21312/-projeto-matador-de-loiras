@@ -185,7 +185,10 @@ enum AssistantEdits {
             let groups = ["Café da manhã", "Almoço", "Lanche", "Jantar"]
             let hour = cal.component(.hour, from: .now)
             let group = groups.first { n($0) == n(m.group) } ?? (hour < 11 ? "Café da manhã" : hour < 15 ? "Almoço" : hour < 19 ? "Lanche" : "Jantar")
-            db.meals.append(Meal(name: m.name, group: group, date: day, grams: m.grams, kcal: m.kcal, protein: max(0, m.protein), carbs: max(0, m.carbs), fat: max(0, m.fat)))
+            // Mesma conferência do registro por foto: valores da TACO quando é claramente o mesmo alimento, kcal × macros, porção.
+            let raw = AIFood(name: m.name, grams: m.grams, liquid: false, kcal: m.kcal, protein: max(0, m.protein), carbs: max(0, m.carbs), fat: max(0, m.fat))
+            let f = FoodAI.checked(AIMealResult(summary: "", items: [raw]), table: FoodDB.all, typedAmounts: true).items.first ?? raw
+            db.meals.append(Meal(name: m.name, group: group, date: day, grams: f.grams, kcal: f.kcal, protein: f.protein, carbs: f.carbs, fat: f.fat, fiber: f.fiber))
             return true
         case "check_habit", "uncheck_habit":
             guard let h = db.habits.first(where: { same($0.name, o.target) }) else { return false }

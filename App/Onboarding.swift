@@ -257,7 +257,7 @@ struct Onboarding: View {
         VStack(alignment: .leading, spacing: 12) {
             QuestionHeader(title: "Quanto você se movimenta?", subtitle: "Conte treinos e o quanto anda ou trabalha em pé.")
             ForEach(ActivityLevel.allCases, id: \.self) { l in
-                OptionCard(title: l.label, detail: "Fator " + String(format: "%.3g", l.factor).replacingOccurrences(of: ".", with: ","), selected: level == l) { level = l; profile.activity = l.label }
+                OptionCard(title: l.label, detail: "Seus treinos registrados no app entram na meta", selected: level == l) { level = l; profile.activity = l.label }
             }
         }
     }
@@ -279,12 +279,12 @@ struct Onboarding: View {
         if let plan = energyPlan {
             QuestionHeader(title: "\(firstName), aqui estão seus números", subtitle: nil)
             RevealCard(delay: 0.1, label: "Gasto em repouso (TMB)", value: plan.bmr, unit: "kcal/dia", detail: "O que seu corpo gasta só para funcionar.")
-            RevealCard(delay: 0.8, label: "Gasto sem exercício", value: plan.tdee, unit: "kcal/dia", detail: "TMB × 1,2: só existindo. Corrida e academia contam à parte, como gasto extra.")
+            RevealCard(delay: 0.8, label: "Gasto sem exercício", value: plan.tdee, unit: "kcal/dia", detail: "TMB × 1,2: só existindo. O que você treinar entra depois na meta pela média da semana.")
             RevealCard(delay: 1.5, label: plan.adjustment == 0 ? "Sua meta: manutenção" : (plan.adjustment < 0 ? "Sua meta com déficit de \(-plan.adjustment) kcal" : "Sua meta com superávit de \(plan.adjustment) kcal"),
                        value: plan.kcal + kcalAdjust, unit: "kcal/dia", detail: plan.goal.label, highlight: true)
             Stepper("Ajustar meta: \(kcalAdjust >= 0 ? "+" : "")\(kcalAdjust) kcal", value: $kcalAdjust, in: -300...300, step: 50).font(.subheadline).panel()
             HStack(spacing: 10) { macro("Proteína", plan.protein, .green); macro("Carbo", plan.carbs, .lilac); macro("Gordura", plan.fat, .sand) }
-            Text("Fontes: TMB por Mifflin–St Jeor (Mifflin et al., 1990; Frankenfield et al., 2005). A meta soma sua média de exercício da semana (como o MyFitnessPal) e tira 400, 500 ou 600 kcal conforme o ritmo — 0,5–1% do peso por semana, nunca abaixo do metabolismo basal (Helms et al., 2014; Garthe et al., 2011). Proteína 1,8 g/kg em déficit (Morton et al., 2018), gordura 0,8 g/kg e o resto em carboidrato (ACSM, Thomas et al., 2016). São estimativas: acompanhe o peso por 2–3 semanas e ajuste.")
+            Text("Fontes: TMB por Mifflin–St Jeor (Mifflin et al., 1990; Frankenfield et al., 2005). A meta soma sua média de exercício da semana (como o MyFitnessPal) e tira 400, 500 ou 600 kcal conforme o ritmo — 0,5–1% do peso por semana, nunca abaixo de 1500 kcal (Helms et al., 2014; Garthe et al., 2011). Proteína 1,8 g/kg em déficit (Morton et al., 2018), gordura 0,8 g/kg e o resto em carboidrato (ACSM, Thomas et al., 2016). São estimativas: acompanhe o peso por 2–3 semanas e ajuste.")
                 .font(.caption2).foregroundStyle(muted)
         }
     }
@@ -460,7 +460,7 @@ struct Onboarding: View {
         let records = Care.photoKinds.compactMap { kind in photos[kind].map { BodyRecord(weight: kind == "frente" ? weight : nil, photo: $0, kind: kind) } }
         let goals = a.goals.sorted { $0.area < $1.area }
         var nutrition = energyPlan
-        if var n = nutrition { n.kcal += kcalAdjust; nutrition = n }
+        if var n = nutrition { n.kcal += kcalAdjust; n.extra = kcalAdjust == 0 ? nil : kcalAdjust; nutrition = n }
         let routines = split?.routines
         let splitName = split?.title
         store.save { db in

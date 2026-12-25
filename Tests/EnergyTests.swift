@@ -16,9 +16,9 @@ final class EnergyTests: XCTestCase {
         XCTAssertEqual(gain.protein, 115)        // 1,6 g/kg
         let total = gain.protein * 4 + gain.fat * 9 + gain.carbs * 4
         XCTAssertLessThan(abs(total - gain.kcal), 15)
-        // Perder gordura sem exercício: 2090 − 500 = 1590 → nunca abaixo da TMB (1743).
+        // Perder gordura sem exercício: 2090 − 500 = 1590 (o déficit inteiro; piso só em 1500).
         let cut = try XCTUnwrap(Energy.plan(sex: .male, weightKg: 72, heightCm: 178, age: 19, activity: .moderate, goal: .loseFat))
-        XCTAssertEqual(cut.kcal, 1740)
+        XCTAssertEqual(cut.kcal, 1590)
         XCTAssertEqual(cut.protein, 130)         // 1,8 g/kg
         let low = try XCTUnwrap(Energy.plan(sex: .female, weightKg: 50, heightCm: 155, age: 40, activity: .sedentary, goal: .loseFat))
         XCTAssertGreaterThanOrEqual(low.kcal, 1200)
@@ -33,8 +33,8 @@ final class EnergyTests: XCTestCase {
         XCTAssertEqual(week.protein, 164)        // 1,8 g/kg
         XCTAssertEqual(week.fat, 73)             // 0,8 g/kg
         XCTAssertEqual(week.carbs, 297)          // ≈ 3,3 g/kg, faixa de treino moderado (3–5 g/kg)
-        // Semana sem exercício: não fica abaixo da TMB (1918).
-        XCTAssertEqual(Energy.dailyGoal(p, weightKg: 91, avgExercise: 0).kcal, 1920)
+        // Semana sem exercício: 2300 − 500 = 1800 (o déficit escolhido vale de verdade).
+        XCTAssertEqual(Energy.dailyGoal(p, weightKg: 91, avgExercise: 0).kcal, 1800)
         // Ritmo rápido: 3440 − 600 = 2840.
         let big = NutritionPlanData(bmr: 2200, tdee: 2640, kcal: 0, protein: 0, fat: 0, carbs: 0, goal: .loseFat, pace: .fast)
         XCTAssertEqual(Energy.dailyGoal(big, weightKg: 150, avgExercise: 800).kcal, 2840)
@@ -54,5 +54,21 @@ final class EnergyTests: XCTestCase {
         let keep = Energy.plan(sex: .male, weightKg: 91, heightCm: 178, age: 22, activity: .high, goal: .maintain, pace: .fast)!
         XCTAssertNil(keep.pace)
         XCTAssertEqual(keep.kcal, keep.tdee)
+    }
+
+    func testGoalFollowsCurrentWeightAndManualAdjust() {
+        // 91 kg → 85 kg: TMB −60 (Mifflin, 10 kcal/kg), gasto sem exercício 2300 → 2230.
+        let p = Energy.plan(sex: .male, weightKg: 91, heightCm: 178, age: 22, activity: .high, goal: .loseFat)!
+        let now = p.updated(weightKg: 85)
+        XCTAssertEqual(now.bmr, p.bmr - 60)
+        XCTAssertEqual(now.tdee, 2230)
+        XCTAssertEqual(Energy.dailyGoal(now, weightKg: 85, avgExercise: 300).kcal, 2030)  // 2230 + 300 − 500
+        // Ajuste fino de −200 entra todo dia; limitado a ±300.
+        var adj = p; adj.extra = -200
+        XCTAssertEqual(Energy.dailyGoal(adj, weightKg: 91, avgExercise: 300).kcal, 1900)  // 2300 + 300 − 500 − 200
+        adj.extra = -900
+        XCTAssertEqual(Energy.dailyGoal(adj, weightKg: 91, avgExercise: 300).kcal, 1800)
+        // Piso de segurança.
+        XCTAssertEqual(Energy.dailyGoal(adj, weightKg: 91, avgExercise: 0).kcal, 1500)
     }
 }

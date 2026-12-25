@@ -89,7 +89,7 @@ enum FoodAI {
     - Quantidade pela foto: use referências (prato raso ≈ 26 cm, garfo ≈ 19 cm, colher de servir de arroz ≈ 45 g, concha de feijão ≈ 140 g,
       bife médio ≈ 100–120 g, filé de frango médio ≈ 120 g, ovo ≈ 50 g, pão francês 50 g, fatia de pão de forma 25 g, rodela de linguiça ≈ 12 g).
       Avalie altura/espessura da porção, não só a área. Carnes: estime pelo tamanho comparado ao prato e à espessura; diga no basis.
-      Na dúvida entre dois tamanhos, fique com o MENOR (a pessoa ajusta). Filé de frango grelhado comum = 100–130 g (≈ 32 g de proteína/100 g).
+      Estime o tamanho MAIS PROVÁVEL, sem arredondar para baixo (subestimar atrapalha a dieta). Filé de frango grelhado comum = 100–130 g (≈ 32 g de proteína/100 g).
     - Nunca use valores de alimento cru para algo pronto. Proteína por 100 g de carne pronta raramente passa de 35 g.
     - Texto: respeite números e medidas que a pessoa disser (\"300 g de arroz\", \"uma colher cheia\", \"3 rodelas\", \"um fio de azeite\" ≈ 5 ml).
     - Bebidas: liquid=true, grams em ml. Copos: americano 190 ml, copo comum/médio 240 ml, xícara de café 50 ml, xícara de chá 200 ml, caneca 300 ml,
@@ -99,8 +99,10 @@ enum FoodAI {
     - Leite integral ≈ 60 kcal/100 ml (P 3,1; C 4,6; G 3,2); desnatado ≈ 35. Fatia de pão de forma 25 g (≈ 63 kcal). Pão francês 50 g (≈ 150 kcal).
     - Porções comuns quando a pessoa não diz o tamanho: banana prata média 70 g sem casca (≈ 70 kcal), nanica 90 g; maçã 130 g; laranja 150 g;
       ovo 50 g; pão de queijo médio 30 g; coxinha média 80–100 g; fatia de pizza grande 110 g; colher de sopa de arroz 25 g, colher de servir 45 g;
-      concha de feijão 140 g; bife/filé de frango, bife bovino ou de porco 100–120 g pronto. Item vago ("bife", "bife de frango") = tamanho médio, nunca grande.
-    - Proteína: carne pronta tem 25–33 g/100 g. Um bife/filé médio dá 28–40 g de proteína; mais que 45 g num item só só se a pessoa disser a quantidade.
+      concha de feijão 140 g; bife/filé de frango, bife bovino ou de porco 100–120 g pronto. Item vago ("bife", "bife de frango") = tamanho médio.
+    - Proteína: carne pronta tem 25–33 g/100 g. Um bife/filé médio dá 28–40 g de proteína; se a foto mostrar mais carne, estime o que está na foto.
+    - Bebida alcoólica: kcal por 100 ml INCLUINDO o álcool (7 kcal/g): cerveja ≈ 43, vinho ≈ 85, destilado ≈ 230, caipirinha ≈ 150–200. Os macros não fecham as kcal, é normal.
+    - Valores SEMPRE por 100 g (ou 100 ml), nunca da porção inteira: pizza ≈ 260 kcal/100 g, mesmo se a pessoa comeu 400 g.
     - Confira antes de responder: kcal ≈ 4×proteína + 4×carboidrato + 9×gordura; a soma total faz sentido para aquela refeição?
     - Se a pessoa só disser o nome (ex.: \"café com leite\"), devolva 1 item com uma porção típica e 4–6 measures úteis (ex.: 50 ml, xícara, caneca, copo, copo Stanley).
     - Se houver uma correção da pessoa, ela manda: troque o alimento/quantidade como ela disse e mantenha o resto.
@@ -144,23 +146,57 @@ extension FoodAI {
         var t = FoodSearch.normalize(name)
         // Sinônimos para o jeito da TACO escrever.
         for (a, b) in [("file de frango", "frango peito"), ("peito de frango", "frango peito"), ("filezinho de frango", "frango peito"), ("bife", "carne bovina"),
-                       ("ovo cozido", "ovo galinha cozido"), ("ovo frito", "ovo galinha frito"), ("feijao carioca", "feijao carioca"), ("batata doce", "batata doce")] {
+                       ("ovo cozido", "ovo galinha cozido"), ("arroz branco", "arroz tipo 1 cozido"), ("carne moida", "carne bovina moido"), ("ovo frito", "ovo galinha frito"), ("feijao carioca", "feijao carioca"), ("batata doce", "batata doce")] {
             t = t.replacingOccurrences(of: a, with: b)
         }
         return t.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { $0.count > 1 && !stop.contains($0) }
     }
-    /// Alimento da TACO que é claramente o mesmo (todas as palavras importantes batem). Prefere o nome mais curto.
+    /// Estado/parte que muda muito as calorias: só vale se a pessoa (ou a IA) escreveu.
+    private static let special: [String] = ["po", "condensado", "desidratado", "figado", "coracao", "moela", "bucho", "lingua", "rim", "miolo", "tutano", "pele",
+                                            "seca", "seco", "charque", "salgada", "salgado", "conserva", "defumado", "defumada", "linguica", "salsicha", "empanado", "empanada"]
+    private static let rawWords: Set<String> = ["cru", "crua"]
+    /// Palavras da TACO que não mudam o alimento (não contam como "a mais").
+    private static let tacoFiller: Set<String> = ["sem", "tipo", "galinha", "vaca", "bovina", "suina", "trigo", "inteiro", "inteira", "fluido", "1", "2"]
+    /// Alimento da TACO que é claramente o mesmo: todas as palavras importantes batem, nada de cru/pó/miúdo que não foi dito,
+    /// e sem ambiguidade (dois candidatos igualmente bons com calorias diferentes = não troca nada).
     static func reference(for name: String, in table: [FoodItem]) -> FoodItem? {
-        let need = words(name).filter { !loose.contains($0) }
+        let all = words(name)
+        let need = all.filter { !loose.contains($0) }
         guard need.count >= 2 else { return nil }
-        return table.filter { item in
+        let said = Set(all)
+        let stems = need.map(FoodSearch.stem)
+        let matching = table.filter { item in
             guard item.usable, item.p != nil else { return false }
             let n = FoodSearch.normalize(item.n)
-            // "sem pele" é o padrão quando a pessoa não diz nada de pele.
-            return need.allSatisfy { n.contains($0) } && (!n.contains("com pele") || need.contains("pele"))
-        }.min { $0.n.count < $1.n.count }
+            let parts = Set(n.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
+            guard stems.allSatisfy({ n.contains($0) }) else { return false }
+            // "sem pele" é o padrão quando ninguém fala de pele.
+            if n.contains("com pele") && !said.contains("pele") { return false }
+            return !special.contains { parts.contains($0) && !said.contains($0) && !(($0 == "pele") && n.contains("sem pele")) }
+        }
+        // Cru só sai se existe a versão pronta (batata doce crua × cozida); fruta crua é o normal.
+        func isRaw(_ item: FoodItem) -> Bool { !rawWords.isDisjoint(with: FoodSearch.normalize(item.n).split(whereSeparator: { !$0.isLetter }).map(String.init)) }
+        let saysRaw = !rawWords.isDisjoint(with: said)
+        let hasReady = matching.contains { !isRaw($0) }
+        let candidates = saysRaw ? matching : matching.filter { !(isRaw($0) && hasReady) }
+        func extra(_ item: FoodItem) -> Int {
+            FoodSearch.normalize(item.n).split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+                .filter { !said.contains($0) && !tacoFiller.contains($0) && !stop.contains($0) }.count
+        }
+        let ranked = candidates.sorted { (extra($0), $0.n.count) < (extra($1), $1.n.count) }
+        guard let best = ranked.first else { return nil }
+        // Vários igualmente prováveis com calorias bem diferentes (ex.: "bife" = vários cortes): não dá para saber qual é.
+        let tied = ranked.filter { extra($0) == extra(best) }.compactMap(\.k)
+        if let lo = tied.min(), let hi = tied.max(), hi - lo > max(25, lo * 0.15) { return nil }
+        return best
     }
 
+    static func alcoholic(_ name: String) -> Bool {
+        let n = FoodSearch.normalize(name)
+        return ["cerveja", "chopp", "chope", "vinho", "espumante", "champanhe", "caipirinha", "caipiroska", "caipivodka", "vodka", "gin", "whisky", "uisque",
+                "cachaca", "pinga", "rum", "tequila", "licor", "drink", "batida", "sake", "conhaque", "aperol", "spritz", "jagermeister", "skol beats", "sangria", "quentao"]
+            .contains { n.split(whereSeparator: { !$0.isLetter }).map(String.init).contains($0) || ($0.contains(" ") && n.contains($0)) }
+    }
     /// Confere cada item: valores por 100 g batem com a TACO? As calorias fecham com os macros? A porção é comum?
     static func checked(_ r: AIMealResult, table: [FoodItem], typedAmounts: Bool) -> AIMealResult {
         var out = r
@@ -176,14 +212,16 @@ extension FoodAI {
                 }
             }
             // 4 kcal/g de proteína e carboidrato, 9 de gordura (Atwater): mais de 25% de diferença = recalcula.
+            // Bebida alcoólica não: o álcool (7 kcal/g) não está nos macros e a conta derrubaria as calorias.
             let atwater = 4 * x.protein + 4 * x.carbs + 9 * x.fat
-            if atwater > 20, abs(x.kcal - atwater) > atwater * 0.25 { x.kcal = atwater.rounded(); notes.append("calorias recalculadas pelos macros") }
+            if !alcoholic(x.name), atwater > 20, abs(x.kcal - atwater) > atwater * 0.25 { x.kcal = atwater.rounded(); notes.append("calorias recalculadas pelos macros") }
             if !typedAmounts {
                 let protein = x.scaled(x.protein)
                 let meat = ["frango", "carne", "bife", "file", "peixe", "porco", "linguica", "costela", "picanha", "alcatra", "patinho", "tilapia", "salmao"].contains { FoodSearch.normalize(x.name).contains($0) }
                 // Carne sem quantidade dita: bife/filé vago não passa de 180 g e proteína pronta não passa de 35 g/100 g.
                 if meat && x.protein > 35 { x.protein = 32; notes.append("proteína ajustada para carne pronta (32 g/100 g)") }
-                if meat && x.grams > 180 { notes.append("porção ajustada de \(Int(x.grams)) para 150 g: aumente se for maior"); x.grams = 150 }
+                // Porção grande: avisa, mas não corta (cortar sozinho esconde comida — o pior erro num cutting).
+                if meat && x.grams > 200 { notes.append("porção grande de carne (\(Int(x.grams)) g): confira") }
                 else if protein > 45 { notes.append("\(Int(protein)) g de proteína num item só: confira a porção") }
                 else if !x.liquid && x.grams > 450 { notes.append("porção grande (\(Int(x.grams)) g): confira") }
             }

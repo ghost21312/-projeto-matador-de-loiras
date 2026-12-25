@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Gasto com exercício (corrida, academia e atividades extras). Fica FORA da meta da dieta: é gasto extra.
+/// Gasto com exercício (corrida, academia e atividades extras), já LÍQUIDO (sem o repouso que a TMB conta).
+/// A meta do dia já soma a média diária de exercício dos últimos 7 dias: não precisa "comer de volta".
 struct ExerciseBurn: Identifiable {
     enum Kind { case run, gym, extra }
     var id: String
@@ -15,21 +16,43 @@ struct ExerciseBurn: Identifiable {
 
 enum ExerciseEnergy {
     static func all(_ db: Database) -> [ExerciseBurn] {
-        let runs = (db.runs ?? []).map { r in
-            ExerciseBurn(id: "r" + r.id.uuidString, date: r.start, title: "Corrida", detail: String(format: "%.2f km · %@", r.distance / 1000, RunMath.clock(r.duration)).replacingOccurrences(of: ".", with: ","), kcal: r.kcal ?? 0, kind: .run)
+        let kg = weight(db)
+        // Corrida gravada no app (com GPS): recalcula pelo gasto líquido atual. Importada do Saúde/Strava: usa o valor salvo.
+        var runList: [RunRecord] = []
+        for r in (db.runs ?? []).sorted(by: { $0.start < $1.start }) {
+            // Mesma corrida importada duas vezes (Saúde + print do Strava): mesmo dia e distância parecida, ou horários sobrepostos.
+            let dup = runList.contains { o in
+                HealthMerge.overlaps((o.start, o.end), (r.start, r.end))
+                    || (Calendar.current.isDate(o.start, inSameDayAs: r.start) && o.distance > 0 && abs(o.distance - r.distance) <= max(150, o.distance * 0.05))
+            }
+            if !dup { runList.append(r) }
         }
-        let gym = (db.training?.workouts ?? []).map { w in
-            ExerciseBurn(id: "w" + w.id.uuidString, date: w.start, title: w.routine, detail: "\(Int(((w.end ?? w.start).timeIntervalSince(w.start)) / 60)) min · \(w.doneSets) séries" + (w.cardioMinutes > 0 ? " · \(w.cardioMinutes) min de cardio" : ""), kcal: w.kcal ?? 0, kind: .gym)
+        let runs = runList.map { r in
+            let kcal = !r.points.isEmpty ? (RunMath.calories(distance: r.distance, duration: r.duration, elevationGain: r.elevationGain, weightKg: kg) ?? r.kcal ?? 0) : (r.kcal ?? 0)
+            return ExerciseBurn(id: "r" + r.id.uuidString, date: r.start, title: "Corrida", detail: String(format: "%.2f km · %@", r.distance / 1000, RunMath.clock(r.duration)).replacingOccurrences(of: ".", with: ","), kcal: kcal, kind: .run)
+        }
+        let workouts = db.training?.workouts ?? []
+        let gym = workouts.map { w in
+            // Recalcula pelo gasto líquido (treinos antigos foram salvos com o valor bruto).
+            let kcal = TrainingMath.workoutCalories(w, weightKg: kg, end: w.end ?? w.start) ?? w.kcal ?? 0
+            return ExerciseBurn(id: "w" + w.id.uuidString, date: w.start, title: w.routine, detail: "\(Int(((w.end ?? w.start).timeIntervalSince(w.start)) / 60)) min · \(w.doneSets) séries" + (w.cardioMinutes > 0 ? " · \(w.cardioMinutes) min de cardio" : ""), kcal: kcal, kind: .gym)
         }
         let extras = (db.extras ?? []).map { e in
             ExerciseBurn(id: "e" + e.id.uuidString, date: e.date, title: (e.emoji.map { $0 + " " } ?? "") + e.title, detail: "\(e.minutes) min" + (e.intensity.map { " · \($0)" } ?? ""), kcal: e.kcal ?? 0, kind: .extra)
         }
-        let watch: [ExerciseBurn] = (db.watchWorkouts ?? []).map { (w: WatchWorkout) -> ExerciseBurn in
+        // Treino do relógio que coincide com algo do app (treino, corrida ou atividade) ou com outro do relógio conta uma vez só.
+        var taken: [(Date, Date)] = workouts.map { ($0.start, $0.end ?? $0.start.addingTimeInterval(3600)) }
+        taken += runList.map { ($0.start, $0.end) }
+        taken += (db.extras ?? []).map { ($0.date, $0.date.addingTimeInterval(Double(max(1, $0.minutes)) * 60)) }
+        var watch: [ExerciseBurn] = []
+        for w in (db.watchWorkouts ?? []).sorted(by: { ($0.kcal ?? 0) > ($1.kcal ?? 0) }) {
+            guard !taken.contains(where: { HealthMerge.overlaps($0, (w.start, w.end)) }) else { continue }
+            taken.append((w.start, w.end))
             var detail: String = "\(w.minutes) min"
             if let hr = w.avgHeartRate { detail += " · \(hr) bpm" }
             if let s = w.source { detail += " · " + s }
             let kind: ExerciseBurn.Kind = w.kind == "Musculação" ? .gym : .extra
-            return ExerciseBurn(id: "h" + w.id, date: w.start, title: "⌚️ " + w.kind, detail: detail, kcal: w.kcal ?? 0, kind: kind)
+            watch.append(ExerciseBurn(id: "h" + w.id, date: w.start, title: "⌚️ " + w.kind, detail: detail, kcal: w.kcal ?? 0, kind: kind))
         }
         var all: [ExerciseBurn] = runs
         all += gym
@@ -43,7 +66,8 @@ enum ExerciseEnergy {
         let cal = Calendar.current
         let end = cal.startOfDay(for: day), start = end.addingTimeInterval(-7 * 86400)
         let since = db.first.map { cal.startOfDay(for: $0) } ?? start
-        let days = max(1, min(7, cal.dateComponents([.day], from: max(start, since), to: end).day ?? 7))
+        // No começo divide por pelo menos 3 dias: um treino importado no 1º dia não vira +800 kcal na meta.
+        let days = max(3, min(7, cal.dateComponents([.day], from: max(start, since), to: end).day ?? 7))
         return Double(total(db, from: start, to: end)) / Double(days)
     }
     /// Peso para os macros: o do perfil; senão o do plano.
@@ -53,13 +77,14 @@ enum ExerciseEnergy {
     /// Meta do dia: gasto sem exercício + média de exercício da semana + ajuste do objetivo (ou a meta fixa da pessoa).
     static func goal(_ db: Database, on day: Date) -> (kcal: Int, protein: Int, fat: Int, carbs: Int)? {
         let plan = db.nutritionPlan
-        let kg = weight(db) ?? plan.map { Double($0.protein) / 2.0 } ?? 70
+        let kg = weight(db) ?? plan.map { $0.weight ?? Double($0.protein) / $0.goal.proteinPerKg } ?? 70
         if db.kcalManual == true, let k = db.kcalGoal, k > 0 {
             let m = Energy.macros(k, weightKg: kg, goal: plan?.goal ?? .maintain)
             return (Int(k), m.protein, m.fat, m.carbs)
         }
         guard let p = plan else { return db.kcalGoal.map { k in let m = Energy.macros(k, weightKg: kg, goal: .maintain); return (Int(k), m.protein, m.fat, m.carbs) } }
-        return Energy.dailyGoal(p, weightKg: kg, avgExercise: dailyAverage(db, before: day))
+        // Peso mudou: a TMB acompanha (Mifflin: 10 kcal por kg), e o gasto sem exercício também.
+        return Energy.dailyGoal(p.updated(weightKg: kg), weightKg: kg, avgExercise: dailyAverage(db, before: day))
     }
     static func total(_ db: Database, from: Date, to: Date) -> Int {
         all(db).filter { $0.date >= from && $0.date < to }.reduce(0) { $0 + $1.kcal }
@@ -93,7 +118,7 @@ struct WeeklyBurnCard: View {
                     IconBadge(symbol: "flame.fill", tone: .rose, size: 42)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Calorias gastas na semana").font(.headline).foregroundStyle(ink)
-                        Text("Corrida, academia e extras · fora da meta da dieta").font(.caption).foregroundStyle(muted)
+                        Text("Corrida, academia e extras · a meta já inclui a média").font(.caption).foregroundStyle(muted)
                     }
                     Spacer()
                     Image(systemName: "chevron.right").foregroundStyle(muted)
@@ -127,7 +152,7 @@ struct BurnHistoryView: View {
         let cal = Calendar.current
         let weeks = Dictionary(grouping: items) { ExerciseEnergy.week($0.date).0 }.sorted { $0.key > $1.key }
         List {
-            Section { Text("Essas calorias não entram na meta da dieta: a meta é o seu gasto sem exercício menos o déficit. O exercício é gasto extra (estimativas: ACSM para corrida, METs do Compendium 2024 para academia e extras).").font(.caption).foregroundStyle(muted) }
+            Section { Text("A meta da dieta já soma a média diária destas calorias nos últimos 7 dias: não coma de volta o exercício. São gasto líquido, sem o repouso que a TMB já conta (ACSM para corrida, METs do Compendium 2024 para academia; relógio quando houver). Treino que aparece no app e no relógio conta uma vez só.").font(.caption).foregroundStyle(muted) }
             ForEach(weeks, id: \.key) { week, list in
                 Section {
                     ForEach(list) { b in

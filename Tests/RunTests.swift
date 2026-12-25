@@ -21,8 +21,8 @@ final class RunTests: XCTestCase {
         XCTAssertEqual(RunMath.elevationGain(climb), 27, accuracy: 0.01)
     }
     func testCaloriesACSM() {
-        // 5 km em 25 min, plano, 70 kg: VO₂ = 3,5 + 0,2·200 = 43,5 → 43,5·70/1000·5·25 ≈ 381 kcal.
-        XCTAssertEqual(RunMath.calories(distance: 5000, duration: 1500, elevationGain: 0, weightKg: 70), 381)
+        // 5 km em 25 min, plano, 70 kg: VO₂ líquido = 0,2·200 = 40 → 40·70/1000·5·25 = 350 kcal (sem o repouso).
+        XCTAssertEqual(RunMath.calories(distance: 5000, duration: 1500, elevationGain: 0, weightKg: 70), 350)
         XCTAssertNil(RunMath.calories(distance: 5000, duration: 1500, elevationGain: 0, weightKg: nil))
     }
     func testBuildAndFormatting() {
