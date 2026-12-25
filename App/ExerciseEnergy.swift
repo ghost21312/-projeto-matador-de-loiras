@@ -22,52 +22,72 @@ enum ExerciseEnergy {
         for r in (db.runs ?? []).sorted(by: { $0.start < $1.start }) {
             // Mesma corrida importada duas vezes (Saúde + print do Strava, que pode vir com horário aproximado):
             // início a menos de 2 h e distância parecida, ou horários sobrepostos. Duas corridas manhã/noite contam as duas.
-            let dup = runList.contains { o in
-                HealthMerge.overlaps((o.start, o.end), (r.start, r.end))
-                    || (abs(o.start.timeIntervalSince(r.start)) < 2 * 3600 && o.distance > 0 && abs(o.distance - r.distance) <= max(150, o.distance * 0.05))
-                    // Print/manual sem rota (horário aproximado) × corrida com rota no mesmo dia e distância quase igual.
-                    || ((o.points.isEmpty != r.points.isEmpty) && Calendar.current.isDate(o.start, inSameDayAs: r.start) && o.distance > 0 && abs(o.distance - r.distance) <= max(100, o.distance * 0.02))
+            let dup = runList.contains { o -> Bool in
+                if HealthMerge.overlaps((o.start, o.end), (r.start, r.end)) { return true }
+                guard o.distance > 0 else { return false }
+                let gap: Double = abs(o.distance - r.distance)
+                if abs(o.start.timeIntervalSince(r.start)) < 2 * 3600 && gap <= max(150, o.distance * 0.05) { return true }
+                // Print/manual sem rota (horário aproximado) × corrida com rota no mesmo dia e distância quase igual.
+                let oneWithoutRoute: Bool = o.points.isEmpty != r.points.isEmpty
+                return oneWithoutRoute && Calendar.current.isDate(o.start, inSameDayAs: r.start) && gap <= max(100, o.distance * 0.02)
             }
             if !dup { runList.append(r) }
         }
-        let runs = runList.map { r in
+        let runs: [ExerciseBurn] = runList.map { r -> ExerciseBurn in
             // Importada (Strava costuma dar o gasto bruto): fica com o menor entre o valor salvo e o líquido pela ACSM.
             let climb = r.points.isEmpty ? r.elevationGain : RunMath.elevationGain(r.points)
             let net = RunMath.calories(distance: r.distance, duration: r.duration, elevationGain: climb, weightKg: kg)
-            let kcal = !r.points.isEmpty ? (net ?? r.kcal ?? 0) : [r.kcal, net].compactMap { $0 }.min() ?? 0
+            let saved: [Int] = [r.kcal, net].compactMap { $0 }
+            let kcal: Int = !r.points.isEmpty ? (net ?? r.kcal ?? 0) : (saved.min() ?? 0)
             return ExerciseBurn(id: "r" + r.id.uuidString, date: r.start, title: "Corrida", detail: String(format: "%.2f km · %@", r.distance / 1000, RunMath.clock(r.duration)).replacingOccurrences(of: ".", with: ","), kcal: kcal, kind: .run)
         }
         let workouts = db.training?.workouts ?? []
-        let gym = workouts.map { w in
+        let gym: [ExerciseBurn] = workouts.map { w -> ExerciseBurn in
             // Recalcula pelo gasto líquido (treinos antigos foram salvos com o valor bruto).
             let kcal = TrainingMath.workoutCalories(w, weightKg: kg, end: w.end ?? w.start) ?? w.kcal ?? 0
             return ExerciseBurn(id: "w" + w.id.uuidString, date: w.start, title: w.routine, detail: "\(Int(((w.end ?? w.start).timeIntervalSince(w.start)) / 60)) min · \(w.doneSets) séries" + (w.cardioMinutes > 0 ? " · \(w.cardioMinutes) min de cardio" : ""), kcal: kcal, kind: .gym)
         }
-        let extras = (db.extras ?? []).map { e in
+        let extras: [ExerciseBurn] = (db.extras ?? []).map { e -> ExerciseBurn in
             // O Leo estima MET × peso × horas (bruto); tira o repouso (1 MET) que a TMB já conta.
-            let rest = Int((kg ?? 0) * Double(max(0, min(e.minutes, 600))) / 60)
+            let hours: Double = Double(max(0, min(e.minutes, 600))) / 60
+            let rest = Int((kg ?? 0) * hours)
             return ExerciseBurn(id: "e" + e.id.uuidString, date: e.date, title: (e.emoji.map { $0 + " " } ?? "") + e.title, detail: "\(e.minutes) min" + (e.intensity.map { " · \($0)" } ?? ""), kcal: max(0, (e.kcal ?? 0) - rest), kind: .extra)
         }
         // Treino do relógio que coincide com algo do app (treino, corrida ou atividade) ou com outro do relógio conta uma vez só.
         var taken: [(Date, Date)] = workouts.map { ($0.start, $0.end ?? $0.start.addingTimeInterval(3600)) }
         taken += runList.map { ($0.start, $0.end) }
         // Atividade dita depois ("joguei bola 1 h") pode ter sido salva com a hora do fim: reserva antes e depois.
-        taken += (db.extras ?? []).map { ($0.date.addingTimeInterval(-Double(max(1, $0.minutes)) * 60), $0.date.addingTimeInterval(Double(max(1, $0.minutes)) * 60)) }
+        for e in db.extras ?? [] {
+            let span: TimeInterval = Double(max(1, e.minutes)) * 60
+            taken.append((e.date.addingTimeInterval(-span), e.date.addingTimeInterval(span)))
+        }
         var watch: [ExerciseBurn] = []
         // Cada treino do app "absorve" no máximo um treino de força do relógio (o mais próximo); se já coincide com um, não absorve outro.
         let strengthKinds = ["Musculação", "Cross training"]
         let allWatch = db.watchWorkouts ?? []
-        var freeApp = workouts.filter { a in a.doneSets > 0 && !allWatch.contains { HealthMerge.overlaps((a.start, a.end ?? a.start.addingTimeInterval(3600)), ($0.start, $0.end)) } }
+        let freeApp: [Workout] = workouts.filter { a in
+            let span: (Date, Date) = (a.start, a.end ?? a.start.addingTimeInterval(3600))
+            return a.doneSets > 0 && !allWatch.contains { HealthMerge.overlaps(span, ($0.start, $0.end)) }
+        }
+        let strengthWatch: [WatchWorkout] = allWatch.filter { w in
+            strengthKinds.contains(w.kind) && !taken.contains { HealthMerge.overlaps($0, (w.start, w.end)) }
+        }
+        // Casamento pelos pares mais próximos primeiro (até 18 h), um para um.
+        var pairs: [(gap: TimeInterval, watch: String, app: UUID)] = []
+        for w in strengthWatch {
+            for a in freeApp {
+                let g: TimeInterval = abs(a.start.timeIntervalSince(w.start))
+                if g < 18 * 3600 { pairs.append((gap: g, watch: w.id, app: a.id)) }
+            }
+        }
+        var absorbed = Set<String>(), usedApp = Set<UUID>()
+        for p in pairs.sorted(by: { $0.gap < $1.gap }) where !absorbed.contains(p.watch) && !usedApp.contains(p.app) {
+            absorbed.insert(p.watch); usedApp.insert(p.app)
+        }
         for w in (db.watchWorkouts ?? []).sorted(by: { ($0.kcal ?? 0) > ($1.kcal ?? 0) }) {
             guard !taken.contains(where: { HealthMerge.overlaps($0, (w.start, w.end)) }) else { continue }
-            // Musculação do relógio no mesmo dia de um treino lançado no app (lançado depois, com outro horário): conta uma vez.
-            // Treino lançado depois (até 18 h, ex.: na manhã seguinte) com outro horário: o par mais próximo conta uma vez.
-            if strengthKinds.contains(w.kind),
-               let i = freeApp.indices.filter({ abs(freeApp[$0].start.timeIntervalSince(w.start)) < 18 * 3600 })
-                .min(by: { abs(freeApp[$0].start.timeIntervalSince(w.start)) < abs(freeApp[$1].start.timeIntervalSince(w.start)) }) {
-                freeApp.remove(at: i)
-                continue
-            }
+            // Treino lançado depois no app (até 18 h, ex.: na manhã seguinte) com outro horário: o par mais próximo conta uma vez.
+            if absorbed.contains(w.id) { continue }
             taken.append((w.start, w.end))
             var detail: String = "\(w.minutes) min"
             if let hr = w.avgHeartRate { detail += " · \(hr) bpm" }
