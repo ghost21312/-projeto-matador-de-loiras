@@ -26,7 +26,9 @@ struct FoodItem: Codable, Identifiable, Hashable {
     var usable: Bool { k != nil }
     /// Porção sugerida: a do Guia Alimentar, ou "unidade", ou a primeira medida, ou 100 g.
     var defaultMeasure: FoodMeasure {
-        m.first { $0.n.hasPrefix("porção") } ?? m.first { $0.n == "unidade" } ?? m.first ?? FoodMeasure(n: "g", g: 100)
+        // Feijão se serve de concha (a porção do Guia, 50 g, é um terço disso).
+        (n.hasPrefix("Feijão") ? m.first { $0.n == "concha" } : nil)
+            ?? m.first { $0.n.hasPrefix("porção") } ?? m.first { $0.n == "unidade" } ?? m.first ?? FoodMeasure(n: "g", g: 100)
     }
     /// Líquidos usam ml (densidade ≈ 1, aproximação usual da tabela). Leite em pó/condensado é pesado em gramas.
     var liquid: Bool {

@@ -102,6 +102,8 @@ enum FoodAI {
       concha de feijão 140 g; bife/filé de frango, bife bovino ou de porco 100–120 g pronto. Item vago ("bife", "bife de frango") = tamanho médio.
     - Proteína: carne pronta tem 25–33 g/100 g. Um bife/filé médio dá 28–40 g de proteína; se a foto mostrar mais carne, estime o que está na foto.
     - Bebida alcoólica: kcal por 100 ml INCLUINDO o álcool (7 kcal/g): cerveja ≈ 43, vinho ≈ 85, destilado ≈ 230, caipirinha ≈ 150–200. Os macros não fecham as kcal, é normal.
+      Tamanhos: cerveja sem tamanho = lata 350 ml; long neck 355 ml; garrafa 600 ml; chope/tulipa 300 ml; taça de vinho 150 ml; dose 50 ml.
+    - Óleo e azeite: colher de sopa = 13 g (115 kcal); colher de chá = 4,5 g; "fio" = 4 g. Arroz e feijão feitos em casa levam óleo: arroz ≈ 150 kcal/100 g, feijão temperado ≈ 95–100.
     - Valores SEMPRE por 100 g (ou 100 ml), nunca da porção inteira: pizza ≈ 260 kcal/100 g, mesmo se a pessoa comeu 400 g.
     - Confira antes de responder: kcal ≈ 4×proteína + 4×carboidrato + 9×gordura; a soma total faz sentido para aquela refeição?
     - Se a pessoa só disser o nome (ex.: \"café com leite\"), devolva 1 item com uma porção típica e 4–6 measures úteis (ex.: 50 ml, xícara, caneca, copo, copo Stanley).
@@ -141,7 +143,7 @@ enum FoodAI {
 extension FoodAI {
     private static let stop: Set<String> = ["de", "do", "da", "dos", "das", "com", "e", "a", "o", "em", "ao", "na", "no", "ou", "tipo", "pedaco", "porcao"]
     /// Palavras que não mudam o alimento (a TACO não usa).
-    private static let loose: Set<String> = ["branco", "temperado", "caseiro", "simples", "medio", "media", "grande", "pequeno", "pequena", "bem", "passado", "fresco", "natural", "tradicional"]
+    private static let loose: Set<String> = ["branco", "simples", "medio", "media", "grande", "pequeno", "pequena", "bem", "passado", "fresco", "natural", "tradicional"]
     private static func words(_ name: String) -> [String] {
         var t = FoodSearch.normalize(name)
         // Sinônimos para o jeito da TACO escrever.
@@ -224,7 +226,9 @@ extension FoodAI {
             var fromTaco = false
             if let ref = reference(for: x.name, in: table), let rp = ref.p, let rk = ref.k {
                 // Referência clara: diferença acima de 10% fica com a TACO (a IA erra para os dois lados).
-                let off = abs(x.protein - rp) > max(2, rp * 0.1) || abs(x.kcal - rk) > max(10, rk * 0.1)
+                var off = abs(x.protein - rp) > max(2, rp * 0.1) || abs(x.kcal - rk) > max(10, rk * 0.1)
+                // Acima da TACO só por gordura (óleo do preparo caseiro, até +35%): a IA está certa, a TACO é sem óleo.
+                if off, abs(x.protein - rp) <= max(2, rp * 0.15), x.fat > (ref.f ?? 0), x.kcal > rk, x.kcal <= rk * 1.35 { off = false }
                 fromTaco = true
                 if off {
                     x.kcal = rk; x.protein = rp; x.carbs = ref.cb ?? x.carbs; x.fat = ref.f ?? x.fat

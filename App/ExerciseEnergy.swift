@@ -54,7 +54,9 @@ enum ExerciseEnergy {
         for w in (db.watchWorkouts ?? []).sorted(by: { ($0.kcal ?? 0) > ($1.kcal ?? 0) }) {
             guard !taken.contains(where: { HealthMerge.overlaps($0, (w.start, w.end)) }) else { continue }
             // Musculação do relógio no mesmo dia de um treino lançado no app (lançado depois, com outro horário): conta uma vez.
-            if w.kind == "Musculação", workouts.contains(where: { $0.doneSets > 0 && Calendar.current.isDate($0.start, inSameDayAs: w.start) }) { continue }
+            // Inclui treino lançado na manhã seguinte (até 18 h) e relógio que grava como funcional/cross/HIIT.
+            let strengthKinds = ["Musculação", "Treino funcional", "Cross training", "HIIT", "Treino", "Força", "Core"]
+            if strengthKinds.contains(w.kind), workouts.contains(where: { $0.doneSets > 0 && abs($0.start.timeIntervalSince(w.start)) < 18 * 3600 }) { continue }
             taken.append((w.start, w.end))
             var detail: String = "\(w.minutes) min"
             if let hr = w.avgHeartRate { detail += " · \(hr) bpm" }
