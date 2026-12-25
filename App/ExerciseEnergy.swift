@@ -54,12 +54,20 @@ enum ExerciseEnergy {
         // Atividade dita depois ("joguei bola 1 h") pode ter sido salva com a hora do fim: reserva antes e depois.
         taken += (db.extras ?? []).map { ($0.date.addingTimeInterval(-Double(max(1, $0.minutes)) * 60), $0.date.addingTimeInterval(Double(max(1, $0.minutes)) * 60)) }
         var watch: [ExerciseBurn] = []
+        // Cada treino do app "absorve" no máximo um treino de força do relógio (o mais próximo); se já coincide com um, não absorve outro.
+        let strengthKinds = ["Musculação", "Cross training"]
+        let allWatch = db.watchWorkouts ?? []
+        var freeApp = workouts.filter { a in a.doneSets > 0 && !allWatch.contains { HealthMerge.overlaps((a.start, a.end ?? a.start.addingTimeInterval(3600)), ($0.start, $0.end)) } }
         for w in (db.watchWorkouts ?? []).sorted(by: { ($0.kcal ?? 0) > ($1.kcal ?? 0) }) {
             guard !taken.contains(where: { HealthMerge.overlaps($0, (w.start, w.end)) }) else { continue }
             // Musculação do relógio no mesmo dia de um treino lançado no app (lançado depois, com outro horário): conta uma vez.
-            // Inclui treino lançado na manhã seguinte (até 18 h) e relógio que grava como funcional/cross/HIIT.
-            let strengthKinds = ["Musculação", "Cross training"]
-            if strengthKinds.contains(w.kind), workouts.contains(where: { $0.doneSets > 0 && abs($0.start.timeIntervalSince(w.start)) < 18 * 3600 }) { continue }
+            // Treino lançado depois (até 18 h, ex.: na manhã seguinte) com outro horário: o par mais próximo conta uma vez.
+            if strengthKinds.contains(w.kind),
+               let i = freeApp.indices.filter({ abs(freeApp[$0].start.timeIntervalSince(w.start)) < 18 * 3600 })
+                .min(by: { abs(freeApp[$0].start.timeIntervalSince(w.start)) < abs(freeApp[$1].start.timeIntervalSince(w.start)) }) {
+                freeApp.remove(at: i)
+                continue
+            }
             taken.append((w.start, w.end))
             var detail: String = "\(w.minutes) min"
             if let hr = w.avgHeartRate { detail += " · \(hr) bpm" }

@@ -209,7 +209,7 @@ extension FoodAI {
     static func alcoholic(_ name: String) -> Bool {
         let n = FoodSearch.normalize(name)
         // Comida feita com bebida (carne ao vinho, bolo de rum) e cerveja sem álcool não contam.
-        if ["sem alcool", "zero alcool", "0,0", "0.0", "ao vinho", "ao rum", "molho de", "bolo", "carne", "frango", "vinagre", "pizza", "vitamina", "suco", "milkshake", "sorvete"].contains(where: { n.contains($0) }) { return false }
+        if ["sem alcool", "zero alcool", "0,0", "0.0", "ao vinho", "ao rum", "molho de", "bolo", "carne", "frango", "vinagre", "pizza"].contains(where: { n.contains($0) }) { return false }
         let words = Set(n.split(whereSeparator: { !$0.isLetter }).map { FoodSearch.stem(String($0)) })
         let names = ["cerveja", "chopp", "chope", "vinho", "espumante", "champanhe", "caipirinha", "caipiroska", "caipivodka", "vodka", "vodca", "gin", "gim", "whisky", "whiskey",
                      "uisque", "cachaca", "pinga", "rum", "tequila", "licor", "drink", "sake", "saque", "prosecco", "champagne", "sidra", "catuaba", "corote", "conhaque", "aperol", "spritz", "jagermeister", "sangria", "quentao",

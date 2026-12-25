@@ -68,6 +68,8 @@ final class FoodBaseTests: XCTestCase {
         XCTAssertFalse(FoodAI.alcoholic("Água com gás"))
         XCTAssertTrue(FoodAI.alcoholic("Cervejas IPA"))
         XCTAssertTrue(FoodAI.alcoholic("Mojito"))
+        XCTAssertTrue(FoodAI.alcoholic("Vodka com suco de laranja"))
+        XCTAssertFalse(FoodAI.alcoholic("Suco de uva"))
         XCTAssertFalse(FoodAI.alcoholic("Carne ao vinho"))
         XCTAssertFalse(FoodAI.alcoholic("Cerveja sem álcool"))
     }
