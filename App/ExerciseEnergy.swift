@@ -48,12 +48,13 @@ enum ExerciseEnergy {
         // Treino do relógio que coincide com algo do app (treino, corrida ou atividade) ou com outro do relógio conta uma vez só.
         var taken: [(Date, Date)] = workouts.map { ($0.start, $0.end ?? $0.start.addingTimeInterval(3600)) }
         taken += runList.map { ($0.start, $0.end) }
-        taken += (db.extras ?? []).map { ($0.date, $0.date.addingTimeInterval(Double(max(1, $0.minutes)) * 60)) }
+        // Atividade dita depois ("joguei bola 1 h") pode ter sido salva com a hora do fim: reserva antes e depois.
+        taken += (db.extras ?? []).map { ($0.date.addingTimeInterval(-Double(max(1, $0.minutes)) * 60), $0.date.addingTimeInterval(Double(max(1, $0.minutes)) * 60)) }
         var watch: [ExerciseBurn] = []
         for w in (db.watchWorkouts ?? []).sorted(by: { ($0.kcal ?? 0) > ($1.kcal ?? 0) }) {
             guard !taken.contains(where: { HealthMerge.overlaps($0, (w.start, w.end)) }) else { continue }
             // Musculação do relógio no mesmo dia de um treino lançado no app (lançado depois, com outro horário): conta uma vez.
-            if w.kind == "Musculação", workouts.contains(where: { Calendar.current.isDate($0.start, inSameDayAs: w.start) }) { continue }
+            if w.kind == "Musculação", workouts.contains(where: { $0.doneSets > 0 && Calendar.current.isDate($0.start, inSameDayAs: w.start) }) { continue }
             taken.append((w.start, w.end))
             var detail: String = "\(w.minutes) min"
             if let hr = w.avgHeartRate { detail += " · \(hr) bpm" }
@@ -73,12 +74,13 @@ enum ExerciseEnergy {
         let cal = Calendar.current
         let end = cal.startOfDay(for: day), start = end.addingTimeInterval(-7 * 86400)
         // Histórico importado (Saúde puxa 14 dias) conta como dias que existem: começa no gasto mais antigo, se for antes do 1º uso.
-        let oldest = all(db).map(\.date).filter { $0 < end }.min()
+        let burns = all(db)
+        let oldest = burns.map(\.date).filter { $0 < end }.min()
         let first = [db.first, oldest].compactMap { $0 }.min()
         let since = first.map { cal.startOfDay(for: $0) } ?? start
         // No começo divide por pelo menos 3 dias: um treino no 1º dia não vira +800 kcal na meta.
         let days = max(3, min(7, cal.dateComponents([.day], from: max(start, since), to: end).day ?? 7))
-        return Double(total(db, from: start, to: end)) / Double(days)
+        return Double(burns.filter { $0.date >= start && $0.date < end }.reduce(0) { $0 + $1.kcal }) / Double(days)
     }
     /// Peso para a meta e os macros: o registro mais recente entre o perfil e o histórico corporal; senão o do plano.
     static func weight(_ db: Database) -> Double? {

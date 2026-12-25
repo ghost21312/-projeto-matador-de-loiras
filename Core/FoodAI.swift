@@ -153,7 +153,7 @@ extension FoodAI {
     }
     /// Estado/parte que muda muito as calorias: só vale se a pessoa (ou a IA) escreveu.
     private static let special: [String] = ["po", "condensado", "desidratado", "figado", "coracao", "moela", "bucho", "lingua", "rim", "miolo", "tutano", "pele",
-                                            "seca", "seco", "charque", "salgada", "salgado", "conserva", "defumado", "defumada", "linguica", "salsicha", "empanado", "empanada"]
+                                            "seca", "seco", "charque", "salgada", "salgado", "conserva", "defumado", "defumada", "linguica", "salsicha", "empanado", "empanada", "milanesa", "tablete", "instantaneo", "concentrado"]
     private static let rawWords: Set<String> = ["cru", "crua"]
     /// Palavras da TACO que não mudam o alimento (não contam como "a mais").
     private static let tacoFiller: Set<String> = ["sem", "tipo", "galinha", "vaca", "bovina", "suina", "trigo", "fluido", "uht", "1", "2"]
@@ -207,13 +207,13 @@ extension FoodAI {
     static func alcoholic(_ name: String) -> Bool {
         let n = FoodSearch.normalize(name)
         // Comida feita com bebida (carne ao vinho, bolo de rum) e cerveja sem álcool não contam.
-        if ["sem alcool", "zero alcool", "0,0", "ao vinho", "molho de", "bolo", "carne", "frango", "vinagre"].contains(where: { n.contains($0) }) { return false }
+        if ["sem alcool", "zero alcool", "0,0", "0.0", "ao vinho", "ao rum", "molho de", "bolo", "carne", "frango", "vinagre", "pizza", "vitamina", "suco", "milkshake", "sorvete"].contains(where: { n.contains($0) }) { return false }
         let words = Set(n.split(whereSeparator: { !$0.isLetter }).map { FoodSearch.stem(String($0)) })
         let names = ["cerveja", "chopp", "chope", "vinho", "espumante", "champanhe", "caipirinha", "caipiroska", "caipivodka", "vodka", "vodca", "gin", "gim", "whisky", "whiskey",
-                     "uisque", "cachaca", "pinga", "rum", "tequila", "licor", "drink", "batida", "sake", "conhaque", "aperol", "spritz", "jagermeister", "sangria", "quentao",
+                     "uisque", "cachaca", "pinga", "rum", "tequila", "licor", "drink", "sake", "saque", "prosecco", "champagne", "sidra", "catuaba", "corote", "conhaque", "aperol", "spritz", "jagermeister", "sangria", "quentao",
                      "mojito", "margarita", "negroni", "ipa", "lager", "pilsen", "stout", "weiss", "heineken", "brahma", "skol", "budweiser", "stella", "corona", "amstel",
                      "spaten", "longneck", "smirnoff", "beats", "gintonica", "campari", "martini", "absolut"]
-        return names.contains { words.contains(FoodSearch.stem($0)) } || ["cuba libre", "long neck", "moscow mule", "gin tonica"].contains { n.contains($0) }
+        return names.contains { words.contains(FoodSearch.stem($0)) } || ["cuba libre", "long neck", "moscow mule", "gin tonica", "batida de"].contains { n.contains($0) }
     }
     /// Confere cada item: valores por 100 g batem com a TACO? As calorias fecham com os macros? A porção é comum?
     static func checked(_ r: AIMealResult, table: [FoodItem], typedAmounts: Bool) -> AIMealResult {

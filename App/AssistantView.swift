@@ -360,7 +360,7 @@ enum ProposalApplier {
     @MainActor @discardableResult static func apply(_ p: AssistantProposal, store: Store, asked: String = "") -> [String] {
         if let e = p.extra {
             let cal = Calendar.current
-            let date = e.start.flatMap { cal.date(bySettingHour: $0 / 60, minute: $0 % 60, second: 0, of: .now) }.map { min($0, .now) } ?? .now
+            let date = e.start.flatMap { cal.date(bySettingHour: $0 / 60, minute: $0 % 60, second: 0, of: .now) }.map { min($0, .now) } ?? Date.now.addingTimeInterval(-Double(max(0, e.minutes)) * 60)
             let item = ExtraActivity(date: date, title: e.title, emoji: e.emoji, minutes: e.minutes, intensity: e.intensity, kcal: e.kcal, points: e.points, effects: e.effects, why: e.why, sources: e.sources)
             store.save { $0.extras = ($0.extras ?? []) + [item] }
             return []
