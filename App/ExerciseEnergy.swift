@@ -20,15 +20,18 @@ enum ExerciseEnergy {
         // Corrida gravada no app (com GPS): recalcula pelo gasto líquido atual. Importada do Saúde/Strava: usa o valor salvo.
         var runList: [RunRecord] = []
         for r in (db.runs ?? []).sorted(by: { $0.start < $1.start }) {
-            // Mesma corrida importada duas vezes (Saúde + print do Strava): mesmo dia e distância parecida, ou horários sobrepostos.
+            // Mesma corrida importada duas vezes (Saúde + print do Strava, que pode vir com horário aproximado):
+            // início a menos de 2 h e distância parecida, ou horários sobrepostos. Duas corridas manhã/noite contam as duas.
             let dup = runList.contains { o in
                 HealthMerge.overlaps((o.start, o.end), (r.start, r.end))
-                    || (Calendar.current.isDate(o.start, inSameDayAs: r.start) && o.distance > 0 && abs(o.distance - r.distance) <= max(150, o.distance * 0.05))
+                    || (abs(o.start.timeIntervalSince(r.start)) < 2 * 3600 && o.distance > 0 && abs(o.distance - r.distance) <= max(150, o.distance * 0.05))
             }
             if !dup { runList.append(r) }
         }
         let runs = runList.map { r in
-            let kcal = !r.points.isEmpty ? (RunMath.calories(distance: r.distance, duration: r.duration, elevationGain: r.elevationGain, weightKg: kg) ?? r.kcal ?? 0) : (r.kcal ?? 0)
+            // Importada (Strava costuma dar o gasto bruto): fica com o menor entre o valor salvo e o líquido pela ACSM.
+            let net = RunMath.calories(distance: r.distance, duration: r.duration, elevationGain: r.elevationGain, weightKg: kg)
+            let kcal = !r.points.isEmpty ? (net ?? r.kcal ?? 0) : [r.kcal, net].compactMap { $0 }.min() ?? 0
             return ExerciseBurn(id: "r" + r.id.uuidString, date: r.start, title: "Corrida", detail: String(format: "%.2f km · %@", r.distance / 1000, RunMath.clock(r.duration)).replacingOccurrences(of: ".", with: ","), kcal: kcal, kind: .run)
         }
         let workouts = db.training?.workouts ?? []
@@ -38,7 +41,9 @@ enum ExerciseEnergy {
             return ExerciseBurn(id: "w" + w.id.uuidString, date: w.start, title: w.routine, detail: "\(Int(((w.end ?? w.start).timeIntervalSince(w.start)) / 60)) min · \(w.doneSets) séries" + (w.cardioMinutes > 0 ? " · \(w.cardioMinutes) min de cardio" : ""), kcal: kcal, kind: .gym)
         }
         let extras = (db.extras ?? []).map { e in
-            ExerciseBurn(id: "e" + e.id.uuidString, date: e.date, title: (e.emoji.map { $0 + " " } ?? "") + e.title, detail: "\(e.minutes) min" + (e.intensity.map { " · \($0)" } ?? ""), kcal: e.kcal ?? 0, kind: .extra)
+            // O Leo estima MET × peso × horas (bruto); tira o repouso (1 MET) que a TMB já conta.
+            let rest = Int((kg ?? 0) * Double(max(0, min(e.minutes, 600))) / 60)
+            return ExerciseBurn(id: "e" + e.id.uuidString, date: e.date, title: (e.emoji.map { $0 + " " } ?? "") + e.title, detail: "\(e.minutes) min" + (e.intensity.map { " · \($0)" } ?? ""), kcal: max(0, (e.kcal ?? 0) - rest), kind: .extra)
         }
         // Treino do relógio que coincide com algo do app (treino, corrida ou atividade) ou com outro do relógio conta uma vez só.
         var taken: [(Date, Date)] = workouts.map { ($0.start, $0.end ?? $0.start.addingTimeInterval(3600)) }
@@ -47,6 +52,8 @@ enum ExerciseEnergy {
         var watch: [ExerciseBurn] = []
         for w in (db.watchWorkouts ?? []).sorted(by: { ($0.kcal ?? 0) > ($1.kcal ?? 0) }) {
             guard !taken.contains(where: { HealthMerge.overlaps($0, (w.start, w.end)) }) else { continue }
+            // Musculação do relógio no mesmo dia de um treino lançado no app (lançado depois, com outro horário): conta uma vez.
+            if w.kind == "Musculação", workouts.contains(where: { Calendar.current.isDate($0.start, inSameDayAs: w.start) }) { continue }
             taken.append((w.start, w.end))
             var detail: String = "\(w.minutes) min"
             if let hr = w.avgHeartRate { detail += " · \(hr) bpm" }
@@ -65,19 +72,27 @@ enum ExerciseEnergy {
     static func dailyAverage(_ db: Database, before day: Date) -> Double {
         let cal = Calendar.current
         let end = cal.startOfDay(for: day), start = end.addingTimeInterval(-7 * 86400)
-        let since = db.first.map { cal.startOfDay(for: $0) } ?? start
-        // No começo divide por pelo menos 3 dias: um treino importado no 1º dia não vira +800 kcal na meta.
+        // Histórico importado (Saúde puxa 14 dias) conta como dias que existem: começa no gasto mais antigo, se for antes do 1º uso.
+        let oldest = all(db).map(\.date).filter { $0 < end }.min()
+        let first = [db.first, oldest].compactMap { $0 }.min()
+        let since = first.map { cal.startOfDay(for: $0) } ?? start
+        // No começo divide por pelo menos 3 dias: um treino no 1º dia não vira +800 kcal na meta.
         let days = max(3, min(7, cal.dateComponents([.day], from: max(start, since), to: end).day ?? 7))
         return Double(total(db, from: start, to: end)) / Double(days)
     }
-    /// Peso para os macros: o do perfil; senão o do plano.
+    /// Peso para a meta e os macros: o registro mais recente entre o perfil e o histórico corporal; senão o do plano.
     static func weight(_ db: Database) -> Double? {
-        Double(db.profile.weight.replacingOccurrences(of: ",", with: ".")).flatMap { (25...350).contains($0) ? $0 : nil } ?? db.nutritionPlan?.weight
+        let ok: (Double) -> Double? = { (25...350).contains($0) ? $0 : nil }
+        let profile = Double(db.profile.weight.replacingOccurrences(of: ",", with: ".")).flatMap(ok)
+        // Registro do histórico mais novo que a última vez que o perfil foi mudado não tem como saber; o perfil é atualizado
+        // junto com cada registro (check-in, histórico, Leo). Sem perfil, usa o último registro.
+        let record = (db.care.bodyRecords ?? []).filter { $0.weight != nil }.max { $0.date < $1.date }?.weight.flatMap(ok)
+        return profile ?? record ?? db.nutritionPlan?.weight.flatMap(ok)
     }
     /// Meta do dia: gasto sem exercício + média de exercício da semana + ajuste do objetivo (ou a meta fixa da pessoa).
     static func goal(_ db: Database, on day: Date) -> (kcal: Int, protein: Int, fat: Int, carbs: Int)? {
         let plan = db.nutritionPlan
-        let kg = weight(db) ?? plan.map { $0.weight ?? Double($0.protein) / $0.goal.proteinPerKg } ?? 70
+        let kg = weight(db) ?? plan.map { Double($0.protein) / $0.goal.proteinPerKg }.flatMap { (25...350).contains($0) ? $0 : nil } ?? 70
         if db.kcalManual == true, let k = db.kcalGoal, k > 0 {
             let m = Energy.macros(k, weightKg: kg, goal: plan?.goal ?? .maintain)
             return (Int(k), m.protein, m.fat, m.carbs)

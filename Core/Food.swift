@@ -65,11 +65,15 @@ enum FoodSearch {
                           "carne, bovina, patinho, sem gordura, grelhado"]
     /// Busca mais comum → nome da TACO.
     static let synonyms: [String: String] = ["bife": "carne bovina grelhado", "file de frango": "frango peito", "filé de frango": "frango peito", "carne moida": "carne bovina moido",
-                                             "frango desfiado": "frango peito cozido", "macarrao": "macarrao trigo cozido", "arroz branco": "arroz tipo 1 cozido"]
+                                             "frango desfiado": "frango peito cozido", "macarrao": "macarrao trigo cozido", "arroz branco": "arroz tipo 1 cozido",
+                                             "ovo mexido": "ovo mexido usda", "ovos mexidos": "ovo mexido usda", "cafe com leite": "cafe com leite preparado",
+                                             "mussarela": "queijo mozarela", "muçarela": "queijo mozarela", "tomate": "tomate cru"]
     /// Raiz da palavra: "moída" acha "moído", "cozida" acha "cozido".
     static func stem(_ w: String) -> String {
         var w = w
-        if w.count > 4, w.hasSuffix("s") { w.removeLast() }
+        // Plural: "feijões"/"pães" → "feijao"/"pao"; "ovos" → "ovo".
+        if w.count > 3, w.hasSuffix("oes") || w.hasSuffix("aes") { w = String(w.dropLast(3)) + "ao" }
+        if w.count > 3, w.hasSuffix("s") { w.removeLast() }
         if w.count > 4, w.hasSuffix("a") || w.hasSuffix("o") { w.removeLast() }
         return w
     }
@@ -97,6 +101,8 @@ enum FoodSearch {
             let parts = Set(name.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
             var s = 0
             if name.hasPrefix(q) { s += 100 }
+            // Palavra inteira igual ("maçã" é a fruta, não "macarrão").
+            if typed.contains(where: { parts.contains($0) }) { s += 40 }
             if name.hasPrefix(words[0]) { s += 50 }
             if staples.contains(where: { name.hasPrefix($0) }) { s += 20 }
             if readyWords.contains(where: { name.contains($0) }) { s += 12 }

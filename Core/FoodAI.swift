@@ -146,7 +146,7 @@ extension FoodAI {
         var t = FoodSearch.normalize(name)
         // Sinônimos para o jeito da TACO escrever.
         for (a, b) in [("file de frango", "frango peito"), ("peito de frango", "frango peito"), ("filezinho de frango", "frango peito"), ("bife", "carne bovina"),
-                       ("ovo cozido", "ovo galinha cozido"), ("arroz branco", "arroz tipo 1 cozido"), ("carne moida", "carne bovina moido"), ("ovo frito", "ovo galinha frito"), ("feijao carioca", "feijao carioca"), ("batata doce", "batata doce")] {
+                       ("ovos", "ovo"), ("ovo cozido", "ovo galinha inteiro cozido"), ("arroz branco", "arroz tipo 1 cozido"), ("carne moida", "carne bovina moido"), ("ovo frito", "ovo galinha inteiro frito"), ("feijao carioca", "feijao carioca"), ("batata doce", "batata doce")] {
             t = t.replacingOccurrences(of: a, with: b)
         }
         return t.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { $0.count > 1 && !stop.contains($0) }
@@ -156,7 +156,7 @@ extension FoodAI {
                                             "seca", "seco", "charque", "salgada", "salgado", "conserva", "defumado", "defumada", "linguica", "salsicha", "empanado", "empanada"]
     private static let rawWords: Set<String> = ["cru", "crua"]
     /// Palavras da TACO que não mudam o alimento (não contam como "a mais").
-    private static let tacoFiller: Set<String> = ["sem", "tipo", "galinha", "vaca", "bovina", "suina", "trigo", "inteiro", "inteira", "fluido", "1", "2"]
+    private static let tacoFiller: Set<String> = ["sem", "tipo", "galinha", "vaca", "bovina", "suina", "trigo", "fluido", "uht", "1", "2"]
     /// Alimento da TACO que é claramente o mesmo: todas as palavras importantes batem, nada de cru/pó/miúdo que não foi dito,
     /// e sem ambiguidade (dois candidatos igualmente bons com calorias diferentes = não troca nada).
     static func reference(for name: String, in table: [FoodItem]) -> FoodItem? {
@@ -169,9 +169,17 @@ extension FoodAI {
             guard item.usable, item.p != nil else { return false }
             let n = FoodSearch.normalize(item.n)
             let parts = Set(n.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
-            guard stems.allSatisfy({ n.contains($0) }) else { return false }
-            // "sem pele" é o padrão quando ninguém fala de pele.
+            // Cada palavra importante casa com o início de uma palavra da TACO ("coxa" não casa com "sobrecoxa").
+            guard stems.allSatisfy({ s in parts.contains { $0.hasPrefix(s) } }) else { return false }
+            // O alimento em si (antes da 1ª vírgula) tem que ter sido dito: "frango frito" não vira "Coxinha de frango".
+            let head = n.split(separator: ",").first.map { $0.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init) } ?? []
+            var saidStems = Set(said.map(FoodSearch.stem))
+            // Corte de boi dito ("patinho grelhado") já diz que é carne bovina.
+            if !said.isDisjoint(with: ["patinho", "alcatra", "picanha", "maminha", "acem", "cupim", "costela", "fraldinha", "musculo", "lagarto", "contra"]) { saidStems.insert("carne") }
+            guard head.filter({ !stop.contains($0) }).allSatisfy({ saidStems.contains(FoodSearch.stem($0)) }) else { return false }
+            // "sem pele" é o padrão quando ninguém fala de pele; "com pele" dito não aceita "sem pele".
             if n.contains("com pele") && !said.contains("pele") { return false }
+            if n.contains("sem pele") && said.contains("pele") && !said.contains("sem") { return false }
             return !special.contains { parts.contains($0) && !said.contains($0) && !(($0 == "pele") && n.contains("sem pele")) }
         }
         // Cru só sai se existe a versão pronta (batata doce crua × cozida); fruta crua é o normal.
@@ -187,15 +195,25 @@ extension FoodAI {
         guard let best = ranked.first else { return nil }
         // Vários igualmente prováveis com calorias bem diferentes (ex.: "bife" = vários cortes): não dá para saber qual é.
         let tied = ranked.filter { extra($0) == extra(best) }.compactMap(\.k)
-        if let lo = tied.min(), let hi = tied.max(), hi - lo > max(25, lo * 0.15) { return nil }
+        if let lo = tied.min(), let hi = tied.max(), hi - lo > max(10, lo * 0.10) { return nil }
+        // Sobrou um só, mas com corte/parte de carne que ninguém disse (costela, cupim, coxa…): não dá para saber.
+        let cuts: Set<String> = ["costela", "cupim", "acem", "alcatra", "picanha", "maminha", "fraldinha", "musculo", "patinho", "lagarto", "contra", "file", "coxa", "sobrecoxa",
+                                 "asa", "peito", "lombo", "pernil", "bisteca", "paleta", "inteiro", "inteira", "jalo", "preto", "fradinho", "rajado", "roxinho", "carioca"]
+        let bestParts = Set(FoodSearch.normalize(best.n).split(whereSeparator: { !$0.isLetter }).map(String.init))
+        if !bestParts.intersection(cuts).subtracting(said).isEmpty && ranked.count > 1 && ranked.dropFirst().contains(where: { abs(($0.k ?? 0) - (best.k ?? 0)) > max(10, (best.k ?? 0) * 0.10) }) { return nil }
         return best
     }
 
     static func alcoholic(_ name: String) -> Bool {
         let n = FoodSearch.normalize(name)
-        return ["cerveja", "chopp", "chope", "vinho", "espumante", "champanhe", "caipirinha", "caipiroska", "caipivodka", "vodka", "gin", "whisky", "uisque",
-                "cachaca", "pinga", "rum", "tequila", "licor", "drink", "batida", "sake", "conhaque", "aperol", "spritz", "jagermeister", "skol beats", "sangria", "quentao"]
-            .contains { n.split(whereSeparator: { !$0.isLetter }).map(String.init).contains($0) || ($0.contains(" ") && n.contains($0)) }
+        // Comida feita com bebida (carne ao vinho, bolo de rum) e cerveja sem álcool não contam.
+        if ["sem alcool", "zero alcool", "0,0", "ao vinho", "molho de", "bolo", "carne", "frango", "vinagre"].contains(where: { n.contains($0) }) { return false }
+        let words = Set(n.split(whereSeparator: { !$0.isLetter }).map { FoodSearch.stem(String($0)) })
+        let names = ["cerveja", "chopp", "chope", "vinho", "espumante", "champanhe", "caipirinha", "caipiroska", "caipivodka", "vodka", "vodca", "gin", "gim", "whisky", "whiskey",
+                     "uisque", "cachaca", "pinga", "rum", "tequila", "licor", "drink", "batida", "sake", "conhaque", "aperol", "spritz", "jagermeister", "sangria", "quentao",
+                     "mojito", "margarita", "negroni", "ipa", "lager", "pilsen", "stout", "weiss", "heineken", "brahma", "skol", "budweiser", "stella", "corona", "amstel",
+                     "spaten", "longneck", "smirnoff", "beats", "gintonica", "campari", "martini", "absolut"]
+        return names.contains { words.contains(FoodSearch.stem($0)) } || ["cuba libre", "long neck", "moscow mule", "gin tonica"].contains { n.contains($0) }
     }
     /// Confere cada item: valores por 100 g batem com a TACO? As calorias fecham com os macros? A porção é comum?
     static func checked(_ r: AIMealResult, table: [FoodItem], typedAmounts: Bool) -> AIMealResult {
@@ -203,8 +221,11 @@ extension FoodAI {
         out.items = r.items.map { item in
             var x = item
             var notes: [String] = []
+            var fromTaco = false
             if let ref = reference(for: x.name, in: table), let rp = ref.p, let rk = ref.k {
-                let off = abs(x.protein - rp) > max(3, rp * 0.2) || abs(x.kcal - rk) > max(25, rk * 0.2)
+                // Referência clara: diferença acima de 10% fica com a TACO (a IA erra para os dois lados).
+                let off = abs(x.protein - rp) > max(2, rp * 0.1) || abs(x.kcal - rk) > max(10, rk * 0.1)
+                fromTaco = true
                 if off {
                     x.kcal = rk; x.protein = rp; x.carbs = ref.cb ?? x.carbs; x.fat = ref.f ?? x.fat
                     x.fiber = ref.fb ?? x.fiber; x.sugar = ref.su ?? x.sugar; x.saturated = ref.sf ?? x.saturated; x.sodium = ref.na ?? x.sodium
@@ -218,8 +239,8 @@ extension FoodAI {
             if !typedAmounts {
                 let protein = x.scaled(x.protein)
                 let meat = ["frango", "carne", "bife", "file", "peixe", "porco", "linguica", "costela", "picanha", "alcatra", "patinho", "tilapia", "salmao"].contains { FoodSearch.normalize(x.name).contains($0) }
-                // Carne sem quantidade dita: bife/filé vago não passa de 180 g e proteína pronta não passa de 35 g/100 g.
-                if meat && x.protein > 35 { x.protein = 32; notes.append("proteína ajustada para carne pronta (32 g/100 g)") }
+                // Carne sem quantidade dita: porção acima de 200 g ganha aviso; proteína pronta não passa de 35 g/100 g.
+                if meat && !fromTaco && x.protein > 37 { x.protein = 32; notes.append("proteína ajustada para carne pronta (32 g/100 g)") }
                 // Porção grande: avisa, mas não corta (cortar sozinho esconde comida — o pior erro num cutting).
                 if meat && x.grams > 200 { notes.append("porção grande de carne (\(Int(x.grams)) g): confira") }
                 else if protein > 45 { notes.append("\(Int(protein)) g de proteína num item só: confira a porção") }

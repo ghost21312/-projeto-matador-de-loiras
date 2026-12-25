@@ -24,6 +24,12 @@ final class FoodBaseTests: XCTestCase {
         XCTAssertEqual(first("banana"), "Banana, prata, crua")   // fruta crua é o normal
         XCTAssertEqual(first("whey"), "Whey protein, concentrado (média de rótulos)")
         XCTAssertFalse(first("bife").contains("fígado"))
+        XCTAssertEqual(first("ovos"), "Ovo, de galinha, inteiro, cozido/10minutos")
+        XCTAssertEqual(first("ovo mexido"), "Ovo mexido (USDA)")
+        XCTAssertEqual(first("café com leite"), "Café com leite preparado (metade leite integral)")
+        XCTAssertTrue(first("maçã").hasPrefix("Maçã"))
+        XCTAssertEqual(first("pães"), "Pão, trigo, francês")
+        XCTAssertEqual(first("mussarela"), "Queijo, mozarela")
     }
 
     func testAIReferenceNeverUsesRawOrPowder() {
@@ -35,6 +41,11 @@ final class FoodBaseTests: XCTestCase {
         XCTAssertEqual(ref("Pão de forma"), "Pão, trigo, forma")
         XCTAssertNil(ref("Bife"))            // vários cortes com calorias diferentes: não troca
         XCTAssertNil(ref("Bife grelhado"))
+        XCTAssertNil(ref("Frango frito"))     // não vira coxinha
+        XCTAssertNil(ref("Carne assada"))     // costela × cupim: não sabe
+        XCTAssertNil(ref("Frango com pele"))  // não vira "sem pele"
+        XCTAssertEqual(ref("Patinho grelhado"), "Carne, bovina, patinho, sem gordura, grelhado")
+        XCTAssertEqual(ref("Ovos cozidos"), "Ovo, de galinha, inteiro, cozido/10minutos")
         for n in ["Feijão carioca", "Filé de frango", "Coxa de frango", "Leite integral", "Batata doce", "Pão de queijo"] {
             let r = FoodSearch.normalize(ref(n) ?? "")
             XCTAssertFalse(r.hasSuffix(", cru") || r.hasSuffix(", crua") || r.contains(" po"), "\(n) → \(r)")
@@ -54,12 +65,23 @@ final class FoodBaseTests: XCTestCase {
         XCTAssertEqual(FoodAI.checked(ai, table: Self.foods, typedAmounts: true).items[0].kcal, 150)
         XCTAssertTrue(FoodAI.alcoholic("Cerveja lata"))
         XCTAssertFalse(FoodAI.alcoholic("Água com gás"))
+        XCTAssertTrue(FoodAI.alcoholic("Cervejas IPA"))
+        XCTAssertTrue(FoodAI.alcoholic("Mojito"))
+        XCTAssertFalse(FoodAI.alcoholic("Carne ao vinho"))
+        XCTAssertFalse(FoodAI.alcoholic("Cerveja sem álcool"))
     }
 
     func testOilsHaveFatAndRealSpoons() {
         let azeite = Self.foods.first { $0.n == "Azeite, de oliva, extra virgem" }
         XCTAssertEqual(azeite?.f, 100)
-        XCTAssertEqual(azeite?.m.first { $0.n == "colher de sopa cheia" }?.g, 13)
+        XCTAssertEqual(azeite?.m.first?.n, "colher de sopa")
+        XCTAssertEqual(azeite?.m.first?.g, 13)
         XCTAssertFalse(Self.foods.first { $0.n.hasPrefix("Leite, de vaca, integral, pó") }?.liquid ?? true)
+    }
+
+    func testLeanBeefFromTACOKeepsItsProtein() {
+        // Patinho grelhado tem 35,9 g/100 g na TACO: não pode ser cortado para 32.
+        let ai = AIMealResult(summary: "", items: [AIFood(name: "Patinho grelhado", grams: 120, kcal: 215, protein: 35, carbs: 0, fat: 7.5)])
+        XCTAssertGreaterThanOrEqual(FoodAI.checked(ai, table: Self.foods, typedAmounts: false).items[0].protein, 35)
     }
 }

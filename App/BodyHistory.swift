@@ -53,7 +53,7 @@ struct BodyHistory:View{
                 let jpg=UIGraphicsImageRenderer(size:size,format:format).jpegData(withCompressionQuality:0.8){_ in img.draw(in:CGRect(origin:.zero,size:size))}
                 let name=UUID().uuidString+".jpg";try jpg.write(to:URL.applicationSupportDirectory.appending(path:name),options:[.atomic,.completeFileProtection]);file=name
             }
-            store.save{db in var records=db.care.bodyRecords ?? [];records.append(BodyRecord(weight:kg,waist:cm,photo:file));db.care.bodyRecords=records}
+            store.save{db in var records=db.care.bodyRecords ?? [];records.append(BodyRecord(weight:kg,waist:cm,photo:file));db.care.bodyRecords=records;if let kg,(25...350).contains(kg){db.profile.weight=QuickNumberField.show(kg)}}
             if store.issue==nil{weight="";waist="";self.item=nil;issue="Registro salvo."}
             else if let file{try? FileManager.default.removeItem(at:URL.applicationSupportDirectory.appending(path:file))}
         }catch{issue=error.localizedDescription}

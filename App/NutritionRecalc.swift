@@ -29,7 +29,7 @@ struct PacePicker: View {
                     .accessibilityIdentifier("pace." + p.rawValue)
                 }
             }
-            Text("Os três são seguros: perder 0,5–1% do peso por semana preserva músculo (Helms et al., 2014). O app nunca deixa a meta abaixo do seu metabolismo basal.")
+            Text("Os três são seguros: perder 0,5–1% do peso por semana preserva músculo (Helms et al., 2014). O app nunca deixa a meta abaixo de 1500 kcal (1200 para corpos menores).")
                 .font(.caption2).foregroundStyle(muted)
         }
     }
@@ -137,6 +137,9 @@ struct NutritionRecalcSheet: View {
         store.save { db in
             db.profile.age = age; db.profile.height = height; db.profile.weight = weight
             db.profile.objective = goal.label
+            var p = p
+            // Mantém o ajuste fino que a pessoa tinha escolhido.
+            if let extra = db.nutritionPlan?.extra { p.extra = extra; p.kcal += extra }
             db.nutritionPlan = p
             db.kcalGoal = Double(p.kcal)
             db.kcalManual = nil

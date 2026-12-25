@@ -147,7 +147,7 @@ enum TrainingMath {
     static func cardioMET(_ c: CardioBlock) -> Double {
         switch c.kind {
         case .esteira:
-            guard let kmh = c.speed, kmh > 0 else { return 4.5 }
+            guard let kmh = c.speed.map({ min($0, 25) }), kmh > 0 else { return 4.5 }
             let mpm = kmh * 1000 / 60, grade = max(0, min(c.incline ?? 0, 30)) / 100
             let vo2 = kmh <= 8 ? 0.1 * mpm + 1.8 * mpm * grade + 3.5 : 0.2 * mpm + 0.9 * mpm * grade + 3.5
             return vo2 / 3.5

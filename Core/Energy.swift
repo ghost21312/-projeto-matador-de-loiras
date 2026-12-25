@@ -97,8 +97,9 @@ extension NutritionPlanData {
     /// Refaz o plano pela regra atual (sem exercício; o exercício entra na meta do dia).
     func recalculated(weightKg: Double? = nil) -> NutritionPlanData {
         let kg = weightKg ?? weight ?? Double(protein) / 2.0
-        let d = Energy.dailyGoal(self, weightKg: kg, avgExercise: 0)
-        return NutritionPlanData(bmr: bmr, tdee: tdee, kcal: d.kcal, protein: d.protein, fat: d.fat, carbs: d.carbs, goal: goal, weight: kg, pace: pace, extra: extra)
+        let base = updated(weightKg: kg)
+        let d = Energy.dailyGoal(base, weightKg: kg, avgExercise: 0)
+        return NutritionPlanData(bmr: base.bmr, tdee: base.tdee, kcal: d.kcal, protein: d.protein, fat: d.fat, carbs: d.carbs, goal: goal, weight: kg, pace: pace, extra: extra)
     }
 }
 
@@ -113,8 +114,9 @@ enum Energy {
     static func round10(_ x: Double) -> Int { Int((x / 10).rounded()) * 10 }
     /// Macros por kg: proteína 1,8 (déficit) ou 1,6 g/kg; gordura 0,8 g/kg (mín. 20% das kcal); carboidrato = resto.
     static func macros(_ kcal: Double, weightKg kg: Double, goal: BodyGoal) -> (protein: Int, fat: Int, carbs: Int) {
-        let protein = goal.proteinPerKg * kg
-        let fat = max(0.8 * kg, kcal * 0.20 / 9)
+        // Proteína e gordura nunca passam juntas de 80% das kcal (pessoas pesadas com meta baixa): sobra carbo e os macros fecham.
+        let protein = min(goal.proteinPerKg * kg, kcal * 0.45 / 4)
+        let fat = min(max(0.8 * kg, kcal * 0.20 / 9), kcal * 0.35 / 9)
         let carbs = max(0, (kcal - protein * 4 - fat * 9) / 4)
         return (Int(protein.rounded()), Int(fat.rounded()), Int(carbs.rounded()))
     }
@@ -136,7 +138,7 @@ enum Energy {
         return NutritionPlanData(bmr: bmr, tdee: base.tdee, kcal: d.kcal, protein: d.protein, fat: d.fat, carbs: d.carbs, goal: goal, weight: weightKg, pace: base.pace)
     }
     /// Meta do dia: gasto sem exercício + média diária de exercício dos últimos 7 dias + ajuste do objetivo + ajuste fino da pessoa.
-    /// Piso fixo de segurança (1500 homens / 1200 mulheres). Ficar abaixo da TMB com o déficit é normal e esperado:
+    /// Piso fixo de segurança (1500 se a TMB passa de 1500, senão 1200). Ficar abaixo da TMB com o déficit é normal e esperado:
     /// a TMB é só o repouso, o gasto real é maior. O antigo piso na TMB comia o déficit (−500 virava −390).
     static func dailyGoal(_ p: NutritionPlanData, weightKg kg: Double, avgExercise: Double) -> (kcal: Int, protein: Int, fat: Int, carbs: Int) {
         let total = Double(p.tdee) + max(0, min(avgExercise, 1200))

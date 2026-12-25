@@ -191,7 +191,7 @@ struct MealEditor: View {
             let r = try await FoodAIService.analyze(image: nil, description: q, model: updates.config.aiModel)
             if r.items.count == 1, let f = r.items.first {
                 let item = f.item
-                chosen = FoodChoice(name: f.name, detail: "Montado pela IA · fica no seu histórico", per100: item, defaultGrams: f.measures.isEmpty ? f.grams : nil)
+                chosen = FoodChoice(name: f.name, detail: "Montado pela IA · fica no seu histórico", per100: item, defaultGrams: f.grams)
             } else if r.items.isEmpty { aiIssue = r.summary.isEmpty ? "A IA não reconheceu. Tente escrever de outro jeito." : r.summary }
             else { plate = PlateRequest(text: q) }
         } catch { aiIssue = error.localizedDescription }

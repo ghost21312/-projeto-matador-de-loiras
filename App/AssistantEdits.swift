@@ -148,7 +148,8 @@ enum AssistantEdits {
             case "peso", "weight":
                 guard let v = o.value, (25...350).contains(v) else { return false }
                 db.profile.weight = num ?? ""
-                if var p = db.nutritionPlan { p.weight = v; db.nutritionPlan = p }
+                // O plano guarda o peso em que a TMB foi calculada; a meta do dia corrige pelo peso novo (updated(weightKg:)).
+                db.care.bodyRecords = (db.care.bodyRecords ?? []) + [BodyRecord(weight: v)]
             case "altura", "height":
                 guard let v = o.value else { return false }
                 let cm = v < 3 ? v * 100 : v

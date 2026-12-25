@@ -71,4 +71,14 @@ final class EnergyTests: XCTestCase {
         // Piso de segurança.
         XCTAssertEqual(Energy.dailyGoal(adj, weightKg: 91, avgExercise: 0).kcal, 1500)
     }
+
+    func testMacrosAlwaysFitTheGoal() {
+        // Pessoa pesada com meta baixa: proteína + gordura não estouram a meta.
+        let m = Energy.macros(1330, weightKg: 120, goal: .loseFat)
+        XCTAssertLessThanOrEqual(m.protein * 4 + m.fat * 9, 1330)
+        XCTAssertGreaterThan(m.carbs, 0)
+        // Recalcular com peso novo corrige a TMB.
+        let p = Energy.plan(sex: .male, weightKg: 91, heightCm: 178, age: 22, activity: .high, goal: .loseFat)!
+        XCTAssertEqual(p.recalculated(weightKg: 85).bmr, p.bmr - 60)
+    }
 }
