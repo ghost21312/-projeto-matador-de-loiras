@@ -28,7 +28,7 @@ final class FoodTests: XCTestCase {
         XCTAssertEqual(two.carbs, 14.05, accuracy: 0.01)
         XCTAssertEqual(rice.defaultMeasure.n, "porção (Guia Alimentar)")
         let egg = try XCTUnwrap(foods.first { $0.n.hasPrefix("Ovo, de galinha, inteiro, cozido") })
-        XCTAssertEqual(egg.m.first { $0.n == "unidade" }?.g, 45)
+        XCTAssertEqual(egg.m.first { $0.n == "unidade" }?.g, 50)   // ovo grande cozido sem casca
     }
 }
 
