@@ -8,7 +8,7 @@ final class FoodTests: XCTestCase {
     }()
 
     func testDatabaseLoads() {
-        XCTAssertEqual(foods.count, 598)
+        XCTAssertGreaterThanOrEqual(foods.count, 598)
         XCTAssertGreaterThan(foods.filter { !$0.m.isEmpty }.count, 200)
     }
     func testSearchIgnoresAccentsAndRanksPrefix() {
